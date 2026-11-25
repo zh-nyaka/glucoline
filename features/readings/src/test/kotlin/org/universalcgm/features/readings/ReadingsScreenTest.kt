@@ -1,0 +1,98 @@
+package org.universalcgm.features.readings
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.universalcgm.core.database.MeasurementRepository
+import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.UserSettings
+import org.universalcgm.core.model.GlucoseUnit
+import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.ui.UniversalCgmTheme
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+internal class FakeMeasurementRepository : MeasurementRepository {
+    val data = MutableStateFlow<List<Measurement>>(emptyList())
+    override fun observeAll(): Flow<List<Measurement>> = data.map { l -> l.sortedByDescending { it.measuredAt } }
+    override fun observeSince(from: Instant): Flow<List<Measurement>> = data.map { l -> l.filter { it.measuredAt >= from } }
+    override suspend fun get(id: UUID) = data.value.firstOrNull { it.id == id }
+    override suspend fun between(from: Instant, to: Instant) = data.value.filter { it.measuredAt in from..to }
+    override suspend fun save(measurement: Measurement) {
+        require(measurement.sourceType != MeasurementSource.DEMO)
+        data.value = data.value.filterNot { it.id == measurement.id } + measurement
+    }
+    override suspend fun delete(id: UUID): Boolean = (get(id) != null).also { data.value = data.value.filterNot { it.id == id } }
+    override suspend fun deleteAll() {
+        data.value = emptyList()
+    }
+}
+
+internal class FakeSettings(unit: GlucoseUnit = GlucoseUnit.MMOL_L) : SettingsRepository {
+    val state = MutableStateFlow(UserSettings(unit = unit, disclaimerAccepted = true))
+    override val settings: Flow<UserSettings> = state
+    override suspend fun setUnit(unit: GlucoseUnit) { state.value = state.value.copy(unit = unit) }
+    override suspend fun setDemoMode(enabled: Boolean) { state.value = state.value.copy(demoMode = enabled) }
+    override suspend fun acceptDisclaimer() { state.value = state.value.copy(disclaimerAccepted = true) }
+    override suspend fun setCsvDialect(name: String) { state.value = state.value.copy(csvDialect = name) }
+}
+
+/** Compose UI test running on the JVM via Robolectric. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "ru")
+class ReadingsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val repo = FakeMeasurementRepository()
+    private val clock = Clock.fixed(Instant.parse("2026-11-24T09:30:00Z"), ZoneId.of("UTC"))
+
+    private fun setUp(): ReadingsViewModel {
+        Locale.setDefault(Locale.forLanguageTag("ru-RU"))
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Moscow"))
+        val vm = ReadingsViewModel(repo, FakeSettings(), clock, { ZoneId.of("Europe/Moscow") }, { Locale.forLanguageTag("ru-RU") })
+        compose.setContent { UniversalCgmTheme { ReadingsScreen(vm) } }
+        return vm
+    }
+
+    @Test
+    fun outOfRangeValueShowsErrorAndIsNotSaved() {
+        setUp()
+        compose.onNodeWithContentDescription("Добавить").performClick()
+        compose.onNodeWithTag("value_field").performTextInput("56")
+        compose.onNodeWithText("Сохранить").performClick()
+        compose.onNodeWithText("Значение вне допустимого диапазона").assertIsDisplayed()
+        assertEquals(0, repo.data.value.size)
+    }
+
+    @Test
+    fun validValueIsSavedAndListed() {
+        setUp()
+        compose.onNodeWithContentDescription("Добавить").performClick()
+        compose.onNodeWithTag("value_field").performTextInput("5,6")
+        compose.onNodeWithText("Сохранить").performClick()
+        compose.waitForIdle()
+        assertEquals(1, repo.data.value.size)
+        assertEquals(MeasurementSource.MANUAL_METER, repo.data.value.single().sourceType)
+        // Row exposes one accessible label: value, unit, time, source.
+        compose.onNodeWithContentDescription("5,6 ммоль/л, 12:30, Глюкометр").assertIsDisplayed()
+    }
+}

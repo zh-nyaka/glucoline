@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="readings_title">Измерения</string>
+    <string name="readings_add">Добавить</string>
+    <string name="readings_search">Поиск по заметке, значению или дате</string>
+    <string name="readings_empty">Измерений пока нет. Нажмите «Добавить», чтобы записать показание глюкометра.</string>
+    <string name="readings_no_matches">Ничего не найдено.</string>
+    <string name="readings_item_description">%1$s %2$s, %3$s, %4$s</string>
+
+    <string name="editor_new_title">Новое измерение</string>
+    <string name="editor_edit_title">Изменить измерение</string>
+    <string name="editor_intro">Показание глюкометра (капиллярная кровь из пальца). Оно хранится отдельно от данных CGM: глюкоза в межклеточной жидкости обычно отстаёт от крови на 5–15 минут, поэтому значения не взаимозаменяемы.</string>
+    <string name="editor_value">Значение</string>
+    <string name="editor_value_hint">Допустимо %1$s–%2$s %3$s</string>
+    <string name="editor_date">Дата: %1$s</string>
+    <string name="editor_time">Время: %1$s</string>
+    <string name="editor_note">Заметка (необязательно)</string>
+    <string name="editor_save">Сохранить</string>
+    <string name="editor_cancel">Отмена</string>
+    <string name="editor_delete">Удалить</string>
+    <string name="editor_ok">OK</string>
+
+    <string name="error_value_empty">Введите значение</string>
+    <string name="error_value_nan">Введите число, например 5,6</string>
+    <string name="error_value_range">Значение вне допустимого диапазона</string>
+    <string name="error_time_future">Время измерения не может быть в будущем</string>
+    <string name="error_note_long">Заметка длиннее %1$d символов</string>
+
+    <string name="delete_title">Удалить измерение?</string>
+    <string name="delete_body">%1$s %2$s от %3$s будет удалено без возможности восстановления.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Universal CGM SensorLab</string>
+
+    <string name="nav_dashboard">Обзор</string>
+    <string name="nav_readings">Измерения</string>
+    <string name="nav_sensorlab">SensorLab</string>
+    <string name="nav_devices">Устройства</string>
+    <string name="nav_settings">Настройки</string>
+
+    <string name="onboarding_title">Добро пожаловать</string>
+    <string name="onboarding_can_title">Что умеет версия 0.1</string>
+    <string name="onboarding_can">• Записывать показания глюкометра и показывать их на графике.\n• Пассивно обнаруживать метки NFC и устройства Bluetooth LE для диагностики.\n• Экспортировать измерения в CSV по вашей команде.\n• Работать полностью без интернета.</string>
+    <string name="onboarding_cannot_title">Чего она не умеет</string>
+    <string name="onboarding_cannot">• Получать данные глюкозы с датчиков Libre, Ottai или любых других.\n• Активировать, сбрасывать или подключаться к датчикам.\n• Подавать сигналы тревоги или давать советы по лечению.\nПродолжайте пользоваться официальным приложением датчика.</string>
+    <string name="onboarding_accept">Понимаю, продолжить</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dashboard_title">Обзор</string>
+    <string name="demo_mode_title">Включён демо-режим</string>
+    <string name="demo_mode_body">Пунктирная линия с подписью «ДЕМО» — синтетические данные, а не измерения. Они не сохраняются и не экспортируются. Отключить: Настройки → Демо-режим.</string>
+    <string name="latest_manual_title">Последнее измерение глюкометром</string>
+    <string name="latest_manual_none">Ручных измерений пока нет. Добавьте их на вкладке «Измерения».</string>
+    <string name="latest_cgm_title">Данные датчика</string>
+    <string name="latest_cgm_description">Последнее значение датчика: %1$s %2$s, %3$s, %4$s</string>
+    <string name="latest_cgm_uncalibrated">не откалибровано — приблизительно, сверьте с глюкометром</string>
+    <string name="latest_cgm_unverified">не проверено — сверяйте с глюкометром</string>
+    <string name="latest_manual_not_cgm">Это сохранённое значение из пальца, а не текущие данные датчика.</string>
+    <string name="latest_manual_description">Последнее измерение глюкометром: %1$s %2$s, %3$s, %4$s</string>
+    <string name="window_label">Период</string>
+    <string name="window_3h">3 ч</string>
+    <string name="window_6h">6 ч</string>
+    <string name="window_12h">12 ч</string>
+    <string name="window_24h">24 ч</string>
+    <string name="window_7d">7 дн.</string>
+    <string name="window_30d">30 дн.</string>
+    <string name="sources_label">Источники</string>
+    <string name="source_cgm_unavailable">CGM — нет данных</string>
+    <string name="chart_empty">Нет данных за выбранный период</string>
+    <string name="chart_watermark_demo">ДЕМО</string>
+    <string name="chart_description">График глюкозы за период %1$s, ось в %2$s. %3$s. Пропусков данных: %4$d.</string>
+    <string name="chart_series_description">%1$s — точек: %2$d</string>
+    <string name="chart_no_series">данных нет</string>
+    <string name="legend_gap">Пропуск данных (без интерполяции)</string>
+    <string name="tir_card_label">в целевом диапазоне</string>
+    <string name="tir_card_detail">ниже: %1$d%% · выше: %2$d%%</string>
+    <string name="sensor_card_title">Датчик</string>
+    <string name="sensor_card_left">осталось носить</string>
+    <string name="sensor_card_expired">срок носки истёк</string>
+    <string name="legend_aggregated">7 дн.: средние за 30 мин, полоса — мин./макс.</string>
+</resources>

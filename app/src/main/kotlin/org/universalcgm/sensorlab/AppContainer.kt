@@ -1,0 +1,103 @@
+package org.universalcgm.sensorlab
+
+import android.app.Application
+import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.universalcgm.core.database.DataStoreSettingsRepository
+import org.universalcgm.core.database.InstallSaltStore
+import org.universalcgm.core.database.MeasurementRepository
+import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.createMeasurementRepository
+import org.universalcgm.core.export.DocumentSink
+import org.universalcgm.core.model.Pseudonymizer
+import org.universalcgm.drivers.api.DriverRegistry
+import org.universalcgm.drivers.api.InMemoryDiagnosticLog
+import org.universalcgm.drivers.demo.DemoDriver
+import org.universalcgm.drivers.demo.DemoGlucoseGenerator
+import org.universalcgm.drivers.libre2.AndroidNfcDiscoveryController
+import org.universalcgm.drivers.libre2.Libre2DiagnosticsDriver
+import org.universalcgm.drivers.ottai.OttaiResearchDriver
+import org.universalcgm.features.sensorlab.ble.AndroidBleEnvironment
+import org.universalcgm.features.sensorlab.ble.AndroidBleScanner
+import org.universalcgm.features.sensorlab.ble.BleDiagnostics
+import org.universalcgm.features.sensorlab.ble.BleSanitizer
+import java.io.IOException
+import java.time.Clock
+
+/**
+ * Manual dependency injection: one place that wires the object graph. Chosen over Hilt to
+ * keep the build small and the graph obvious (docs/ARCHITECTURE.md).
+ */
+class AppContainer(app: Application) {
+    val clock: Clock = Clock.systemUTC()
+    internal val appScope: CoroutineScope = MainScope()
+
+    /** Long-running research data streams: survives navigation, dies with the process. */
+    internal val streamScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Application context for flavor code that needs platform services. */
+    val appContext: android.content.Context = app.applicationContext
+
+    val measurements: MeasurementRepository = createMeasurementRepository(app)
+    val settings: SettingsRepository = DataStoreSettingsRepository(app)
+
+    val saltStore = InstallSaltStore(app)
+    private val pseudonymizer = Pseudonymizer(saltStore::salt)
+
+    val diagnosticLog = InMemoryDiagnosticLog()
+
+    init {
+        // Research builds: construct the Libre 2 BLE driver and its NFC hook first, so the
+        // discovery controller can be wired with them. Standard builds: no-op.
+        FlavorBle.init(app)
+    }
+
+    val nfc = AndroidNfcDiscoveryController(
+        context = app,
+        pseudonymizer = pseudonymizer,
+        clock = clock,
+        sink = diagnosticLog,
+        mainScope = appScope,
+        researchCommandsEnabled = BuildConfig.RESEARCH_NFC_COMMANDS,
+        gen2EnableHook = FlavorBle.gen2EnableHook(this),
+        gen2ReadHook = FlavorBle.gen2ReadHook(this),
+    )
+
+    private val bleEnvironment = AndroidBleEnvironment(app)
+    val ble = BleDiagnostics(AndroidBleScanner(app, bleEnvironment), bleEnvironment, BleSanitizer(pseudonymizer), clock, diagnosticLog)
+
+    val demoGenerator = DemoGlucoseGenerator()
+    private val demoDriver = DemoDriver(clock, demoGenerator)
+
+    val drivers = DriverRegistry(
+        listOf(
+            Libre2DiagnosticsDriver(nfc, clock),
+            OttaiResearchDriver(clock),
+            demoDriver,
+        ) + FlavorBle.extraDrivers(this),
+        researchMode = BuildConfig.RESEARCH_NFC_COMMANDS,
+    )
+
+    val documents = DocumentSink { target, content ->
+        withContext(Dispatchers.IO) {
+            val stream = app.contentResolver.openOutputStream(target.toUri(), "wt") ?: throw IOException("cannot open target")
+            stream.use(content)
+        }
+    }
+
+    init {
+        // The demo driver's state mirrors the user's demo-mode switch.
+        appScope.launch {
+            settings.settings.map { it.demoMode }.distinctUntilChanged().collect { on ->
+                if (on) demoDriver.start() else demoDriver.stop()
+            }
+        }
+    }
+}

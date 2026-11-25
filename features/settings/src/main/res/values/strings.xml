@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Настройки</string>
+
+    <string name="units_title">Единицы</string>
+    <string name="units_mmol">ммоль/л</string>
+    <string name="units_mg">мг/дл</string>
+    <string name="units_note">Значения хранятся в мг/дл; ммоль/л = мг/дл ÷ 18,0182.</string>
+
+    <string name="demo_title">Демо-режим</string>
+    <string name="demo_body">Показывает на графике синтетическую кривую с пометкой «ДЕМО», чтобы опробовать интерфейс. Демо-данные не сохраняются и не экспортируются.</string>
+
+    <string name="export_title">Экспорт CSV</string>
+    <string name="export_from">С: %1$s</string>
+    <string name="export_to">По: %1$s</string>
+    <string name="export_dialect_standard">Стандартный CSV (запятая, десятичная точка)</string>
+    <string name="export_dialect_excel_ru">Excel с русскими настройками (точка с запятой, десятичная запятая)</string>
+    <string name="export_count">Измерений за период: %1$d. Демо-данные не экспортируются.</string>
+    <string name="export_button">Экспортировать…</string>
+    <string name="export_note">Вы сами выбираете, куда сохранить файл. Приложение ничего не отправляет автоматически. Формат описан в docs/CSV_SCHEMA.md.</string>
+    <string name="export_done">Экспортировано измерений: %1$d</string>
+    <string name="export_failed">Не удалось сохранить файл</string>
+    <string name="export_empty">За выбранный период нет измерений</string>
+    <string name="export_range_invalid">Дата начала позже даты окончания</string>
+
+    <string name="privacy_title">Конфиденциальность</string>
+    <string name="privacy_body">• Все данные хранятся только на этом телефоне, в закрытом хранилище приложения.\n• У приложения нет разрешения на доступ в интернет, нет аналитики и рекламы.\n• Резервное копирование данных приложения отключено.\n• UID меток NFC и адреса Bluetooth не сохраняются; вместо них используются псевдонимы, уникальные для этой установки.</string>
+    <string name="privacy_rotate">Сбросить псевдонимы</string>
+    <string name="privacy_rotated">Псевдонимы сброшены</string>
+    <string name="privacy_delete_all">Удалить все измерения</string>
+    <string name="privacy_delete_title">Удалить все измерения?</string>
+    <string name="privacy_delete_body">Будут удалены все сохранённые измерения (%1$d). Это действие нельзя отменить. При необходимости сначала сделайте экспорт.</string>
+    <string name="privacy_deleted">Все измерения удалены</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete">Удалить</string>
+    <string name="ok">OK</string>
+
+    <string name="about_title">О программе</string>
+    <string name="about_version">Версия %1$s</string>
+    <string name="about_guide">Руководство пользователя: docs/USER_GUIDE_RU.md в репозитории проекта.</string>
+</resources>

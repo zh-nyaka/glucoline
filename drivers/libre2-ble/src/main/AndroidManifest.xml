@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Stage B (research builds only — this module is on the classpath of the
+         "research" flavor alone, so the standard APK never requests these):
+         BLUETOOTH_CONNECT is required to connect to the sensor's GATT server and
+         subscribe to its notifications. Legacy permissions for Android 8–11 are
+         already merged in from features/sensorlab. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_CONNECT"
+        tools:targetApi="s" />
+</manifest>

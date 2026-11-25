@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unit_mmol_l">ммоль/л</string>
+    <string name="unit_mg_dl">мг/дл</string>
+
+    <string name="source_manual">Глюкометр</string>
+    <string name="source_manual_long">Глюкометр — капиллярная кровь, ручной ввод</string>
+    <string name="source_demo">ДЕМО</string>
+    <string name="source_demo_long">ДЕМО — синтетические данные, не измерения</string>
+    <string name="source_cgm">CGM</string>
+    <string name="source_cgm_long">CGM — межклеточная жидкость</string>
+
+    <string name="quality_verified">проверено</string>
+    <string name="quality_unverified">не проверено</string>
+    <string name="quality_uncalibrated">не откалибровано (приблизительно)</string>
+    <string name="quality_stale">устаревшее</string>
+    <string name="quality_invalid">недействительно</string>
+
+    <string name="status_ok">Готово</string>
+    <string name="status_info">Сведения</string>
+    <string name="status_warning">Внимание</string>
+    <string name="status_error">Ошибка</string>
+    <string name="status_unavailable">Недоступно</string>
+
+    <string name="age_just_now">только что</string>
+    <string name="age_minutes">%1$d мин назад</string>
+    <string name="age_hours_minutes">%1$d ч %2$d мин назад</string>
+    <string name="age_days">%1$d дн. назад</string>
+    <string name="age_future">время в будущем</string>
+
+    <string name="disclaimer_title">Экспериментальная программа</string>
+    <string name="disclaimer_body">Universal CGM SensorLab — экспериментальное диагностическое приложение. Оно не является медицинским изделием и не заменяет официальное приложение CGM, глюкометр, сигналы о гипо- и гипергликемии или решения о лечении. В версии 0.1 приложение не получает данные с датчиков и не подаёт сигналов тревоги.</string>
+    <string name="no_live_data">Нет живых данных с датчика</string>
+    <string name="no_live_data_detail">Ни один драйвер датчика пока не проверен. Приложение показывает только ручные измерения глюкометром и, если включено, демо-данные.</string>
+</resources>

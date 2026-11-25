@@ -1,0 +1,187 @@
+package org.universalcgm.features.dashboard
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.universalcgm.core.charts.ChartModel
+import org.universalcgm.core.charts.TimeTicks
+import org.universalcgm.core.charts.TimeWindow
+import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.ui.drawDiamond
+import org.universalcgm.core.ui.seriesColor
+import org.universalcgm.core.ui.sourceLabel
+import org.universalcgm.core.ui.unitLabel
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Canvas chart. Encodes source by shape as well as colour: finger-stick = unconnected
+ * diamonds, demo = dashed line + "ДЕМО" watermark, CGM = solid line. Gaps are hatched
+ * regions; lines never bridge them.
+ */
+@Composable
+fun GlucoseChart(model: ChartModel, window: TimeWindow, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val gapFill = MaterialTheme.colorScheme.surfaceVariant
+    val gapHatch = MaterialTheme.colorScheme.outline
+    val watermark = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
+    val surface = MaterialTheme.colorScheme.surface
+    val colors = MeasurementSource.entries.associateWith { seriesColor(it) }
+    val zone = ZoneId.systemDefault()
+    val timeFmt = DateTimeFormatter.ofPattern(if (window == TimeWindow.D7 || window == TimeWindow.D30) "dd.MM" else "HH:mm")
+    val demoText = stringResource(R.string.chart_watermark_demo)
+    val description = chartDescription(model, window)
+    val showDemoWatermark = (model.series(MeasurementSource.DEMO)?.pointCount ?: 0) > 0
+
+    Box(modifier.fillMaxWidth().height(260.dp).clearAndSetSemantics { contentDescription = description }) {
+        Canvas(Modifier.fillMaxWidth().height(260.dp)) {
+            val left = 36.dp.toPx()
+            val bottom = 22.dp.toPx()
+            val top = 8.dp.toPx()
+            val right = 8.dp.toPx()
+            val plot = Size(size.width - left - right, size.height - top - bottom)
+            val span = (model.end.toEpochMilli() - model.start.toEpochMilli()).toFloat()
+            val yMin = model.yAxis.min
+            val yMax = model.yAxis.max
+            fun x(t: Instant) = left + (t.toEpochMilli() - model.start.toEpochMilli()) / span * plot.width
+            fun y(mgDl: Double) = top + ((1 - (model.unit.fromMgDl(mgDl) - yMin) / (yMax - yMin)) * plot.height).toFloat()
+
+            // Y grid + labels
+            for (tick in model.yAxis.ticks) {
+                val yy = top + ((1 - (tick - yMin) / (yMax - yMin)) * plot.height).toFloat()
+                drawLine(grid, Offset(left, yy), Offset(left + plot.width, yy), strokeWidth = 1f)
+                val label = tick.toInt().toString() // ticks are whole numbers (step 2 mmol/L or 50 mg/dL)
+                val layout = measurer.measure(label, labelStyle)
+                drawText(layout, topLeft = Offset(left - layout.size.width - 4.dp.toPx(), yy - layout.size.height / 2))
+            }
+            // X ticks + labels
+            for (t in TimeTicks.ticks(model.start, model.end, window, zone)) {
+                val xx = x(t)
+                drawLine(grid, Offset(xx, top), Offset(xx, top + plot.height), strokeWidth = 1f)
+                val layout = measurer.measure(timeFmt.format(t.atZone(zone)), labelStyle)
+                val lx = (xx - layout.size.width / 2).coerceIn(0f, size.width - layout.size.width)
+                drawText(layout, topLeft = Offset(lx, top + plot.height + 4.dp.toPx()))
+            }
+
+            clipRect(left, top, left + plot.width, top + plot.height) {
+                for (gap in model.gaps) drawGap(x(gap.start), x(gap.end), top, plot.height, gapFill, gapHatch)
+
+                if (showDemoWatermark) {
+                    val layout = measurer.measure(demoText, TextStyle(fontSize = 56.sp, color = watermark))
+                    drawText(
+                        layout,
+                        topLeft = Offset(left + (plot.width - layout.size.width) / 2, top + (plot.height - layout.size.height) / 2),
+                    )
+                }
+
+                for (series in model.series.filter { it.source.isContinuous }) {
+                    val color = colors.getValue(series.source)
+                    val dash = if (series.source == MeasurementSource.DEMO) {
+                        PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()))
+                    } else {
+                        null
+                    }
+                    for (seg in series.segments) {
+                        if (series.aggregated) {
+                            for (p in seg) {
+                                drawLine(
+                                    color.copy(alpha = 0.25f),
+                                    Offset(x(p.at), y(p.minMgDl)),
+                                    Offset(x(p.at), y(p.maxMgDl)),
+                                    strokeWidth = 4.dp.toPx(),
+                                )
+                            }
+                        }
+                        if (seg.size == 1) {
+                            drawCircle(color, 2.5.dp.toPx(), Offset(x(seg[0].at), y(seg[0].valueMgDl)))
+                        } else {
+                            val path = Path()
+                            seg.forEachIndexed { i, p ->
+                                if (i == 0) path.moveTo(x(p.at), y(p.valueMgDl)) else path.lineTo(x(p.at), y(p.valueMgDl))
+                            }
+                            drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), pathEffect = dash, cap = StrokeCap.Round))
+                        }
+                    }
+                }
+            }
+            // Point markers are drawn outside the clip so a reading taken "now" (right edge)
+            // is not cut in half; their timestamps are always inside the window.
+            for (series in model.series.filterNot { it.source.isContinuous }) {
+                val color = colors.getValue(series.source)
+                for (p in series.segments.flatten()) {
+                    val c = Offset(x(p.at), y(p.valueMgDl))
+                    drawDiamond(c, 7.dp.toPx(), surface)
+                    drawDiamond(c, 5.5.dp.toPx(), color)
+                }
+            }
+        }
+        if (model.isEmpty) {
+            Text(stringResource(R.string.chart_empty), Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private fun DrawScope.drawGap(x0: Float, x1: Float, top: Float, height: Float, fill: Color, hatch: Color) {
+    if (x1 <= x0) return
+    drawRect(fill.copy(alpha = 0.6f), Offset(x0, top), Size(x1 - x0, height))
+    val stepPx = 8.dp.toPx()
+    clipRect(x0, top, x1, top + height) {
+        var s = x0 - height
+        while (s < x1) {
+            drawLine(hatch.copy(alpha = 0.35f), Offset(s, top + height), Offset(s + height, top), strokeWidth = 1f)
+            s += stepPx
+        }
+    }
+}
+
+@Composable
+private fun chartDescription(model: ChartModel, window: TimeWindow): String {
+    val parts = model.series.filter { it.pointCount > 0 }.map {
+        stringResource(R.string.chart_series_description, sourceLabel(it.source, long = true), it.pointCount)
+    }
+    return stringResource(
+        R.string.chart_description,
+        windowLabel(window),
+        unitLabel(model.unit),
+        parts.joinToString("; ").ifEmpty { stringResource(R.string.chart_no_series) },
+        model.gaps.size,
+    )
+}
+
+@Composable
+internal fun windowLabel(w: TimeWindow): String = stringResource(
+    when (w) {
+        TimeWindow.H3 -> R.string.window_3h
+        TimeWindow.H6 -> R.string.window_6h
+        TimeWindow.H12 -> R.string.window_12h
+        TimeWindow.H24 -> R.string.window_24h
+        TimeWindow.D7 -> R.string.window_7d
+        TimeWindow.D30 -> R.string.window_30d
+    },
+)
