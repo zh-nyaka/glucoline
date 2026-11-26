@@ -8,6 +8,7 @@ import java.time.temporal.ChronoUnit
 object TimeTicks {
     fun step(window: TimeWindow): Duration = when (window) {
         TimeWindow.H3 -> Duration.ofMinutes(30)
+        TimeWindow.H6 -> Duration.ofHours(1)
         TimeWindow.H12 -> Duration.ofHours(2)
         TimeWindow.H24 -> Duration.ofHours(4)
         TimeWindow.D7 -> Duration.ofDays(1)

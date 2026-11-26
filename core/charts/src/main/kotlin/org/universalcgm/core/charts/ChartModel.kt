@@ -7,6 +7,7 @@ import java.time.Instant
 
 enum class TimeWindow(val duration: Duration) {
     H3(Duration.ofHours(3)),
+    H6(Duration.ofHours(6)),
     H12(Duration.ofHours(12)),
     H24(Duration.ofHours(24)),
     D7(Duration.ofDays(7)),

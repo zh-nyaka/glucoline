@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="readings_title">Измерения</string>
+    <string name="readings_title">Данные</string>
     <string name="readings_add">Добавить</string>
     <string name="readings_search">Поиск по заметке, значению или дате</string>
     <string name="readings_empty">Измерений пока нет. Нажмите «Добавить», чтобы записать показание глюкометра.</string>

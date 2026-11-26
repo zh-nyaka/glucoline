@@ -102,7 +102,10 @@ private fun PollSection(driver: Libre2BleDriver) {
     val prefs = remember(context) { context.getSharedPreferences(RESEARCH_PREFS, Context.MODE_PRIVATE) }
     var minutes by remember(context) { mutableStateOf(prefs.getInt(KEY_POLL_MINUTES, 0)) }
     SettingsHeading(stringResource(R.string.ble_poll_title))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Owner request 2026-11-26: the chips may take TWO rows instead of clipping.
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (option in listOf(0, 5, 10, 15)) {
             FilterChip(
                 selected = minutes == option,

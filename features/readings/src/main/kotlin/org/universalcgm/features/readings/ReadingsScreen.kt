@@ -95,21 +95,21 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
             val label = stringResource(
                 when (tab) {
                     0 -> R.string.readings_add
-                    2 -> R.string.insulin_add_button
-                    3 -> R.string.carbs_add_button
+                    1 -> R.string.tab_insulin
+                    2 -> R.string.tab_meals
                     else -> R.string.readings_add
                 },
             )
-            if (tab == 0 || tab == 2 || tab == 3) {
+            if (tab == 0 || tab == 1 || tab == 2) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         when (tab) {
                             0 -> viewModel.openNew()
-                            2 -> {
+                            1 -> {
                                 insulinEditorFor = null
                                 insulinEditorOpen = true
                             }
-                            3 -> {
+                            2 -> {
                                 mealEditorFor = null
                                 mealEditorOpen = true
                             }
@@ -124,9 +124,9 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             TabRow(selectedTabIndex = tab) {
+                // Owner request 2026-11-26: ALL glucose (manual + CGM) in one tab.
                 listOf(
                     R.string.tab_glucose,
-                    R.string.tab_cgm,
                     R.string.tab_insulin,
                     R.string.tab_meals,
                     R.string.tab_ratio,
@@ -170,12 +170,11 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                         }
                     }
                 }
-                1 -> CgmTab(state.cgm, state.unit, viewModel::requestDelete)
-                2 -> InsulinTab(state.doses) { dose ->
+                1 -> InsulinTab(state.doses) { dose ->
                     insulinEditorFor = dose
                     insulinEditorOpen = true
                 }
-                3 -> MealsTab(state.meals) { meal ->
+                2 -> MealsTab(state.meals) { meal ->
                     mealEditorFor = meal
                     mealEditorOpen = true
                 }

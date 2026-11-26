@@ -138,7 +138,7 @@ class DashboardTest {
         compose.onNodeWithText("Включён демо-режим").assertIsDisplayed()
         compose.onNodeWithContentDescription("Последнее измерение: 5,6 ммоль/л", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("24 ч").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("3 мес.").performScrollTo().assertExists()
+        compose.onNodeWithText("3 мес").performScrollTo().assertExists()
         compose.onNodeWithContentDescription("ДЕМО — синтетические данные, не измерения — точек", substring = true).assertExists()
     }
 }

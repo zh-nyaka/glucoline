@@ -5,11 +5,12 @@
     <string name="demo_mode_body">Пунктирная линия с подписью «ДЕМО» — синтетические данные, а не измерения. Они не сохраняются и не экспортируются. Отключить: Настройки → Демо-режим.</string>
     <string name="latest_value_description">Последнее измерение: %1$s %2$s, %3$s</string>
     <string name="window_3h">3 ч</string>
+    <string name="window_6h">6 ч</string>
     <string name="window_12h">12 ч</string>
     <string name="window_24h">24 ч</string>
-    <string name="window_7d">7 дн.</string>
-    <string name="window_30d">1 мес.</string>
-    <string name="window_90d">3 мес.</string>
+    <string name="window_7d">7 д</string>
+    <string name="window_30d">1 мес</string>
+    <string name="window_90d">3 мес</string>
     <string name="chart_back_to_now">Сейчас</string>
     <string name="chart_page_back">назад по датам</string>
     <string name="chart_page_forward">вперёд по датам</string>

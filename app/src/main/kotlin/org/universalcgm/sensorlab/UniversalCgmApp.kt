@@ -109,7 +109,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             insulinSelection = container.insulinSelection,
                         )
                     },
-                    rowCard = { FlavorBle.DashboardScanCard(container, Modifier.weight(1f)) },
+                    rowCard = { FlavorBle.DashboardScanCard(container) },
                     belowCards = { FlavorBle.DashboardExtra(container) },
                 )
             }

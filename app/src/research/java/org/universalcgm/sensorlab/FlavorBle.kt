@@ -8,6 +8,8 @@ import android.nfc.Tag
 import android.nfc.tech.NfcV
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -231,10 +233,13 @@ object FlavorBle {
         }
     }
 
-    /** Research-only «Сканировать датчик» card for the dashboard row (owner request 2026-11-26). */
+    /** Research-only «Сканировать датчик» card for the dashboard (owner request 2026-11-26). */
     @Composable
     fun DashboardScanCard(container: AppContainer, modifier: Modifier = Modifier) {
-        org.universalcgm.sensorlab.DashboardScanCard(container, modifier)
+        org.universalcgm.sensorlab.DashboardScanCard(
+            container,
+            modifier.then(Modifier.fillMaxWidth().fillMaxHeight()),
+        )
     }
 
     /**

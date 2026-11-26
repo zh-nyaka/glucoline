@@ -30,7 +30,7 @@ class AppLaunchTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("24 ч").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("24 ч").assertIsDisplayed()
 
-        compose.onNodeWithText("Измерения").performClick()
+        compose.onNodeWithText("Данные").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Поиск по заметке, значению или дате").fetchSemanticsNodes().isNotEmpty() }
 
         compose.onNodeWithText("Устройства").performClick()

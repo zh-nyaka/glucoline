@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,8 +71,8 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
-    /** Research builds put the «Сканировать датчик» card here — third in the row. */
-    rowCard: @Composable RowScope.() -> Unit = {},
+    /** Research builds put the «Сканировать датчик» card here — beside the TIR ring. */
+    rowCard: @Composable () -> Unit = {},
     /** Research builds put the «Забыть датчик» control here, under the cards. */
     belowCards: @Composable () -> Unit = {},
 ) {
@@ -249,7 +250,7 @@ private fun WindowBar(s: DashboardUiState, viewModel: DashboardViewModel) {
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (selected) {
                         MaterialTheme.colorScheme.onPrimary
                     } else {
@@ -267,20 +268,28 @@ private fun WindowBar(s: DashboardUiState, viewModel: DashboardViewModel) {
     }
 }
 
-/** TIR + sensor lifetime + the research scan card — one row, equal height. */
+/**
+ * TIR on the left; the scan card and the sensor-lifetime card stacked one under another
+ * next to it (owner request 2026-11-26).
+ */
 @Composable
-private fun SummaryRow(s: DashboardUiState, rowCard: @Composable RowScope.() -> Unit) {
+private fun SummaryRow(s: DashboardUiState, rowCard: @Composable () -> Unit) {
     if (s.timeInRange == null && s.sensorWear == null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { rowCard() }
+        rowCard()
         return
     }
     Row(
-        Modifier.fillMaxWidth().height(140.dp),
+        Modifier.fillMaxWidth().height(168.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TirRingCard(s, Modifier.weight(1f))
-        SensorWearCard(s, Modifier.weight(1f))
-        rowCard()
+        TirRingCard(s, Modifier.weight(1f).fillMaxHeight())
+        Column(
+            Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { rowCard() }
+            SensorWearCard(s, Modifier.weight(1f))
+        }
     }
 }
 

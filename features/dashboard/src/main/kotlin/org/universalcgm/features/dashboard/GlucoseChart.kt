@@ -341,6 +341,7 @@ private fun chartDescription(model: ChartModel, window: TimeWindow): String {
 internal fun windowLabel(w: TimeWindow): String = stringResource(
     when (w) {
         TimeWindow.H3 -> R.string.window_3h
+        TimeWindow.H6 -> R.string.window_6h
         TimeWindow.H12 -> R.string.window_12h
         TimeWindow.H24 -> R.string.window_24h
         TimeWindow.D7 -> R.string.window_7d
