@@ -49,6 +49,7 @@ import org.universalcgm.core.model.FoodCatalog
 import org.universalcgm.core.model.InsulinCatalog
 import org.universalcgm.core.model.InsulinDose
 import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.model.TimeOfDaySegments
 import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.ui.TimeFormat
 import org.universalcgm.core.ui.unitLabel
@@ -176,6 +177,7 @@ internal fun RatioTab(
     now: Instant,
     unit: org.universalcgm.core.model.GlucoseUnit,
 ) {
+    val zone = java.time.ZoneId.systemDefault()
     val tdd = remember(doses, now) { org.universalcgm.core.model.CarbRatioEstimator.tdd(doses, now) }
     val isfAuto = customIsf ?: if (tdd > 0) 1800.0 / tdd else null
     val result = remember(meals, doses, cgm, isfAuto, now) {
@@ -239,6 +241,18 @@ internal fun RatioTab(
         } else {
             Text(stringResource(R.string.ratio_no_data), style = MaterialTheme.typography.bodyMedium)
         }
+        // Circadian + drift (owner request 2026-11-26: УК и ФЧИ меняются по времени суток).
+        if (result != null && result.events.isNotEmpty()) {
+            SegmentTable(
+                segments = TimeOfDaySegments.medianBySegment(
+                    result.events, { it.meal.eatenAt }, { it.carbRatio }, zone,
+                ),
+                formatValue = { formatAmount(it) },
+            )
+            TimeOfDaySegments.medianRecent(result.events, { it.meal.eatenAt }, { it.carbRatio }, now, days = 7)?.let {
+                Text(stringResource(R.string.recent_7, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
+            }
+        }
         result?.reference500?.let {
             Text(stringResource(R.string.ratio_reference_500, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
         }
@@ -265,6 +279,17 @@ internal fun RatioTab(
             }) { Text(stringResource(R.string.isf_use)) }
         } else {
             Text(stringResource(R.string.isf_no_events), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (isfResult.events.isNotEmpty()) {
+            SegmentTable(
+                segments = TimeOfDaySegments.medianBySegment(
+                    isfResult.events, { it.dose.injectedAt }, { it.isfMgDl }, zone,
+                ),
+                formatValue = { formatAmount(it) },
+            )
+            TimeOfDaySegments.medianRecent(isfResult.events, { it.dose.injectedAt }, { it.isfMgDl }, now, days = 7)?.let {
+                Text(stringResource(R.string.recent_7, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
+            }
         }
         isfResult.reference1800?.let {
             Text(stringResource(R.string.isf_reference_1800, GlucoseFormat.value(it, unit), unitLabel(unit)), style = MaterialTheme.typography.bodySmall)
@@ -311,6 +336,26 @@ internal fun RatioTab(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Four compact rows: «06–12: 9,5 (3)» — the circadian estimate table (owner 2026-11-26). */
+@Composable
+private fun SegmentTable(
+    segments: List<org.universalcgm.core.model.TimeOfDaySegments.SegmentMedian>,
+    formatValue: (Double) -> String,
+) {
+    Text(stringResource(R.string.by_time_title), style = MaterialTheme.typography.titleSmall)
+    segments.forEach { seg ->
+        Row(Modifier.fillMaxWidth()) {
+            Text(seg.segment.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.7f))
+            Text(
+                seg.median?.let { formatValue(it) } ?: stringResource(R.string.segment_none),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(0.6f),
+            )
+            Text(stringResource(R.string.segment_count, seg.count), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
