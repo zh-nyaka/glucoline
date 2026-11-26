@@ -74,4 +74,6 @@
     <string name="protein_label">Белок, г</string>
     <string name="fat_label">Жир, г</string>
     <string name="fpu_hint">Скрытые углеводы из белка/жира: ~%1$s г, подействуют через 2–5 ч</string>
+    <string name="insulin_timing">пик ~%1$s · до %2$s (действует ~%3$d ч)</string>
+    <string name="carbs_timing">пик ~%1$s · до %2$s (усвоится ~%3$d ч)</string>
 </resources>

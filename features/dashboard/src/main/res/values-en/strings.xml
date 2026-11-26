@@ -72,4 +72,6 @@
     <string name="protein_label">Protein, g</string>
     <string name="fat_label">Fat, g</string>
     <string name="fpu_hint">Hidden carbs from protein/fat: ~%1$s g, hitting 2–5 h later</string>
+    <string name="insulin_timing">peak ~%1$s · until %2$s (lasts ~%3$d h)</string>
+    <string name="carbs_timing">peak ~%1$s · until %2$s (absorbs ~%3$d h)</string>
 </resources>

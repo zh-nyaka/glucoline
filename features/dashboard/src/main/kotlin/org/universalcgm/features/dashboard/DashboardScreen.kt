@@ -158,24 +158,26 @@ fun DashboardScreen(
                         }
                     }
                 }
-                if (viewModel.carbsEnabled()) {
-                    OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                // Owner request 2026-11-26: food and workout side by side on one row.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (viewModel.carbsEnabled()) {
+                        OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.carbs_add_button),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.weight(1f)) {
                         Text(
-                            stringResource(R.string.carbs_add_button),
+                            stringResource(R.string.workout_add_button),
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
-                }
-                // TD1 system 05 (owner 2026-11-26): the workout marker for the advice engine.
-                OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        stringResource(R.string.workout_add_button),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
                 }
                 CurveLegend(s.overlayLegend)
             }
@@ -336,15 +338,15 @@ private fun TirRingCard(s: DashboardUiState, modifier: Modifier = Modifier) {
     val tir = s.timeInRange ?: return
     Card(modifier) {
         Column(
-            Modifier.fillMaxSize().padding(10.dp),
+            Modifier.fillMaxSize().padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Box(Modifier.size(50.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(Modifier.size(44.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val track = MaterialTheme.colorScheme.surfaceVariant
                 val arc = MaterialTheme.colorScheme.primary
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 8.dp.toPx()
+                    val stroke = 7.dp.toPx()
                     val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
                     val topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2)
                     drawArc(
@@ -372,19 +374,26 @@ private fun TirRingCard(s: DashboardUiState, modifier: Modifier = Modifier) {
                         topLeft = topLeft,
                     )
                 }
-                Text("${tir.inRangePercent}%", style = MaterialTheme.typography.titleSmall)
+                Text("${tir.inRangePercent}%", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
-            Text(stringResource(R.string.tir_card_label), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            Text(
+                stringResource(R.string.tir_card_label),
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
             Text(
                 stringResource(R.string.tir_card_detail, tir.belowPercent, tir.abovePercent),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
             )
             s.hbA1c?.let {
                 Text(
                     stringResource(R.string.hba1c_card, it),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -401,15 +410,15 @@ private fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(stringResource(R.string.sensor_card_title), style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.sensor_card_title), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             if (wear.remainingMinutes > 0) {
                 val days = wear.remainingMinutes / 1440
                 val hours = (wear.remainingMinutes % 1440) / 60
                 val text = if (days > 0) "$days д $hours ч" else "$hours ч"
-                Text(text, style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.sensor_card_left), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                Text(text, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                Text(stringResource(R.string.sensor_card_left), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1)
             } else {
-                Text(stringResource(R.string.sensor_card_expired), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.sensor_card_expired), style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
         }
     }
@@ -523,9 +532,12 @@ private fun InsulinDialog(
                         val peakAt = injectAt.plusMinutes((p.delayMinutes + p.peakMinutes).toLong())
                         val endAt = injectAt.plusMinutes((p.delayMinutes + p.durationMinutes).toLong())
                         Text(
-                            "пик ~" + peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
-                                " · до " + endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
-                                " (действует ~" + ((p.delayMinutes + p.durationMinutes) / 60) + " ч)",
+                            stringResource(
+                                R.string.insulin_timing,
+                                peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                                endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                                (p.delayMinutes + p.durationMinutes) / 60,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -673,9 +685,12 @@ private fun CarbDialog(
                     val peakAt = eatAt.plusMinutes(kind.peakMinutes.toLong())
                     val endAt = eatAt.plusMinutes(kind.durationMinutes.toLong())
                     Text(
-                        "пик ~" + peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
-                            " · до " + endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
-                            " (усвоится ~" + (kind.durationMinutes / 60) + " ч)",
+                        stringResource(
+                            R.string.carbs_timing,
+                            peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                            endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                            kind.durationMinutes / 60,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
