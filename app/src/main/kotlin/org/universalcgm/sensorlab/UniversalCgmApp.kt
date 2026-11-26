@@ -106,6 +106,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             insulinDoses = container.insulinDoses,
                             carbMeals = container.carbMeals,
                             insulinSelection = container.insulinSelection,
+                            workouts = container.workouts,
                         )
                     },
                     rowCard = { FlavorBle.DashboardScanCard(container) },

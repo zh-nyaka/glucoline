@@ -72,6 +72,8 @@ class DashboardViewModel(
     private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
     /** The user's default insulins for the injection dialog. */
     private val insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
+    /** The last workout for the advice engine (TD1 system 05). */
+    private val workouts: org.universalcgm.core.database.WorkoutStore? = null,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
@@ -314,6 +316,7 @@ class DashboardViewModel(
                     bolusMinutesAgo = bolusAgo,
                     bolusPeaked = bolusPeaked,
                     displayMmolL = i.unit == GlucoseUnit.MMOL_L,
+                    lastWorkout = workouts?.last(),
                 )
             },
             hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
@@ -375,8 +378,13 @@ class DashboardViewModel(
         viewModelScope.launch { repo.delete(id) }
     }
 
+    /** Records a workout for the advice engine (TD1 system 05). */
+    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType) {
+        workouts?.set(type, clock.instant())
+    }
+
     /** Records a meal; [eatenAt] defaults to now when null. */
-    fun addCarbMeal(carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, eatenAt: Instant? = null) {
+    fun addCarbMeal(carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, eatenAt: Instant? = null, protein: Double = 0.0, fat: Double = 0.0) {
         val repo = carbMeals ?: return
         viewModelScope.launch {
             repo.save(
@@ -386,6 +394,8 @@ class DashboardViewModel(
                     carbsGrams = carbsGrams,
                     kind = kind,
                     foodName = foodName,
+                    proteinGrams = protein,
+                    fatGrams = fat,
                 ),
             )
         }

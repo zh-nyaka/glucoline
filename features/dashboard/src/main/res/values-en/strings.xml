@@ -62,4 +62,14 @@
     <string name="editor_time">Time: %1$s</string>
     <string name="hba1c_card">HbA1c ≈ %1$.1f%%</string>
     <string name="profile_timing">peak: ~%1$d min · lasts: ~%2$d min</string>
+    <string name="workout_add_button">＋ Workout</string>
+    <string name="workout_cardio_label">Cardio (walk, run, bike, swim)</string>
+    <string name="workout_cardio_hint">Glucose will drop — cut insulin, watch IOB</string>
+    <string name="workout_cardio">Cardio</string>
+    <string name="workout_lifting_label">Lifting / HIIT</string>
+    <string name="workout_lifting_hint">Glucose will rise, then drop 12–24 h later</string>
+    <string name="workout_lifting">Lifting</string>
+    <string name="protein_label">Protein, g</string>
+    <string name="fat_label">Fat, g</string>
+    <string name="fpu_hint">Hidden carbs from protein/fat: ~%1$s g, hitting 2–5 h later</string>
 </resources>

@@ -185,8 +185,8 @@ fun DashboardScreen(
     }
     if (carbDialog) {
         CarbDialog(
-            onSave = { carbs, kind, foodName, at ->
-                viewModel.addCarbMeal(carbs, kind, foodName, at)
+            onSave = { carbs, kind, foodName, at, protein, fat ->
+                viewModel.addCarbMeal(carbs, kind, foodName, at, protein, fat)
                 carbDialog = false
             },
             onDismiss = { carbDialog = false },
@@ -598,10 +598,12 @@ private fun InsulinDialog(
  */
 @Composable
 private fun CarbDialog(
-    onSave: (carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant?) -> Unit,
+    onSave: (carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant?, protein: Double, fat: Double) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var carbsText by remember { mutableStateOf("") }
+    var proteinText by remember { mutableStateOf("") }
+    var fatText by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(org.universalcgm.core.model.CarbKind.MEDIUM) }
     var foodName by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf(false) }
@@ -739,7 +741,7 @@ private fun CarbDialog(
                             .atZone(java.time.ZoneId.systemDefault())
                             .toInstant()
                     }
-                    onSave(carbs, kind, foodName, at)
+                    onSave(carbs, kind, foodName, at, proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0, fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
                 }
             }) { Text(stringResource(R.string.insulin_save)) }
         },

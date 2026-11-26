@@ -29,3 +29,23 @@ class InsulinSelectionStore(context: Context) {
         const val KEY_MERGE = "merge_charts"
     }
 }
+
+/** The last workout (TD1 system 05): type + time, plain prefs. */
+class WorkoutStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+
+    fun last(): org.universalcgm.core.model.Workout? {
+        val type = prefs.getString("workout_type", null) ?: return null
+        val ms = prefs.getLong("workout_at", 0L)
+        if (ms == 0L) return null
+        val t = org.universalcgm.core.model.WorkoutType.entries.firstOrNull { it.name == type } ?: return null
+        return org.universalcgm.core.model.Workout(t, java.time.Instant.ofEpochMilli(ms))
+    }
+
+    fun set(type: org.universalcgm.core.model.WorkoutType, at: java.time.Instant) {
+        prefs.edit()
+            .putString("workout_type", type.name)
+            .putLong("workout_at", at.toEpochMilli())
+            .apply()
+    }
+}

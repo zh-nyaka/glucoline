@@ -61,6 +61,9 @@ class AppContainer(app: Application) {
     /** In-app language: ru / en (owner request 2026-11-26). */
     val language = org.universalcgm.core.database.LanguageStore(app)
 
+    /** The last workout for the advice engine (TD1 system 05). */
+    val workouts = org.universalcgm.core.database.WorkoutStore(app)
+
     val saltStore = InstallSaltStore(app)
     private val pseudonymizer = Pseudonymizer(saltStore::salt)
 

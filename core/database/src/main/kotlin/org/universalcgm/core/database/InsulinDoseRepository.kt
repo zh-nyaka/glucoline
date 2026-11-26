@@ -40,7 +40,7 @@ private fun createInsulinDb(context: android.content.Context): InsulinDoseDb =
  * A dedicated tiny database: the insulin/carb feature never touches the measurements
  * schema. Version 2 added the carb_meals table (owner request 2026-11-26).
  */
-@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class], version = 2, exportSchema = false)
+@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class], version = 3, exportSchema = false)
 abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
     abstract fun insulinDoses(): InsulinDoseDao
     abstract fun carbMeals(): CarbMealDao
@@ -58,6 +58,12 @@ abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
                             "`food_name` TEXT)",
                     )
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_carb_meals_eaten_at_ms` ON `carb_meals` (`eaten_at_ms`)")
+                }
+            },
+            object : androidx.room.migration.Migration(2, 3) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `carb_meals` ADD COLUMN `protein_grams` REAL NOT NULL DEFAULT 0.0")
+                    db.execSQL("ALTER TABLE `carb_meals` ADD COLUMN `fat_grams` REAL NOT NULL DEFAULT 0.0")
                 }
             },
         )

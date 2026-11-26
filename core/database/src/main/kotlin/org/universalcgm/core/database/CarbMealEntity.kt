@@ -20,6 +20,8 @@ data class CarbMealEntity(
     @ColumnInfo(name = "carbs_grams") val carbsGrams: Double,
     @ColumnInfo(name = "carb_kind") val carbKind: String,
     @ColumnInfo(name = "food_name") val foodName: String?,
+    @ColumnInfo(name = "protein_grams") val proteinGrams: Double = 0.0,
+    @ColumnInfo(name = "fat_grams") val fatGrams: Double = 0.0,
 )
 
 internal fun CarbMeal.toEntity() = CarbMealEntity(
@@ -28,6 +30,8 @@ internal fun CarbMeal.toEntity() = CarbMealEntity(
     carbsGrams = carbsGrams,
     carbKind = kind.id,
     foodName = foodName,
+    proteinGrams = proteinGrams,
+    fatGrams = fatGrams,
 )
 
 internal fun CarbMealEntity.toModel() = CarbMeal(
@@ -36,4 +40,6 @@ internal fun CarbMealEntity.toModel() = CarbMeal(
     carbsGrams = carbsGrams,
     kind = CarbKind.entries.firstOrNull { it.id == carbKind } ?: CarbKind.MEDIUM,
     foodName = foodName,
+    proteinGrams = proteinGrams,
+    fatGrams = fatGrams,
 )

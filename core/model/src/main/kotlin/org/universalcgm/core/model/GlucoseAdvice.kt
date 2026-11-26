@@ -50,6 +50,7 @@ object GlucoseAdvice {
         bolusMinutesAgo: Long?,
         bolusPeaked: Boolean,
         displayMmolL: Boolean = true,
+        lastWorkout: Workout? = null,
     ): Advice {
         if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
@@ -87,6 +88,29 @@ object GlucoseAdvice {
                     "съешь $grams г быстрых углеводов, перепроверь через $recheck мин. " +
                     "Лечи один раз, не добавляй «просто потому»$tail",
             )
+        }
+
+        // System 05 — predict the workout (TD1): cardio drops now; lifting rises now,
+        // drops 12–24 h later.
+        if (lastWorkout != null) {
+            val hoursAgo = java.time.Duration.between(lastWorkout.at, java.time.Instant.now()).toHours()
+            when {
+                lastWorkout.type == WorkoutType.CARDIO && hoursAgo < 2 ->
+                    return Advice(
+                        Kind.WAIT_TO_EAT,
+                        "Кардио было ${hoursAgo} ч назад — глюкоза будет падать, режь инсулин и следи за IOB",
+                    )
+                lastWorkout.type == WorkoutType.LIFTING && hoursAgo < 2 ->
+                    return Advice(
+                        Kind.WAIT_TO_EAT,
+                        "Силовая была ${hoursAgo} ч назад — глюкоза поднимется, потом упадёт через 12–24 ч",
+                    )
+                lastWorkout.type == WorkoutType.LIFTING && hoursAgo in 12..24 ->
+                    return Advice(
+                        Kind.TREAT_LOW,
+                        "Силовая была ${hoursAgo} ч назад — ждите позднее падение, следи за глюкозой",
+                    )
+            }
         }
 
         // System 06 — stop rage bolusing (TD1): time since the last correction decides.

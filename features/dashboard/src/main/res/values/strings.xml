@@ -64,4 +64,14 @@
     <string name="editor_time">Время: %1$s</string>
     <string name="hba1c_card">HbA1c ≈ %1$.1f%%</string>
     <string name="profile_timing">пик: ~%1$d мин · действует: ~%2$d мин</string>
+    <string name="workout_add_button">＋ Тренировка</string>
+    <string name="workout_cardio_label">Кардио (ходьба, бег, велосипед, плавание)</string>
+    <string name="workout_cardio_hint">Глюкоза будет падать — режь инсулин, следи за IOB</string>
+    <string name="workout_cardio">Кардио</string>
+    <string name="workout_lifting_label">Силовая / HIIT</string>
+    <string name="workout_lifting_hint">Глюкоза поднимется, потом упадёт через 12–24 ч</string>
+    <string name="workout_lifting">Силовая</string>
+    <string name="protein_label">Белок, г</string>
+    <string name="fat_label">Жир, г</string>
+    <string name="fpu_hint">Скрытые углеводы из белка/жира: ~%1$s г, подействуют через 2–5 ч</string>
 </resources>

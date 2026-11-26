@@ -29,17 +29,35 @@ enum class CarbKind(
     SLOW("slow", "медленные", peakMinutes = 120, durationMinutes = 300),
 }
 
-/** One recorded meal: grams of carbs + the speed class. */
+/** One recorded meal: grams of carbs + the speed class + optional protein/fat (TD1 system 03). */
 data class CarbMeal(
     val id: UUID,
     val eatenAt: Instant,
     val carbsGrams: Double,
     val kind: CarbKind,
     val foodName: String? = null,
+    /** Protein grams (TD1 FPU: protein×4 + fat×9 → hidden carbs). */
+    val proteinGrams: Double = 0.0,
+    /** Fat grams. */
+    val fatGrams: Double = 0.0,
 ) {
     init {
         require(carbsGrams > 0 && carbsGrams.isFinite()) { "carbs must be positive" }
+        require(proteinGrams >= 0 && fatGrams >= 0) { "protein/fat must not be negative" }
     }
+
+    /**
+     * TD1 system 03: FPU = (protein×4 + fat×9) ÷ 100; hidden carbs = FPU × 8–10 g,
+     * appearing 2–5 h after the meal (slow protein/fat conversion). Uses × 9 (the
+     * conservative end, matching the source card).
+     */
+    fun hiddenCarbsGrams(): Double {
+        val fpu = (proteinGrams * 4 + fatGrams * 9) / 100.0
+        return fpu * 9.0
+    }
+
+    /** Total effective carbs: the labelled carbs + the hidden ones from protein/fat. */
+    fun totalEffectiveCarbsGrams(): Double = carbsGrams + hiddenCarbsGrams()
 }
 
 /**
@@ -101,3 +119,15 @@ object CarbAction {
         return InsulinAction.iobRemaining(profile, minutesSinceMeal)
     }
 }
+
+/** Workout type for the advice engine (TD1 system 05). */
+enum class WorkoutType(val label: String) {
+    CARDIO("кардио"),
+    LIFTING("силовая"),
+}
+
+/** The last recorded workout (kept in prefs, not a full history). */
+data class Workout(
+    val type: WorkoutType,
+    val at: Instant,
+)
