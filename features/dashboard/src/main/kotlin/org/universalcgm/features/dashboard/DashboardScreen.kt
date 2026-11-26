@@ -183,23 +183,20 @@ private fun LatestValueCard(s: DashboardUiState) {
             val unit = unitLabel(s.unit)
             val time = TimeFormat.dateTime(m.measuredAt)
             val description = stringResource(R.string.latest_value_description, value, unit, time)
-            Column(Modifier.clearAndSetSemantics { contentDescription = description }) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(value, style = MaterialTheme.typography.displayMedium)
-                    if (m.sourceType == MeasurementSource.CGM) {
-                        s.cgmTrend?.let {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                TrendDirection.arrowGlyph(it),
-                                style = MaterialTheme.typography.displayMedium,
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                        }
+            // Owner request 2026-11-26: compact — value, unit, time and trend on ONE line.
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            ) {
+                Text(value, style = MaterialTheme.typography.headlineLarge)
+                Text(" $unit", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+                if (m.sourceType == MeasurementSource.CGM) {
+                    s.cgmTrend?.let {
+                        Text(" " + TrendDirection.arrowGlyph(it), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 2.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(unit, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                 }
-                Text(time, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.weight(1f))
+                Text(time, style = MaterialTheme.typography.titleSmall)
             }
             SourceTag(m.sourceType, long = true)
         }
@@ -263,11 +260,6 @@ private fun WindowBar(s: DashboardUiState, viewModel: DashboardViewModel) {
             }
         }
     }
-    if (s.chartPanned) {
-        TextButton(onClick = viewModel::resetChartToNow) {
-            Text(stringResource(R.string.chart_back_to_now))
-        }
-    }
 }
 
 /**
@@ -281,7 +273,7 @@ private fun SummaryRow(s: DashboardUiState, rowCard: @Composable () -> Unit) {
         return
     }
     Row(
-        Modifier.fillMaxWidth().height(168.dp),
+        Modifier.fillMaxWidth().height(150.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TirRingCard(s, Modifier.weight(1f).fillMaxHeight())
@@ -304,7 +296,7 @@ private fun TirRingCard(s: DashboardUiState, modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Box(Modifier.size(60.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(Modifier.size(50.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val track = MaterialTheme.colorScheme.surfaceVariant
                 val arc = MaterialTheme.colorScheme.primary
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
@@ -344,6 +336,14 @@ private fun TirRingCard(s: DashboardUiState, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
             )
+            s.hbA1c?.let {
+                Text(
+                    stringResource(R.string.hba1c_card, it),
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

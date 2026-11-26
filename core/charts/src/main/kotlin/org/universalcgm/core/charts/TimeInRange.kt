@@ -47,3 +47,17 @@ object TimeInRange {
         )
     }
 }
+
+/**
+ * Estimated HbA1c (owner request 2026-11-26): the mean-glucose formula from the ADAG
+ * study (Nathan et al., Diabetes Care 2008): %HbA1c = 46.7 + mean(mg/dL) / 28.7 —
+ * rounded to 0.1. Works from the mean of the CGM samples in the selected window; the
+ * shorter the window, the rougher the number (classic HbA1c reflects ~3 months).
+ */
+object HbA1cEstimate {
+    fun compute(valuesMgDl: List<Double>): Double? {
+        if (valuesMgDl.isEmpty()) return null
+        val mean = valuesMgDl.sum() / valuesMgDl.size
+        return kotlin.math.round((46.7 + mean / 28.7) * 10.0) / 10.0
+    }
+}

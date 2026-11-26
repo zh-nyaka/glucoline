@@ -106,7 +106,7 @@ fun GlucoseChart(
     Box(
         modifier
             .fillMaxWidth()
-            .height(260.dp + if (overlay != null && !curvesOnGlucoseChart) 84.dp else 0.dp)
+            .height(220.dp + if (overlay != null && !curvesOnGlucoseChart) 64.dp else 0.dp)
             .pointerInput(model.start, model.end) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -121,7 +121,7 @@ fun GlucoseChart(
             }
             .clearAndSetSemantics { contentDescription = description },
     ) {
-        Canvas(Modifier.fillMaxWidth().height(260.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(220.dp)) {
             // Symmetric horizontal margins (owner request 2026-11-26: "график не по
             // центру" — the y-axis labels made the plot sit off-center).
             val left = 36.dp.toPx()
@@ -242,7 +242,7 @@ fun GlucoseChart(
                 chartEnd = model.end,
                 insulinColors = insulinColors,
                 carbColors = carbColors,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(84.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp),
             )
         }
     }

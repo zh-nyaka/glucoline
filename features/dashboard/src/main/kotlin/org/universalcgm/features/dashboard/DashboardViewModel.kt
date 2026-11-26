@@ -41,6 +41,8 @@ data class DashboardUiState(
     val cgmTrend: org.universalcgm.core.model.TrendDirection?,
     /** Time in Range over the selected window (CGM samples only). */
     val timeInRange: org.universalcgm.core.charts.TimeInRangeStats?,
+    /** Estimated HbA1c from the mean glucose over the same window (owner 2026-11-26). */
+    val hbA1c: Double?,
     /** Sensor wear countdown (research CGM driver only). */
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
@@ -267,6 +269,13 @@ class DashboardViewModel(
                 }.map { it.valueMgDl },
                 i.targetLow,
                 i.targetHigh,
+            ),
+            hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
+                i.persisted.filter {
+                    it.sourceType == MeasurementSource.CGM &&
+                        it.qualityStatus != org.universalcgm.core.model.QualityStatus.INVALID &&
+                        it.measuredAt >= liveEnd.minus(i.window.duration) && it.measuredAt <= liveEnd
+                }.map { it.valueMgDl },
             ),
             sensorWear = i.sensorWear,
             chartPanned = i.windowEnd != null,

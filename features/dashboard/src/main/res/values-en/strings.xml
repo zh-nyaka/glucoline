@@ -60,4 +60,5 @@
     <string name="dialog_cancel">Cancel</string>
     <string name="editor_date">Date: %1$s</string>
     <string name="editor_time">Time: %1$s</string>
+    <string name="hba1c_card">HbA1c ≈ %1$.1f%%</string>
 </resources>
