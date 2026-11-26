@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GlucoLine</string>
+
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_readings">Data</string>
+    <string name="nav_sensorlab">SensorLab</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="onboarding_title">Welcome</string>
+    <string name="onboarding_can_title">What version 0.1 can do</string>
+    <string name="onboarding_can">• Record finger-stick readings and chart them.\n• Passively detect NFC tags and Bluetooth LE devices for diagnostics.\n• Export measurements to CSV on your command.\n• Work fully offline.</string>
+    <string name="onboarding_cannot_title">What it cannot do</string>
+    <string name="onboarding_cannot">• Receive glucose data from Libre, Ottai or any other sensors.\n• Activate, reset or connect to sensors.\n• Sound alarms or give treatment advice.\nKeep using the sensor’s official app.</string>
+    <string name="onboarding_accept">I understand, continue</string>
+</resources>

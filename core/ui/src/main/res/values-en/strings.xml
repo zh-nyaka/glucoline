@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unit_mmol_l">mmol/L</string>
+    <string name="unit_mg_dl">mg/dL</string>
+
+    <string name="source_manual">Meter</string>
+    <string name="source_manual_long">Meter — capillary blood, manual entry</string>
+    <string name="source_demo">DEMO</string>
+    <string name="source_demo_long">DEMO — synthetic data, not measurements</string>
+    <string name="source_cgm">CGM</string>
+    <string name="source_cgm_long">CGM — interstitial fluid</string>
+
+    <string name="quality_verified">verified</string>
+    <string name="quality_unverified">unverified</string>
+    <string name="quality_uncalibrated">uncalibrated (approximate)</string>
+    <string name="quality_stale">stale</string>
+    <string name="quality_invalid">invalid</string>
+
+    <string name="status_ok">OK</string>
+    <string name="status_info">Info</string>
+    <string name="status_warning">Warning</string>
+    <string name="status_error">Error</string>
+    <string name="status_unavailable">Unavailable</string>
+
+    <string name="age_just_now">just now</string>
+    <string name="age_minutes">%1$d min ago</string>
+    <string name="age_hours_minutes">%1$d h %2$d min ago</string>
+    <string name="age_days">%1$d d ago</string>
+    <string name="age_future">time in the future</string>
+
+    <string name="disclaimer_title">Experimental app</string>
+    <string name="disclaimer_body">GlucoLine is an experimental diagnostic app. It is not a medical device and does not replace the official CGM app, a meter, hypo/hyper alerts or treatment decisions. In version 0.1 the app receives no sensor data and sounds no alarms.</string>
+    <string name="no_live_data">No live sensor data</string>
+    <string name="no_live_data_detail">No sensor driver is verified yet. The app shows only manual meter readings and, if enabled, demo data.</string>
+</resources>

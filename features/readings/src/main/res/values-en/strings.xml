@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="readings_title">Data</string>
+    <string name="readings_add">Add</string>
+    <string name="readings_search">Search by note, value or date</string>
+    <string name="readings_empty">No readings yet. Tap “Add” to record a finger-stick value.</string>
+    <string name="readings_no_matches">Nothing found.</string>
+    <string name="readings_item_description">%1$s %2$s, %3$s, %4$s</string>
+
+    <string name="editor_new_title">New reading</string>
+    <string name="editor_edit_title">Edit reading</string>
+    <string name="editor_intro">A finger-stick meter value (capillary blood). It is stored separately from CGM data: interstitial glucose usually lags blood by 5–15 minutes, so the values are not interchangeable.</string>
+    <string name="editor_value">Value</string>
+    <string name="editor_value_hint">Allowed: %1$s–%2$s %3$s</string>
+    <string name="editor_date">Date: %1$s</string>
+    <string name="editor_time">Time: %1$s</string>
+    <string name="editor_note">Note (optional)</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_cancel">Cancel</string>
+    <string name="editor_delete">Delete</string>
+    <string name="editor_ok">OK</string>
+
+    <string name="error_value_empty">Enter a value</string>
+    <string name="error_value_nan">Enter a number, e.g. 5.6</string>
+    <string name="error_value_range">Value outside the allowed range</string>
+    <string name="error_time_future">Reading time cannot be in the future</string>
+    <string name="error_note_long">Note longer than %1$d characters</string>
+
+    <string name="delete_title">Delete reading?</string>
+    <string name="delete_body">%1$s %2$s from %3$s will be deleted permanently.</string>
+
+    <string name="tab_glucose">Glucose</string>
+    <string name="tab_cgm">CGM</string>
+    <string name="tab_insulin">Insulin</string>
+    <string name="tab_meals">Food</string>
+    <string name="tab_ratio">Carb ratio</string>
+    <string name="tab_cgm_empty">No CGM data yet — start reception on Home.</string>
+    <string name="tab_insulin_empty">No injections. “＋ Bolus” / “＋ Basal” buttons are on Home; here — “Add”.</string>
+    <string name="tab_meals_empty">No meals. The “＋ Food” button is on Home.</string>
+    <string name="insulin_add_bolus_short">＋ Insulin</string>
+    <string name="insulin_edit_title">Edit injection</string>
+    <string name="carbs_edit_title">Edit meal</string>
+    <string name="insulin_unit_short">U</string>
+    <string name="ratio_title">Carb ratio</string>
+    <string name="ratio_isf_label">Sensitivity, %1$s/U</string>
+    <string name="ratio_isf_auto">auto (1800/TDD): %1$s %2$s/U</string>
+    <string name="ratio_isf_need_tdd">auto appears once insulin is recorded</string>
+    <string name="ratio_isf_invalid">Enter a positive number or leave empty (auto)</string>
+    <string name="ratio_isf_apply">Apply</string>
+    <string name="ratio_result">≈ %1$s g/U</string>
+    <string name="ratio_events_count">Over %1$d meals</string>
+    <string name="ratio_no_data">No usable meals yet (need food, a bolus and glucose before/4 h after)</string>
+    <string name="ratio_reference_500">“500 rule” reference: %1$s g/U</string>
+    <string name="ratio_tdd">Total daily insulin (mean): %1$s U</string>
+    <string name="ratio_events_title">Per meal</string>
+    <string name="ratio_event_cr">%1$s g/U</string>
+    <string name="ratio_event_skip">skipped</string>
+    <string name="editor_edit">Edit</string>
+    <string name="insulin_units_label">Dose, units</string>
+    <string name="insulin_units_invalid">Enter a number from 0.1 to 100</string>
+    <string name="insulin_pick_hint">Choose an insulin</string>
+    <string name="insulin_add_button">＋ Insulin</string>
+    <string name="carbs_add_button">＋ Food</string>
+    <string name="carbs_grams_label">Carbs, g</string>
+    <string name="carbs_grams_invalid">Enter a number from 1 to 500</string>
+    <string name="carbs_food_hint">Or pick a food — the speed fills in:</string>
+    <string name="carbs_unit">g</string>
+    <string name="dialog_close">close</string>
+    <string name="isf_title">Insulin sensitivity factor (ISF)</string>
+    <string name="isf_result">≈ %1$s %2$s/U</string>
+    <string name="isf_events_count">Over %1$d carb-free corrections</string>
+    <string name="isf_no_events">No usable correction boluses (need a bolus without food nearby and glucose before/4 h after)</string>
+    <string name="isf_use">Use the calculated one</string>
+    <string name="isf_reference_1800">“1800 rule” reference: %1$s %2$s/U</string>
+    <string name="isf_event">%1$s/U</string>
+    <string name="isf_drop">drop %1$s</string>
+    <string name="by_time_title">By time of day</string>
+    <string name="segment_none">—</string>
+    <string name="segment_count">(%1$d)</string>
+    <string name="recent_7">Last 7 days: %1$s</string>
+</resources>

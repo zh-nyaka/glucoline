@@ -141,6 +141,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                     researchDiabetes = { FlavorBle.SettingsSectionDiabetes(container) },
                     researchPhone = { FlavorBle.SettingsSectionPhone() },
                     insulinSelection = container.insulinSelection,
+                    languageStore = container.language,
                     devicesContent = {
                         val sensorLabViewModel = viewModel {
                             SensorLabViewModel(

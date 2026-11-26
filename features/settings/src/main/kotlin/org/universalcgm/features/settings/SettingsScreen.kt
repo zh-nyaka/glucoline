@@ -70,6 +70,8 @@ fun SettingsScreen(
     researchPhone: @Composable () -> Unit = {},
     /** The insulin defaults picker (owner feature 2026-11-26). */
     insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
+    /** In-app language: ru / en (owner request 2026-11-26); null = no switcher. */
+    languageStore: org.universalcgm.core.database.LanguageStore? = null,
     /** The devices list + diagnostics, hosted on the «Устройства» tab (owner 2026-11-26). */
     devicesContent: @Composable () -> Unit = {},
 ) {
@@ -142,6 +144,11 @@ fun SettingsScreen(
                 ) {
                     researchPhone()
                     HorizontalDivider()
+
+                    if (languageStore != null) {
+                        LanguageSection(languageStore)
+                        HorizontalDivider()
+                    }
 
                     Section(stringResource(R.string.demo_title))
                     Row(
@@ -423,4 +430,38 @@ private fun formatTarget(mgDl: Double, unit: GlucoseUnit): String {
     } else {
         display.toInt().toString()
     }
+}
+
+
+/**
+ * The in-app language switcher (owner request 2026-11-26): Russian / English. The choice
+ * is persisted synchronously and the activity is recreated so every string switches
+ * immediately.
+ */
+@Composable
+private fun LanguageSection(languageStore: org.universalcgm.core.database.LanguageStore) {
+    Section(stringResource(R.string.language_title))
+    var current by remember { mutableStateOf(languageStore.language()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.selectableGroup()) {
+        RadioRow(stringResource(R.string.language_ru), current == "ru") {
+            current = "ru"
+            languageStore.setLanguage("ru")
+            context.findActivity()?.recreate()
+        }
+        RadioRow(stringResource(R.string.language_en), current == "en") {
+            current = "en"
+            languageStore.setLanguage("en")
+            context.findActivity()?.recreate()
+        }
+    }
+}
+
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var ctx = this
+    while (ctx is android.content.ContextWrapper) {
+        if (ctx is android.app.Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

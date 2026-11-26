@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+
+    <string name="units_title">Units</string>
+    <string name="units_mmol">mmol/L</string>
+    <string name="units_mg">mg/dL</string>
+    <string name="units_note">Values are stored in mg/dL; mmol/L = mg/dL ÷ 18.0182.</string>
+
+    <string name="demo_title">Demo mode</string>
+    <string name="demo_body">Shows a synthetic curve labelled “DEMO” on the chart to try the interface. Demo data is never saved or exported.</string>
+
+    <string name="export_title">CSV export</string>
+    <string name="export_from">From: %1$s</string>
+    <string name="export_to">To: %1$s</string>
+    <string name="export_dialect_standard">Standard CSV (comma, decimal point)</string>
+    <string name="export_dialect_excel_ru">Excel with Russian settings (semicolon, decimal comma)</string>
+    <string name="export_count">Measurements in range: %1$d. Demo data is not exported.</string>
+    <string name="export_button">Export…</string>
+    <string name="export_note">You choose where to save the file. The app never sends anything automatically. The format is documented in docs/CSV_SCHEMA.md.</string>
+    <string name="export_done">Exported measurements: %1$d</string>
+    <string name="export_failed">Could not save the file</string>
+    <string name="export_empty">No measurements in the selected range</string>
+    <string name="export_range_invalid">Start date is after the end date</string>
+
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_body">• All data stays on this phone, in the app’s private storage.\n• The app has no internet permission, no analytics, no ads.\n• App-data backup is disabled.\n• NFC tag UIDs and Bluetooth addresses are not stored; per-install pseudonyms are used instead.</string>
+    <string name="privacy_rotate">Reset pseudonyms</string>
+    <string name="privacy_rotated">Pseudonyms reset</string>
+    <string name="privacy_delete_all">Delete all measurements</string>
+    <string name="privacy_delete_title">Delete all measurements?</string>
+    <string name="privacy_delete_body">All saved measurements (%1$d) will be deleted. This cannot be undone. Export first if needed.</string>
+    <string name="privacy_deleted">All measurements deleted</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="ok">OK</string>
+
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_guide">User guide: docs/USER_GUIDE_RU.md in the project repository.</string>
+
+    <string name="target_range_title">Target range</string>
+    <string name="target_low_label">Low, %1$s</string>
+    <string name="target_high_label">High, %1$s</string>
+    <string name="target_range_invalid">Low: 2.2–8.3 (40–150 mg/dL), high: 6.7–22.2 (120–400 mg/dL), low below high</string>
+    <string name="target_range_save">Save range</string>
+
+    <string name="insulin_title">Insulins</string>
+    <string name="insulin_merge_charts">Insulin and food on the glucose chart</string>
+    <string name="insulin_bolus">Bolus</string>
+    <string name="insulin_basal">Basal</string>
+    <string name="insulin_not_selected">not selected</string>
+    <string name="insulin_dialog_close">Close</string>
+    <string name="settings_tab_diabetes">Diabetes</string>
+    <string name="settings_tab_phone">Phone</string>
+    <string name="settings_tab_devices">Devices</string>
+    <string name="language_title">Language</string>
+    <string name="language_ru">Русский</string>
+    <string name="language_en">English</string>
+</resources>

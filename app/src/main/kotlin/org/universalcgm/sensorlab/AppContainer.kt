@@ -58,6 +58,9 @@ class AppContainer(app: Application) {
     val carbMeals: CarbMealRepository = createCarbMealRepository(app)
     val insulinSelection = InsulinSelectionStore(app)
 
+    /** In-app language: ru / en (owner request 2026-11-26). */
+    val language = org.universalcgm.core.database.LanguageStore(app)
+
     val saltStore = InstallSaltStore(app)
     private val pseudonymizer = Pseudonymizer(saltStore::salt)
 

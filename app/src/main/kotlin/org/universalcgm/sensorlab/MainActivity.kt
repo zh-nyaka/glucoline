@@ -1,14 +1,33 @@
 package org.universalcgm.sensorlab
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.universalcgm.core.ui.UniversalCgmTheme
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer
         get() = (application as UniversalCgmApplication).container
+
+    /**
+     * The in-app language (owner request 2026-11-26): the persisted choice is applied to
+     * the activity's configuration BEFORE any resource resolution, so every string in the
+     * app (including Compose stringResource) follows it.
+     */
+    override fun attachBaseContext(base: Context) {
+        // attachBaseContext runs before `application` is attached — read the prefs
+        // directly from the base context.
+        val tag = org.universalcgm.core.database.currentLanguage(base)
+        val locale = Locale.forLanguageTag(tag)
+        Locale.setDefault(locale)
+        val config = android.content.res.Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

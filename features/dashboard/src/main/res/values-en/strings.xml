@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dashboard_title">Home</string>
+    <string name="demo_mode_title">Demo mode is on</string>
+    <string name="demo_mode_body">The dashed “DEMO” curve is synthetic data, not measurements. It is never saved or exported. Turn off: Settings → Demo mode.</string>
+    <string name="latest_value_description">Latest reading: %1$s %2$s, %3$s</string>
+    <string name="window_3h">3 h</string>
+    <string name="window_6h">6 h</string>
+    <string name="window_12h">12 h</string>
+    <string name="window_24h">24 h</string>
+    <string name="window_7d">7 d</string>
+    <string name="window_30d">1 mo</string>
+    <string name="window_90d">3 mo</string>
+    <string name="chart_back_to_now">Now</string>
+    <string name="chart_page_back">page back by dates</string>
+    <string name="chart_page_forward">page forward by dates</string>
+    <string name="chart_empty">No data in the selected period</string>
+    <string name="chart_watermark_demo">DEMO</string>
+    <string name="chart_description">Glucose chart for %1$s, axis in %2$s. %3$s. Data gaps: %4$d.</string>
+    <string name="chart_series_description">%1$s — points: %2$d</string>
+    <string name="chart_no_series">no data</string>
+    <string name="tir_card_label">in target range</string>
+    <string name="tir_card_detail">below: %1$d%% · above: %2$d%%</string>
+    <string name="sensor_card_title">Sensor</string>
+    <string name="sensor_card_left">left to wear</string>
+    <string name="sensor_card_expired">wear time expired</string>
+
+    <string name="insulin_add_bolus">＋ Bolus</string>
+    <string name="insulin_add_basal">＋ Basal</string>
+    <string name="insulin_add_button">＋ Insulin</string>
+    <string name="insulin_dialog_title">Insulin injection</string>
+    <string name="insulin_units_label">Dose, units</string>
+    <string name="insulin_units_invalid">Enter a number from 0.1 to 100 (e.g. 6 or 6.5)</string>
+    <string name="insulin_unit">U</string>
+    <string name="insulin_other_time">other time</string>
+    <string name="insulin_pick_hint">Choose an insulin</string>
+    <string name="insulin_save">Save</string>
+    <string name="insulin_cancel">Cancel</string>
+    <string name="insulin_delete">delete entry</string>
+    <string name="insulin_line">%1$s · %2$s U · peak %3$s · until %4$s</string>
+    <string name="insulin_kind_rapid">Rapid analogs</string>
+    <string name="insulin_kind_short">Short (human)</string>
+    <string name="insulin_kind_intermediate">Intermediate (NPH)</string>
+    <string name="insulin_kind_long">Long (basal)</string>
+    <string name="overlay_legend_line">%1$s · %2$s %3$s · peak %4$s · until %5$s</string>
+
+    <string name="carbs_add_button">＋ Food</string>
+    <string name="carbs_unit">g</string>
+    <string name="carbs_grams_label">Carbs, g</string>
+    <string name="carbs_grams_invalid">Enter a number from 1 to 500</string>
+    <string name="carbs_speed_label">Absorption speed</string>
+    <string name="carbs_food_hint">Or pick a food — the speed fills in:</string>
+    <string name="time_day_minus">−1 d</string>
+    <string name="time_day_plus">＋1 d</string>
+    <string name="time_minus_15">−15 m</string>
+    <string name="time_plus_15">＋15 m</string>
+    <string name="legend_carbs">carbs %1$s</string>
+    <string name="dialog_close">close</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="editor_date">Date: %1$s</string>
+    <string name="editor_time">Time: %1$s</string>
+</resources>

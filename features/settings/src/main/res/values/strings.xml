@@ -56,4 +56,7 @@
     <string name="settings_tab_diabetes">Диабет</string>
     <string name="settings_tab_phone">Телефон</string>
     <string name="settings_tab_devices">Устройства</string>
+    <string name="language_title">Язык</string>
+    <string name="language_ru">Русский</string>
+    <string name="language_en">English</string>
 </resources>
