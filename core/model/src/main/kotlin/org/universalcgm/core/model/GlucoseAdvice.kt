@@ -59,31 +59,58 @@ object GlucoseAdvice {
         fun fmt(): String =
             if (displayMmolL) mgDlToMmol(glucoseMgDl).toString() else g.toString()
 
-        // Rule 2 — fast fall or low: scale to how low AND how fast.
+        // System 05 — treat the ARROW, not the habit (TD1 method): the double-arrows-down
+        // ladder; flat or slow fall = the classic 15 g / 15 min.
         if (g < LOW_MG_DL || falling <= -FAST_FALL_MG_DL_PER_MIN) {
-            val grams = when {
-                g < 55 -> 30
-                g < 70 -> 20
-                else -> 15 // fast fall at ~85
+            val doubleDown = falling <= -3.0
+            val grams = if (doubleDown) {
+                when {
+                    g >= 110 -> 20
+                    g >= 95 -> 25
+                    g >= 80 -> 30
+                    g >= 65 -> 35
+                    g >= 50 -> 40
+                    else -> 45
+                }
+            } else {
+                when {
+                    g < 55 -> 30
+                    g < 70 -> 20
+                    else -> 15
+                }
             }
-            val extra = if (falling <= -3.0) " и не добавляй ещё через 10 минут «просто потому»" else ""
+            val recheck = if (doubleDown) 10 else 15
+            val tail = if (doubleDown && g < 50) ". Держи глюкагон под рукой" else ""
             return Advice(
                 Kind.TREAT_LOW,
                 "Глюкоза ${fmt()} и падает ${"%.1f".format(falling)} мг/дл/мин — " +
-                    "съешь $grams г быстрых углеводов и перепроверь через 10 мин$extra",
+                    "съешь $grams г быстрых углеводов, перепроверь через $recheck мин. " +
+                    "Лечи один раз, не добавляй «просто потому»$tail",
             )
         }
 
-        // Rule 3 — insulin hasn't peaked yet: don't stack a correction.
-        if (bolusMinutesAgo != null && bolusMinutesAgo < NO_STACK_MINUTES && !bolusPeaked && g > 180) {
-            return Advice(
-                Kind.NO_STACKING,
-                "Инсулин ещё не достиг пика — не добавляй коррекцию раньше 3 часов. Лучше прогуляйся",
-            )
+        // System 06 — stop rage bolusing (TD1): time since the last correction decides.
+        if (bolusMinutesAgo != null && g > 180) {
+            return when {
+                bolusMinutesAgo < 90 -> Advice(
+                    Kind.NO_STACKING,
+                    "Коррекция была ${bolusMinutesAgo} мин назад, пик 60–90 мин — не дублируй, он ещё не сработал. Прогуляйся 15–20 мин",
+                )
+                bolusMinutesAgo < NO_STACK_MINUTES -> Advice(
+                    Kind.NO_STACKING,
+                    "Коррекция была ${bolusMinutesAgo} мин назад, инсулин работает 4–5 ч — жди. Прогуляйся 15–20 мин",
+                )
+                else -> Advice(
+                    Kind.WAIT_TO_EAT,
+                    "Прошло больше 3 ч, IOB близок к нулю — можно корректировать снова",
+                )
+            }
         }
 
-        // Rule 1 — pre-bolus: the first two digits of mg/dL are the minutes.
-        val waitMin = g / 10
+        // System 02 — pre-bolus by the first two digits (TD1): arrows shift the wait.
+        var waitMin = g / 10
+        if (falling <= -1.0) waitMin = (waitMin * 0.6).toInt().coerceAtLeast(5)
+        if (falling >= 1.0) waitMin = (waitMin * 1.5).toInt()
         return when {
             g < FLAT_LIMIT_MG_DL && kotlin.math.abs(falling) < 0.5 -> Advice(
                 Kind.WAIT_TO_EAT,
@@ -95,7 +122,9 @@ object GlucoseAdvice {
             )
             else -> Advice(
                 Kind.WAIT_TO_EAT,
-                "Глюкоза ${fmt()} — укол сейчас, ешь через ~$waitMin мин",
+                "Глюкоза ${fmt()} — укол сейчас, ешь через ~$waitMin мин" +
+                    (if (falling <= -1.0) " (падает — ждать короче)" else "") +
+                    (if (falling >= 1.0) " (растёт — ждать дольше)" else ""),
             )
         }
     }

@@ -29,31 +29,52 @@ class GlucoseAdviceTest {
     }
 
     @Test
-    fun `fast fall scales the carbs`() {
-        // 85 mg/dL falling 3/min → 15 g at that level? No: 85 ≥ 70, so this is the "fast
-        // fall at ~85" branch — 15 g. 60 falling 3 → 20 g. 50 falling 3 → 30 g.
-        val a = GlucoseAdvice.advise(85.0, -3.0, 1, null, false)
+    fun `double arrows down ladder`() {
+        // TD1: ⇊ at 110–120 → 20 g; 95–109 → 25; 80–94 → 30; 65–79 → 35; 50–64 → 40; <50 → 45.
+        assertTrue("20 г" in GlucoseAdvice.advise(115.0, -3.5, 1, null, false).text)
+        assertTrue("25 г" in GlucoseAdvice.advise(100.0, -3.5, 1, null, false).text)
+        assertTrue("30 г" in GlucoseAdvice.advise(85.0, -3.5, 1, null, false).text)
+        assertTrue("35 г" in GlucoseAdvice.advise(70.0, -3.5, 1, null, false).text)
+        assertTrue("40 г" in GlucoseAdvice.advise(55.0, -3.5, 1, null, false).text)
+        assertTrue("45 г" in GlucoseAdvice.advise(45.0, -3.5, 1, null, false).text)
+        assertTrue("глюкагон" in GlucoseAdvice.advise(45.0, -3.5, 1, null, false).text)
+    }
+
+    @Test
+    fun `flat or slow fall keeps the classic 15`() {
+        val a = GlucoseAdvice.advise(65.0, -1.5, 1, null, false)
         assertEquals(GlucoseAdvice.Kind.TREAT_LOW, a.kind)
-        assertTrue("15 г" in a.text, a.text)
-        val b = GlucoseAdvice.advise(60.0, -3.0, 1, null, false)
-        assertTrue("20 г" in b.text, b.text)
-        val c = GlucoseAdvice.advise(50.0, -3.0, 1, null, false)
-        assertTrue("30 г" in c.text, a.text)
+        assertTrue("20 г" in a.text, a.text)
+        assertTrue("15 мин" in a.text, a.text)
     }
 
     @Test
-    fun `high glucose with un peaked bolus says no stacking`() {
-        val a = GlucoseAdvice.advise(220.0, 0.0, 1, bolusMinutesAgo = 60, bolusPeaked = false)
-        assertEquals(GlucoseAdvice.Kind.NO_STACKING, a.kind)
-        assertTrue("прогуляйся" in a.text, a.text)
+    fun `rage bolusing ladder`() {
+        // TD1 system 06: <90 min since correction — don't redose; 90–180 — still working;
+        // >180 — IOB near zero, correct again.
+        val early = GlucoseAdvice.advise(220.0, 0.0, 1, bolusMinutesAgo = 45, bolusPeaked = false)
+        assertEquals(GlucoseAdvice.Kind.NO_STACKING, early.kind)
+        assertTrue("не дублируй" in early.text, early.text)
+        val mid = GlucoseAdvice.advise(220.0, 0.0, 1, bolusMinutesAgo = 120, bolusPeaked = false)
+        assertEquals(GlucoseAdvice.Kind.NO_STACKING, mid.kind)
+        assertTrue("жди" in mid.text, mid.text)
+        val late = GlucoseAdvice.advise(220.0, 0.0, 1, bolusMinutesAgo = 200, bolusPeaked = true)
+        assertEquals(GlucoseAdvice.Kind.WAIT_TO_EAT, late.kind)
+        assertTrue("корректировать" in late.text, late.text)
     }
 
     @Test
-    fun `peaked bolus allows the normal pre bolus advice`() {
-        val a = GlucoseAdvice.advise(220.0, 0.0, 1, bolusMinutesAgo = 200, bolusPeaked = true)
-        assertEquals(GlucoseAdvice.Kind.WAIT_TO_EAT, a.kind)
-        assertTrue("~22 мин" in a.text, a.text)
+    fun `falling arrow shortens and rising extends the wait`() {
+        // 132 falling 1.5/min: 13 → ~7 (×0.6); 132 rising 1.5/min: 13 → ~19 (×1.5).
+        val shorter = GlucoseAdvice.advise(132.0, -1.5, 1, null, false)
+        assertTrue("~7 мин" in shorter.text, shorter.text)
+        assertTrue("короче" in shorter.text, shorter.text)
+        val longer = GlucoseAdvice.advise(132.0, 1.5, 1, null, false)
+        assertTrue("~19 мин" in longer.text, longer.text)
+        assertTrue("дольше" in longer.text, longer.text)
     }
+
+
 
     @Test
     fun `stale or missing data gives no advice`() {
