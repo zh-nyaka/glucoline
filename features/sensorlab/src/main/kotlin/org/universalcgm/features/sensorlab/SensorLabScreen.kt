@@ -34,7 +34,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -51,7 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.DiagnosticEvent
-import org.universalcgm.core.ui.ScreenScaffold
 import org.universalcgm.core.ui.StatusCard
 import org.universalcgm.core.ui.StatusKind
 import org.universalcgm.core.ui.TimeFormat
@@ -62,8 +63,17 @@ import org.universalcgm.drivers.libre2.TagClassifier
 import org.universalcgm.features.sensorlab.ble.BleScanState
 import org.universalcgm.features.sensorlab.ble.SanitizedBleDevice
 
+/** Newest events rendered directly in the hosting list; the full log lives in the report. */
+private const val VISIBLE_EVENT_LIMIT = 50
+
+/**
+ * Passive sensor diagnostics: NFC/BLE discovery cards, the redacted event log and the
+ * exportable diagnostic report. Formerly the SensorLab tab; since 2026-11-26 hosted by the
+ * Устройства tab (owner redesign), with the Libre 2 daily controls living in Настройки and
+ * the scan flow on Главная.
+ */
 @Composable
-fun SensorLabScreen(viewModel: SensorLabViewModel, extraContent: @Composable () -> Unit = {}) {
+fun SensorDiagnostics(viewModel: SensorLabViewModel, modifier: Modifier = Modifier) {
     val nfc by viewModel.nfcState.collectAsStateWithLifecycle()
     val ble by viewModel.bleState.collectAsStateWithLifecycle()
     val devices by viewModel.bleDevices.collectAsStateWithLifecycle()
@@ -71,23 +81,23 @@ fun SensorLabScreen(viewModel: SensorLabViewModel, extraContent: @Composable () 
     val report by viewModel.report.collectAsStateWithLifecycle()
     val readPatchInfo by viewModel.readPatchInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val snackbar = remember { SnackbarHostState() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onBackground() }
 
+    // Report feedback («скопировано»/«сохранено») shown inside the report dialog — the
+    // report flow is essential (owner 2026-11-26: "формирование отчетов нужно").
     val copied = stringResource(R.string.report_copied)
     val saved = stringResource(R.string.report_saved)
     val failed = stringResource(R.string.report_save_failed)
+    var reportMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect {
-            snackbar.showSnackbar(
-                when (it) {
-                    SensorLabMessage.REPORT_COPIED -> copied
-                    SensorLabMessage.REPORT_SAVED -> saved
-                    SensorLabMessage.REPORT_SAVE_FAILED -> failed
-                },
-            )
+            reportMessage = when (it) {
+                SensorLabMessage.REPORT_COPIED -> copied
+                SensorLabMessage.REPORT_SAVED -> saved
+                SensorLabMessage.REPORT_SAVE_FAILED -> failed
+            }
         }
     }
 
@@ -98,58 +108,51 @@ fun SensorLabScreen(viewModel: SensorLabViewModel, extraContent: @Composable () 
         uri?.let { viewModel.saveReport(it.toString()) }
     }
 
-    ScreenScaffold(title = stringResource(R.string.sensorlab_title), snackbarHostState = snackbar) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            item { Text(stringResource(R.string.sensorlab_intro), style = MaterialTheme.typography.bodyMedium) }
-            // Research builds: the Libre 2 stream section comes FIRST — it is the main
-            // feature; the passive diagnostic cards below must not bury it.
-            item { extraContent() }
-            item {
-                NfcCard(
-                    state = nfc,
-                    patchInfoSupported = viewModel.patchInfoSupported,
-                    readPatchInfo = readPatchInfo,
-                    onReadPatchInfoChange = viewModel::setReadPatchInfo,
-                    onStart = viewModel::startNfc,
-                    onStop = viewModel::stopNfc,
-                    onSettings = { context.openSettings(Settings.ACTION_NFC_SETTINGS) },
+    // Hosted inside the Devices tab's LazyColumn: a plain Column, no nested lazy list
+    // (the newest events render directly; the full log always lives in the report).
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        NfcCard(
+            state = nfc,
+            patchInfoSupported = viewModel.patchInfoSupported,
+            readPatchInfo = readPatchInfo,
+            onReadPatchInfoChange = viewModel::setReadPatchInfo,
+            onStart = viewModel::startNfc,
+            onStop = viewModel::stopNfc,
+            onSettings = { context.openSettings(Settings.ACTION_NFC_SETTINGS) },
+        )
+        BleCard(
+            state = ble,
+            devices = devices,
+            onStart = viewModel::startBle,
+            onStop = viewModel::stopBle,
+            onRequestPermissions = { permissionLauncher.launch(it.toTypedArray()) },
+            onAppSettings = {
+                context.openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+            },
+            onBluetoothSettings = { context.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) },
+            onLocationSettings = { context.openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.log_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            TextButton(onClick = viewModel::openReport) { Text(stringResource(R.string.log_report_button)) }
+            TextButton(onClick = viewModel::clearLog, enabled = events.isNotEmpty()) {
+                Text(stringResource(R.string.log_clear_button))
+            }
+        }
+        if (events.isEmpty()) {
+            Text(stringResource(R.string.log_empty), style = MaterialTheme.typography.bodyMedium)
+        } else {
+            events.asReversed().take(VISIBLE_EVENT_LIMIT).forEach { EventRow(it) }
+            if (events.size > VISIBLE_EVENT_LIMIT) {
+                Text(
+                    stringResource(R.string.log_more, events.size - VISIBLE_EVENT_LIMIT),
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
-            item {
-                BleCard(
-                    state = ble,
-                    devices = devices,
-                    onStart = viewModel::startBle,
-                    onStop = viewModel::stopBle,
-                    onRequestPermissions = { permissionLauncher.launch(it.toTypedArray()) },
-                    onAppSettings = {
-                        context.openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
-                    },
-                    onBluetoothSettings = { context.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) },
-                    onLocationSettings = { context.openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) },
-                )
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.log_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                    )
-                    TextButton(onClick = viewModel::openReport) { Text(stringResource(R.string.log_report_button)) }
-                    TextButton(onClick = viewModel::clearLog, enabled = events.isNotEmpty()) {
-                        Text(stringResource(R.string.log_clear_button))
-                    }
-                }
-            }
-            if (events.isEmpty()) {
-                item { Text(stringResource(R.string.log_empty), style = MaterialTheme.typography.bodyMedium) }
-            }
-            items(events.asReversed()) { EventRow(it) }
         }
     }
 
@@ -160,6 +163,7 @@ fun SensorLabScreen(viewModel: SensorLabViewModel, extraContent: @Composable () 
             title = { Text(stringResource(R.string.report_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    reportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(stringResource(R.string.report_privacy_note), style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = r.includePseudonyms, onCheckedChange = viewModel::setIncludePseudonyms)

@@ -98,22 +98,22 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = flowOf(
-            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1F40)), // 8000
+            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x04B0)), // 1200
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.start()
         advanceUntilIdle()
 
         assertEquals(ConnectionState.Streaming(), driver.observeState().first())
-        assertEquals(8000, driver.streamStatus.value.currentRawAdc)
-        // Placeholder scale: 8000 * 0.1 = 800 mg/dL, flagged provisional.
-        assertEquals(800.0, driver.streamStatus.value.currentEstimateMgDl!!)
+        assertEquals(1200, driver.streamStatus.value.currentRawAdc)
+        // Placeholder scale: 1200 * 0.1 = 120 mg/dL, flagged provisional.
+        assertEquals(120.0, driver.streamStatus.value.currentEstimateMgDl!!)
         assertTrue(driver.streamStatus.value.estimateProvisional)
         assertEquals(1, driver.streamStatus.value.framesDecoded)
         val history = assertIs<DriverResult.Success<List<Measurement>>>(driver.readHistory())
         assertEquals(1, history.value.size)
         assertEquals(QualityStatus.UNCALIBRATED, history.value.single().qualityStatus)
-        assertEquals(800.0, history.value.single().valueMgDl)
+        assertEquals(120.0, history.value.single().valueMgDl)
         driver.stop()
     }
 
@@ -142,7 +142,8 @@ class Libre2BleDriverTest {
         assertEquals(QualityStatus.UNVERIFIED, m.qualityStatus)
         assertEquals(Libre2BleDriver.DRIVER_ID, m.sourceDriverId)
         assertNull(m.trend)
-        // Single pair → unit slope through the pair: raw 8000 → exactly 160 mg/dL.
+        // Single pair anchors the placeholder slope through the pair: at the pair's own raw
+        // the meter value is reproduced exactly (raw 8000 → 160 mg/dL).
         assertEquals(160.0, m.valueMgDl)
         // First frame anchors sensor minute 100 to its arrival time.
         assertEquals(clock.instant(), m.measuredAt)
@@ -209,11 +210,11 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = flowOf(
-            // Provisional estimate: 8000 * 0.1 = 800 mg/dL — below the low threshold.
-            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1F40)),
+            // Provisional estimate: 1200 * 0.1 = 120 mg/dL — below the low threshold.
+            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x04B0)),
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
-        driver.setAlarmThresholds(lowMgDl = 1000.0, highMgDl = null)
+        driver.setAlarmThresholds(lowMgDl = 150.0, highMgDl = null)
 
         val received = ArrayList<AlarmEngine.AlarmEvent>()
         val collector = launch { driver.alarms.collect { received.add(it) } }
@@ -239,19 +240,19 @@ class Libre2BleDriverTest {
         val outcome = driver.readNfcNow(provisionedSensor.uid, transceive)
 
         val success = assertIs<org.universalcgm.drivers.libre2ble.Libre2BleDriver.NfcOutcome.Success>(outcome)
-        // Placeholder scale: raw 0x1F40 = 8000 → 800 mg/dL, provisional.
-        assertEquals(800.0, success.valueMgDl)
+        // Placeholder scale: raw 0x04B0 = 1200 → 120 mg/dL, provisional.
+        assertEquals(120.0, success.valueMgDl)
         assertTrue(success.provisional)
         assertTrue(driver.streamStatus.value.lastSourceNfc)
-        assertEquals(8000, driver.streamStatus.value.currentRawAdc)
+        assertEquals(1200, driver.streamStatus.value.currentRawAdc)
         val history = assertIs<DriverResult.Success<List<Measurement>>>(driver.readHistory())
         assertEquals(1, history.value.size)
         assertEquals(QualityStatus.UNCALIBRATED, history.value.single().qualityStatus)
-        assertEquals(800.0, history.value.single().valueMgDl)
+        assertEquals(120.0, history.value.single().valueMgDl)
         // The synchronous sink must deliver the measurement even with NO flow subscriber —
         // that is the NFC race that silently dropped values before (owner report 2026-11-25).
         assertEquals(1, saved.size)
-        assertEquals(800.0, saved.single().valueMgDl)
+        assertEquals(120.0, saved.single().valueMgDl)
     }
 
     @Test
@@ -280,6 +281,69 @@ class Libre2BleDriverTest {
         driver.stop()
     }
 
+    @Test
+    fun `null-detail failure before a routine close is retried, not fatal (owner report 2026-11-26)`() = runTest {
+        // The overnight log: login succeeded ("failed" with no detail right before
+        // "streaming"), the link then dropped with status_8 at 00:45 — and the stream
+        // never reconnected until a manual NFC tap. The null-detail FAILED must not
+        // turn the next routine disconnect into a permanent exit.
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        var opened = 0
+        val source = object : Libre2StreamSource {
+            override fun openStream(
+                provisioning: SensorProvisioning,
+                sensorKey: ByteArray,
+            ) = kotlinx.coroutines.flow.flow {
+                opened++
+                emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.CONNECTING))
+                emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.FAILED, null))
+                emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.STREAMING))
+                emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.CLOSED, "status_8"))
+            }
+        }
+        val driver = Libre2BleDriver(source, store, this, FixedClock())
+
+        driver.start()
+        advanceTimeBy(60_000) // a minute of reconnect cycles
+
+        assertTrue(opened > 3, "expected reconnect attempts, got $opened")
+        // Still retrying, not a terminal failure.
+        assertIs<ConnectionState.Streaming>(driver.observeState().first())
+        driver.stop()
+    }
+
+    @Test
+    fun `implausible estimate is refused, not emitted or alarmed (owner report 2026-11-26)`() = runTest {
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        val source = FakeSource()
+        // Placeholder scale: 6000 * 0.1 = 600 mg/dL — above Libre's reportable range.
+        source.events = flowOf(
+            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1770)),
+        )
+        val driver = Libre2BleDriver(source, store, this, FixedClock())
+        driver.setAlarmThresholds(lowMgDl = 500.0, highMgDl = null)
+
+        val received = ArrayList<Measurement>()
+        val collector = launch { driver.readings().collect { received.add(it) } }
+        val alarms = ArrayList<AlarmEngine.AlarmEvent>()
+        val alarmCollector = launch { driver.alarms.collect { alarms.add(it) } }
+        driver.start()
+        advanceUntilIdle()
+        collector.cancel()
+        alarmCollector.cancel()
+
+        // The frame itself is decoded; the glucose interpretation is refused.
+        assertEquals(1, driver.streamStatus.value.framesDecoded)
+        assertEquals(6000, driver.streamStatus.value.currentRawAdc)
+        assertNull(driver.streamStatus.value.currentEstimateMgDl)
+        assertTrue(received.isEmpty())
+        assertTrue(alarms.isEmpty())
+        assertTrue(assertIs<DriverResult.Success<List<Measurement>>>(driver.readHistory()).value.isEmpty())
+        driver.stop()
+    }
+
     /** Sensor-side simulator: root slot, challenge, 0x1F auth, block reads with real crypto. */
     private fun simulatedSensorTransceive(): (ByteArray) -> ByteArray? {
         val uid = provisionedSensor.uid
@@ -303,7 +367,7 @@ class Libre2BleDriverTest {
             f[26] = 4
             f[27] = 3
             f[316] = 100.toByte()
-            val record = (0x1F40).toLong() or (0x234L shl 26)
+            val record = (0x04B0).toLong() or (0x234L shl 26)
             val off = NfcFram.TREND_OFFSET + 6 * 3
             for (i in 0 until 6) f[off + i] = ((record ushr (8 * i)) and 0xFF).toByte()
             val starts = intArrayOf(0, 24, 320)
@@ -364,9 +428,9 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = kotlinx.coroutines.flow.flow {
-            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1F40))) // 8000 raw → 800 mg/dL
-            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 105, currentAdc = 0x1F7C))) // 8060 raw → 806
-            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 106, currentAdc = 0x1F7C)))
+            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x04B0))) // 1200 raw → 120 mg/dL
+            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 105, currentAdc = 0x04F6))) // 1270 raw → 127
+            emit(Libre2StreamEvent.Frame(frame(sensorMinute = 106, currentAdc = 0x04F6)))
             awaitCancellation()
         }
         val driver = Libre2BleDriver(source, store, this, FixedClock())
@@ -374,7 +438,7 @@ class Libre2BleDriverTest {
         driver.start()
         advanceUntilIdle()
 
-        // 800 → 806 over 6 minutes = +1 mg/dL/min → RISING.
+        // 120 → 127 over 6 minutes = +1.2 mg/dL/min → RISING.
         assertEquals(org.universalcgm.core.model.TrendDirection.RISING, driver.streamStatus.value.trend)
         driver.stop()
     }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Universal CGM SensorLab</string>
+    <string name="app_name">GlucoLine</string>
 
-    <string name="nav_dashboard">Обзор</string>
+    <string name="nav_dashboard">Главная</string>
     <string name="nav_readings">Измерения</string>
     <string name="nav_sensorlab">SensorLab</string>
     <string name="nav_devices">Устройства</string>

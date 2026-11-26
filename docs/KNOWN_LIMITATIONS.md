@@ -9,8 +9,13 @@
   - Enabling streaming **permanently re-targets the sensor to this phone**: LibreLink alarms
     stop working for that sensor. Only spare sensors may be used.
   - Values are **UNVERIFIED**: raw ADC converted only through the user's own finger-stick
-    calibration; no trend arrows; the factory calibration algorithm is not used.
-  - Until at least one calibration pair exists, no glucose value is shown at all (raw only).
+    calibration; no trend arrows; the factory calibration algorithm is not used. Estimates
+    outside Libre's own reportable range (40–500 mg/dL) are refused outright — never
+    displayed, stored or alarmed on (added 2026-11-26 after an owner scan displayed
+    −0.5 mmol/L).
+  - Until at least one calibration pair exists, values use the documented placeholder scale
+    and are marked `UNCALIBRATED` (owner decision 2026-11-25: calibration optional, values
+    always flow).
   - Gen2 crypto requires root keys recovered from Abbott software (Juggluco, GPL-3.0); their
     legal status is unclear and the owner accepted that risk explicitly.
   - No alarms, no treatment advice, no clinical thresholds. Keep the meter for decisions.
@@ -35,13 +40,29 @@
     sensor; the protocol details come from Juggluco rev 81f5968 and may differ on later
     firmware. Test on a spare sensor first (T-NFC-10, T-BLE-10+).
   - Background collection exists since 2026-11-25 (foreground service, wake lock per frame,
-    boot receiver — best effort), but OEM battery "optimisation" can still kill it; the user
-    guide tells the user to exempt the app, as with Juggluco/xDrip.
+    boot receiver — best effort), but OEM battery "optimisation" can still kill it; the
+    research build now asks for the Doze exemption directly in SensorLab («Подготовка
+    телефона», added 2026-11-26 — one button per system setting: notifications, battery
+    exemption, Bluetooth, NFC, plus a link for OEM autostart screens), the way
+    Juggluco/xDrip do it. Nothing is toggled silently; each button opens the system's own
+    dialog.
   - **Calibration is optional (owner decision 2026-11-25):** without finger-stick pairs the
     driver still produces values, using a documented placeholder scale
     (`RawCalibration.DEFAULT_SLOPE`) and marking them `UNCALIBRATED`. They show that data
     flows and its rough direction, but absolute numbers can be far off; they are never fed
     to the alarm engine. Pairs are persisted (plain preferences) and survive restarts.
+    A single pair anchors the placeholder slope through the pair (fixed 2026-11-26: the
+    previous unit slope, 1 mg/dL per raw unit ≈ 10× the physical one, extrapolated one
+    morning pair into −0.5 mmol/L).
+  - **First overnight run (owner log 2026-11-26, fixed the same day):** every successful
+    login emitted a spurious FAILED event (the login response arrives as 7+18 fragments and
+    "incomplete" was misread as "failed"), so the first routine disconnect (supervision
+    timeout at 00:45) permanently killed the reconnect loop — no data until a manual NFC
+    tap, which is why the clock digits showed "?" by morning. Reconnects after routine
+    disconnects (status 8/19/147) now continue; deep Doze can still stretch the retry
+    cadence (exempt the app from battery optimisation), and a sensor orphaned for hours
+    still wants one NFC re-enable tap — a failed tap now shows its error in the UI instead
+    of failing silently.
   - BLE history records (3 per frame, 15-min values) are decoded but not backfilled into the
     chart yet; only the per-minute current value is used.
   - The provisioning record is persisted unencrypted in private preferences (34 bytes); it
@@ -54,8 +75,12 @@
     alarm system**: they run on every value, calibrated or not — before calibration the
     numbers come from the placeholder scale, so false alarms and missed hypos are possible
     (the notification is marked "(не откалибровано)"); they depend on the process staying
-    alive, they do not bypass Do Not Disturb, and OEM battery management can silence them.
-    The user guide says so next to the settings.
+    alive, and aggressive OEM battery management can silence them. Since 2026-11-26 the
+    alarm sound plays on the ALARM audio stream (alarm-clock volume) and the channel asks
+    to bypass Do Not Disturb — honoured only after the user grants "Do Not Disturb access"
+    (offered in the «Подготовка телефона» checklist). The value/clock-digits channel
+    follows Juggluco's recipe (IMPORTANCE_HIGH, no channel sound) so the digit icon always
+    renders in the status bar. The user guide says so next to the settings.
 - NFC classification is heuristic: "Libre-like" only means "ISO 15693 tag with a TI chip". It
   does not identify model, region (e.g. Russian-market variants), firmware, or sensor state.
   Some phones report NfcV UIDs in different byte order; both orders are accepted.

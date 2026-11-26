@@ -1,6 +1,7 @@
 package org.universalcgm.features.dashboard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,9 +44,17 @@ import java.time.format.DateTimeFormatter
  * Canvas chart. Encodes source by shape as well as colour: finger-stick = unconnected
  * diamonds, demo = dashed line + "ДЕМО" watermark, CGM = solid line. Gaps are hatched
  * regions; lines never bridge them.
+ *
+ * Drag horizontally to pan back through history (owner request 2026-11-26): the gesture
+ * reports the time delta to [onPanMillis], positive = further into the past.
  */
 @Composable
-fun GlucoseChart(model: ChartModel, window: TimeWindow, modifier: Modifier = Modifier) {
+fun GlucoseChart(
+    model: ChartModel,
+    window: TimeWindow,
+    modifier: Modifier = Modifier,
+    onPanMillis: (Long) -> Unit = {},
+) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -54,17 +64,38 @@ fun GlucoseChart(model: ChartModel, window: TimeWindow, modifier: Modifier = Mod
     val surface = MaterialTheme.colorScheme.surface
     val colors = MeasurementSource.entries.associateWith { seriesColor(it) }
     val zone = ZoneId.systemDefault()
-    val timeFmt = DateTimeFormatter.ofPattern(if (window == TimeWindow.D7 || window == TimeWindow.D30) "dd.MM" else "HH:mm")
+    val timeFmt = DateTimeFormatter.ofPattern(
+        if (window == TimeWindow.D7 || window == TimeWindow.D30 || window == TimeWindow.M90) "dd.MM" else "HH:mm",
+    )
     val demoText = stringResource(R.string.chart_watermark_demo)
     val description = chartDescription(model, window)
     val showDemoWatermark = (model.series(MeasurementSource.DEMO)?.pointCount ?: 0) > 0
 
-    Box(modifier.fillMaxWidth().height(260.dp).clearAndSetSemantics { contentDescription = description }) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(260.dp)
+            .pointerInput(model.start, model.end) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    if (dragAmount.x != 0f) {
+                        val spanMs = (model.end.toEpochMilli() - model.start.toEpochMilli())
+                        if (spanMs > 0) {
+                            val plotWidth = (size.width - (36 + 8) * density).coerceAtLeast(1f)
+                            onPanMillis((dragAmount.x * spanMs / plotWidth).toLong())
+                        }
+                    }
+                }
+            }
+            .clearAndSetSemantics { contentDescription = description },
+    ) {
         Canvas(Modifier.fillMaxWidth().height(260.dp)) {
+            // Symmetric horizontal margins (owner request 2026-11-26: "график не по
+            // центру" — the y-axis labels made the plot sit off-center).
             val left = 36.dp.toPx()
+            val right = 36.dp.toPx()
             val bottom = 22.dp.toPx()
             val top = 8.dp.toPx()
-            val right = 8.dp.toPx()
             val plot = Size(size.width - left - right, size.height - top - bottom)
             val span = (model.end.toEpochMilli() - model.start.toEpochMilli()).toFloat()
             val yMin = model.yAxis.min
@@ -178,10 +209,10 @@ private fun chartDescription(model: ChartModel, window: TimeWindow): String {
 internal fun windowLabel(w: TimeWindow): String = stringResource(
     when (w) {
         TimeWindow.H3 -> R.string.window_3h
-        TimeWindow.H6 -> R.string.window_6h
         TimeWindow.H12 -> R.string.window_12h
         TimeWindow.H24 -> R.string.window_24h
         TimeWindow.D7 -> R.string.window_7d
         TimeWindow.D30 -> R.string.window_30d
+        TimeWindow.M90 -> R.string.window_90d
     },
 )

@@ -19,7 +19,7 @@ object DiagnosticReportFormatter {
         androidSdk: Int,
         includePseudonyms: Boolean,
     ): String = buildString {
-        appendLine("Universal CGM SensorLab — diagnostic report")
+        appendLine("GlucoLine — diagnostic report")
         appendLine("format: $FORMAT_VERSION")
         appendLine("generated_at_utc: ${DateTimeFormatter.ISO_INSTANT.format(generatedAt)}")
         appendLine("app_version: ${sanitize(appVersion)}")

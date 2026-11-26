@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.export.CsvDialect
 import org.universalcgm.core.model.GlucoseUnit
-import org.universalcgm.core.ui.DisclaimerCard
 import org.universalcgm.core.ui.ScreenScaffold
 import java.time.Instant
 import java.time.LocalDate
@@ -55,7 +54,13 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, appVersion: String) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    appVersion: String,
+    /** Research builds add the Libre 2 block (receive mode, calibration, alarms, phone
+     *  setup) here — owner redesign 2026-11-26. */
+    researchContent: @Composable () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -81,12 +86,14 @@ fun SettingsScreen(viewModel: SettingsViewModel, appVersion: String) {
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            researchContent()
+            HorizontalDivider()
+
             Section(stringResource(R.string.units_title))
             Column(Modifier.selectableGroup()) {
                 RadioRow(stringResource(R.string.units_mmol), state.settings.unit == GlucoseUnit.MMOL_L) { viewModel.setUnit(GlucoseUnit.MMOL_L) }
                 RadioRow(stringResource(R.string.units_mg), state.settings.unit == GlucoseUnit.MG_DL) { viewModel.setUnit(GlucoseUnit.MG_DL) }
             }
-            Text(stringResource(R.string.units_note), style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
 
             Section(stringResource(R.string.demo_title))
@@ -117,7 +124,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, appVersion: String) {
 
             Section(stringResource(R.string.about_title))
             Text(stringResource(R.string.about_version, appVersion), style = MaterialTheme.typography.bodyMedium)
-            DisclaimerCard()
             Text(stringResource(R.string.about_guide), style = MaterialTheme.typography.bodySmall)
         }
     }

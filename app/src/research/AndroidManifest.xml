@@ -3,11 +3,20 @@
 
     <!-- Stage B daily-use infrastructure (research flavor only): the foreground service
          keeps the Libre 2 stream alive in the background, the boot receiver restarts it
-         after a reboot (best effort), and the notification carries the current value. -->
+         after a reboot (best effort), and the notification carries the current value.
+         REQUEST_IGNORE_BATTERY_OPTIMIZATIONS backs the «Подготовка телефона» button that
+         opens the system Doze-exemption dialog — the same mechanism Juggluco/xDrip use;
+         sideloaded research builds only, not Play Store distribution. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Makes the app ELIGIBLE for the «Не беспокоить» (Do Not Disturb) special-access list:
+         without this declaration the app does not appear there and the grant screen the
+         «Подготовка телефона» button opens shows no way to enable it (owner report
+         2026-11-26). The access itself is granted only by the user, on that screen. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <application>
         <service

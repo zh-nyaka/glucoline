@@ -8,6 +8,7 @@ import android.nfc.Tag
 import android.nfc.tech.NfcV
 import android.os.Build
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -230,10 +231,22 @@ object FlavorBle {
         }
     }
 
-    /** Research-only section inside SensorLab (see [SensorLabScreen] extraContent). */
+    /** Research-only «Сканировать датчик» card for the dashboard row (owner request 2026-11-26). */
     @Composable
-    fun SensorLabSection(container: AppContainer, viewModel: SensorLabViewModel) {
-        Libre2BleSection(container, viewModel)
+    fun DashboardScanCard(container: AppContainer, modifier: Modifier = Modifier) {
+        org.universalcgm.sensorlab.DashboardScanCard(container, modifier)
+    }
+
+    /** Research-only controls under the dashboard cards («Забыть датчик»). */
+    @Composable
+    fun DashboardExtra(container: AppContainer) {
+        org.universalcgm.sensorlab.DashboardForgetSensor(container)
+    }
+
+    /** Research-only Libre 2 block in Настройки (owner redesign 2026-11-26). */
+    @Composable
+    fun SettingsSection(container: AppContainer) {
+        org.universalcgm.sensorlab.Libre2SettingsSection(container)
     }
 
     /** Calibration pairs as "raw,meter,minute;…" — trivial to audit, nothing fancy. */

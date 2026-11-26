@@ -38,6 +38,10 @@ Open questions for the next milestone:
 Reviewed read-only, nothing executed: xDrip+ `cb3a3a8` (GPL-3.0), Juggluco `81f5968` (GPL-3.0),
 DiaBLE `e6a909c` (MIT). File/line references are to those revisions.
 
+Upstream repositories (owner-provided, 2026-11-26): Juggluco —
+https://github.com/j-kaltes/Juggluco ; xDrip org —
+https://github.com/orgs/xdrip/repositories .
+
 - **Identification** is ISO 15693 custom command `0xA1` to IC manufacturer `0x07`, sent by all
   three apps at the start of every scan (Juggluco `AlgNfcV.java:243`, xDrip `NFCReaderX.java:652`,
   DiaBLE `NFC.swift:281`). Reply: flags byte + 6 bytes "patch info". byte[2] high nibble = family

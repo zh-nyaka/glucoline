@@ -72,12 +72,23 @@ class Libre2StreamService : Service() {
             else -> {
                 startAsForeground()
                 ResearchStreamPrefs.setStreamActive(this, true)
+                // The phone-setup facts ride along with every service start: whether
+                // notifications can show AT ALL (permission), Doze exemption, radios —
+                // exactly what a "no digits by the clock" report needs (owner report
+                // 2026-11-26).
+                val setup = readPhoneSetupState(this)
                 container.diagnosticLog.record(
                     org.universalcgm.core.model.DiagnosticEvent(
                         container.clock.instant(),
                         org.universalcgm.core.model.DiagnosticCategory.BLE,
                         org.universalcgm.core.model.DiagnosticSeverity.INFO,
                         "ble.service_started",
+                        mapOf(
+                            "notifications" to (setup.notifications?.toString() ?: "na"),
+                            "battery_exempt" to setup.batteryExempt.toString(),
+                            "bluetooth" to setup.bluetoothOn.toString(),
+                            "nfc" to (setup.nfcOn?.toString() ?: "na"),
+                        ),
                     ),
                 )
                 val driver = FlavorBle.driver(container)
@@ -102,16 +113,7 @@ class Libre2StreamService : Service() {
     }
 
     private fun startAsForeground() {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, getString(R.string.ble_service_channel), NotificationManager.IMPORTANCE_LOW),
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(ALARM_CHANNEL_ID, getString(R.string.ble_alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                enableVibration(true)
-                setBypassDnd(false) // honest: DND can silence these alarms
-            },
-        )
+        createChannels(this)
         val notification = buildNotification(getString(R.string.ble_service_starting))
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -122,6 +124,9 @@ class Libre2StreamService : Service() {
 
     private var statusJob: kotlinx.coroutines.Job? = null
     private var alarmJob: kotlinx.coroutines.Job? = null
+
+    /** Last logged digit state of the clock slot (null = nothing posted yet). */
+    private var digitsShown: Boolean? = null
 
     @Volatile
     private var displayUnit: org.universalcgm.core.model.GlucoseUnit = org.universalcgm.core.model.GlucoseUnit.MMOL_L
@@ -150,7 +155,6 @@ class Libre2StreamService : Service() {
                 var valueText: String? = null
                 var titleText: String? = null
                 val text = buildString {
-                    val raw = status.currentRawAdc
                     val estimate = status.currentEstimateMgDl
                     if (estimate != null) {
                         if (stale) {
@@ -164,16 +168,43 @@ class Libre2StreamService : Service() {
                             valueText = iconText(estimate)
                             titleText = GlucoseFormat.value(estimate, displayUnit) + " " + unitSuffix() +
                                 (status.trend?.let { " " + TrendGlyph(it) } ?: "")
-                            append(getString(R.string.ble_service_raw, raw ?: 0))
-                            if (status.estimateProvisional) {
-                                append(getString(R.string.ble_service_estimate_provisional))
-                            }
+                            // Owner request 2026-11-26: no raw value, no quality remarks in
+                            // the notification — the value in the title is all it carries.
                         }
                     } else {
                         append(getString(R.string.ble_service_no_value))
                     }
                 }
                 val manager = getSystemService(NotificationManager::class.java)
+                // Digit-state transitions, logged once per change: the next diagnostic
+                // report then says exactly when the clock slot got its digits and, if it
+                // lost them, WHY (no estimate / stale data) — instead of silence
+                // (owner report 2026-11-26: "у часов не выводится" with a healthy stream).
+                val showDigits = valueText != null
+                if (showDigits != digitsShown) {
+                    digitsShown = showDigits
+                    container.diagnosticLog.record(
+                        org.universalcgm.core.model.DiagnosticEvent(
+                            container.clock.instant(),
+                            org.universalcgm.core.model.DiagnosticCategory.BLE,
+                            if (showDigits) org.universalcgm.core.model.DiagnosticSeverity.INFO
+                            else org.universalcgm.core.model.DiagnosticSeverity.WARNING,
+                            if (showDigits) "ble.digits_shown" else "ble.digits_lost",
+                            buildMap {
+                                if (showDigits) {
+                                    put("value", titleText ?: valueText!!)
+                                } else {
+                                    put(
+                                        "reason",
+                                        if (status.currentEstimateMgDl == null) "no_estimate" else "stale",
+                                    )
+                                    put("phase", status.phase?.name?.lowercase() ?: "none")
+                                    lastFrame?.let { put("last_frame", TimeFormat.time(it)) }
+                                }
+                            },
+                        ),
+                    )
+                }
                 manager.notify(NOTIFICATION_ID, buildNotification(text, valueText, titleText))
             }
         }
@@ -263,26 +294,24 @@ class Libre2StreamService : Service() {
      * icon. Android renders small icons in the status bar slot, so the number sits by the
      * clock; with PUBLIC visibility the same notification carries the value to the lock
      * screen. Owner-requested stable behaviour (2026-11-25).
+     *
+     * A FRESH bitmap per post (2026-11-26): the system snapshots the icon when the
+     * notification is posted, and reusing one bitmap across rapid posts (frame → NFC scan
+     * → frame within milliseconds) let it be captured mid-erase — an empty status-bar slot.
      */
     private fun glucoseIcon(valueText: String): android.graphics.drawable.Icon {
         val size = 48
-        if (iconBitmap == null) {
-            iconBitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-            iconCanvas = android.graphics.Canvas(iconBitmap!!)
-            iconPaint = android.graphics.Paint().apply {
-                textAlign = android.graphics.Paint.Align.CENTER
-                isAntiAlias = true
-                color = android.graphics.Color.WHITE
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                textSize = size * 0.8f
-            }
-        }
-        val bitmap = iconBitmap!!
-        val canvas = iconCanvas!!
-        val paint = iconPaint!!
-        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        val bounds = android.graphics.Rect()
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = iconPaint ?: android.graphics.Paint().apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = size * 0.8f
+        }.also { iconPaint = it }
         paint.textSize = size * 0.8f
+        val bounds = android.graphics.Rect()
         paint.getTextBounds(valueText, 0, valueText.length, bounds)
         val scale = maxOf(bounds.width(), bounds.height()).coerceAtLeast(1)
         paint.textSize = 1.01f * (size * 0.8f) * size / scale
@@ -291,8 +320,6 @@ class Libre2StreamService : Service() {
         return android.graphics.drawable.Icon.createWithBitmap(bitmap)
     }
 
-    private var iconBitmap: android.graphics.Bitmap? = null
-    private var iconCanvas: android.graphics.Canvas? = null
     private var iconPaint: android.graphics.Paint? = null
 
     /** Short form for the status-bar digits: "11,9"; "8,0" -> "8" (trailing zero dropped). */
@@ -316,7 +343,7 @@ class Libre2StreamService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, CHANNEL_ID)
+            Notification.Builder(this, VALUE_CHANNEL_ID)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
@@ -349,7 +376,7 @@ class Libre2StreamService : Service() {
     private fun acquireShortWakeLock() {
         try {
             val lock = wakeLock ?: getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "UniversalCGM::libre2frame")
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GlucoLine::libre2frame")
                 .also { wakeLock = it }
             lock.acquire(Duration.ofSeconds(20).toMillis())
         } catch (_: RuntimeException) {
@@ -368,13 +395,90 @@ class Libre2StreamService : Service() {
     companion object {
         const val ACTION_STOP = "org.universalcgm.sensorlab.LIBRE2_STOP"
         const val ACTION_ALARM_ACK = "org.universalcgm.sensorlab.LIBRE2_ALARM_ACK"
-        private const val CHANNEL_ID = "libre2_stream"
+
+        /**
+         * The value/clock-digits channel. Juggluco's exact recipe (Notify.java,
+         * createNotificationChannel): **IMPORTANCE_HIGH with the channel sound removed**.
+         * HIGH importance is what makes Android render the small icon (our glucose digits)
+         * in the STATUS BAR next to the clock — IMPORTANCE_LOW shows the shade entry only,
+         * which is exactly what the owner observed on 2026-11-26 ("в шторке значение есть,
+         * а возле часов нет"). No sound: the value updates every minute; alarms live on
+         * their own loud channel. Channel importance cannot be raised in place, so this is
+         * a NEW id — the pre-2026-11-26 LOW channel is deleted below.
+         */
+        private const val VALUE_CHANNEL_ID = "libre2_stream_v2"
+        private const val LEGACY_VALUE_CHANNEL_ID = "libre2_stream"
         private const val ALARM_CHANNEL_ID = "libre2_alarm"
         private const val NOTIFICATION_ID = 42
         private const val ALARM_NOTIFICATION_ID = 43
 
+        /** Channels for the value stream and the alarms; shared by the test-alarm button. */
+        fun createChannels(context: android.content.Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(VALUE_CHANNEL_ID, context.getString(R.string.ble_service_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                },
+            )
+            // Delete the pre-2026-11-26 LOW-importance channel (same name, no icon slot).
+            manager.deleteNotificationChannel(LEGACY_VALUE_CHANNEL_ID)
+            // Alarm melody (owner request 2026-11-26): the URI chosen in Настройки lives in
+            // the research prefs. The channel is only re-created when the choice CHANGES —
+            // deleting and re-creating is the one reliable way to swap a channel sound
+            // (importance would otherwise be locked to the user's adjustments).
+            val prefs = context.getSharedPreferences("libre2_ble_research", android.content.Context.MODE_PRIVATE)
+            val wanted = prefs.getString("alarm_sound_uri", null)
+            val applied = prefs.getString("alarm_sound_applied", null)
+            if (wanted != applied) {
+                manager.deleteNotificationChannel(ALARM_CHANNEL_ID)
+                prefs.edit().putString("alarm_sound_applied", wanted).apply()
+            }
+            manager.createNotificationChannel(
+                NotificationChannel(ALARM_CHANNEL_ID, context.getString(R.string.ble_alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
+                    // Owner request 2026-11-26 ("это ж буквально для жизни важно"): the alarm
+                    // sound goes through the ALARM audio stream — the volume of bedside
+                    // alarm clocks, not notification volume — so night alerts ring at the
+                    // level the user set for waking up. The melody is the one picked in
+                    // Настройки (empty = the device's default alarm sound).
+                    val chosen = wanted?.let(android.net.Uri::parse)
+                    val alarmUri = chosen
+                        ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                        ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                    val alarmAttributes = android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    setSound(alarmUri, alarmAttributes)
+                    // With "Do Not Disturb access" granted (offered in «Подготовка
+                    // телефона»), alarms ring even in DND; without the access the system
+                    // ignores this flag — no harm either way.
+                    setBypassDnd(true)
+                },
+            )
+        }
+
         fun start(context: Context) {
             context.startForegroundService(Intent(context, Libre2StreamService::class.java))
+        }
+
+        /**
+         * Posts a one-off test alarm so the owner can verify sound + vibration without
+         * waiting for a real threshold crossing (owner request 2026-11-25).
+         */
+        fun postTestAlarm(context: Context) {
+            createChannels(context)
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val notification = Notification.Builder(context, ALARM_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle(context.getString(R.string.ble_alarm_test_title))
+                .setContentText(context.getString(R.string.ble_alarm_test_text))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(ALARM_NOTIFICATION_ID, notification)
         }
 
         fun stop(context: Context) {

@@ -25,19 +25,21 @@ class AppLaunchTest {
     @Test
     fun onboardingThenDashboardThenEveryTab() {
         compose.onNodeWithText("Понимаю, продолжить").performScrollTo().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Нет живых данных с датчика").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Нет живых данных с датчика").assertIsDisplayed()
+        // The dashboard is ready when its window selector shows up (owner redesign
+        // 2026-11-26: no explanatory banner anymore — just value, chart, cards).
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("24 ч").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("24 ч").assertIsDisplayed()
 
         compose.onNodeWithText("Измерения").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Поиск по заметке, значению или дате").fetchSemanticsNodes().isNotEmpty() }
 
-        compose.onNodeWithText("SensorLab").performClick()
-        // Research builds render the Libre 2 stream section at the top of SensorLab, so the
-        // diagnostic cards below may be off-screen in the small test viewport: scroll to them.
+        compose.onNodeWithText("Устройства").performClick()
+        // The passive diagnostics (and the report) live on the Devices tab since the
+        // SensorLab tab was removed (owner redesign 2026-11-26); they may be off-screen
+        // in the small test viewport: scroll to them.
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Bluetooth LE"))
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Bluetooth LE").fetchSemanticsNodes().isNotEmpty() }
-
-        compose.onNodeWithText("Устройства").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("FreeStyle Libre 2"))
         compose.waitUntil(5_000) { compose.onAllNodesWithText("FreeStyle Libre 2").fetchSemanticsNodes().isNotEmpty() }
 
         compose.onNodeWithText("Настройки").performClick()

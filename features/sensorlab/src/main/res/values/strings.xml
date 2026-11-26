@@ -74,6 +74,7 @@
     <!-- Event log -->
     <string name="log_title">Журнал диагностики</string>
     <string name="log_empty">Событий пока нет. Журнал хранится только в памяти и очищается при закрытии приложения.</string>
+    <string name="log_more">…и ещё %1$d — полная история в отчёте.</string>
     <string name="log_report_button">Отчёт…</string>
     <string name="log_clear_button">Очистить</string>
     <string name="severity_info">инфо</string>

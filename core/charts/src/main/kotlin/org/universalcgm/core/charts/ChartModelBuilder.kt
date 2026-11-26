@@ -16,6 +16,7 @@ object ChartModelBuilder {
     /** Bucket size used to thin continuous data in the 7-day view. */
     val WEEK_BUCKET: Duration = Duration.ofMinutes(30)
     internal val MONTH_BUCKET: Duration = Duration.ofHours(2)
+    internal val QUARTER_BUCKET: Duration = Duration.ofHours(6)
 
     fun build(
         measurements: List<Measurement>,
@@ -24,17 +25,20 @@ object ChartModelBuilder {
         unit: GlucoseUnit,
         sources: Set<MeasurementSource>,
         maxGap: Duration = DEFAULT_MAX_GAP,
+        /** Chart right edge; defaults to [now]. Panning shifts it into the past. */
+        end: Instant = now,
     ): ChartModel {
-        val start = now.minus(window.duration)
+        val start = end.minus(window.duration)
         val visible = measurements.filter {
             it.sourceType in sources &&
                 it.qualityStatus != QualityStatus.INVALID &&
                 it.measuredAt >= start &&
-                it.measuredAt <= now
+                it.measuredAt <= end
         }
         val bucket = when (window) {
         TimeWindow.D7 -> WEEK_BUCKET
         TimeWindow.D30 -> MONTH_BUCKET
+        TimeWindow.M90 -> QUARTER_BUCKET
         else -> null
     }
         val series = ArrayList<ChartSeries>()
@@ -44,7 +48,7 @@ object ChartModelBuilder {
             val points = visible.filter { it.sourceType == source }.sortedBy { it.measuredAt }
             if (source.isContinuous) {
                 val segments = splitAtGaps(points, maxGap)
-                gaps += findGaps(source, segments, start, now, maxGap)
+                gaps += findGaps(source, segments, start, end, maxGap)
                 val chartSegments = segments.map { seg ->
                     if (bucket != null) aggregate(seg, bucket) else seg.map { ChartPoint(it.measuredAt, it.valueMgDl) }
                 }
@@ -54,7 +58,7 @@ object ChartModelBuilder {
             }
         }
         val allValues = series.flatMap { s -> s.segments.flatten().flatMap { listOf(it.minMgDl, it.maxMgDl) } }
-        return ChartModel(start, now, unit, series, gaps, yAxis(allValues, unit))
+        return ChartModel(start, end, unit, series, gaps, yAxis(allValues, unit))
     }
 
     internal fun splitAtGaps(points: List<Measurement>, maxGap: Duration): List<List<Measurement>> {

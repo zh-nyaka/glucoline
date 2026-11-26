@@ -258,6 +258,25 @@ class Libre2BleDriver(
         val raw = parsed.rawAdc ?: return NfcOutcome.Failed("no_valid_record")
         val now = clock.instant()
         val estimate = calibration.estimate(raw, parsed.sensorMinute)
+        if (!estimate.plausible) {
+            // Never show an impossible number as a scan result (owner report 2026-11-26:
+            // −0.5 mmol/L after a single-pair calibration). The read itself worked, the
+            // glucose interpretation did not — reported as a failed scan with the raw kept.
+            logEvent(
+                DiagnosticSeverity.WARNING, "ble.estimate_implausible",
+                mapOf("raw" to raw.toString(), "value_mgdl" to estimate.mgDl.toInt().toString()),
+            )
+            updateStatus {
+                it.copy(
+                    currentRawAdc = raw,
+                    currentEstimateMgDl = null,
+                    sensorMinute = parsed.sensorMinute,
+                    lastNfcAt = now,
+                    lastSourceNfc = true,
+                )
+            }
+            return NfcOutcome.Failed("estimate_implausible")
+        }
         val measuredAt = now.minusSeconds(60L * (parsed.sensorMinute - parsed.readingAgeMinutes).coerceAtLeast(0))
         recordEstimate(estimate.mgDl, measuredAt)
         updateStatus {
@@ -293,7 +312,15 @@ class Libre2BleDriver(
         alarmEngine.evaluate(estimate.mgDl, now)?.let { alarmEvents.tryEmit(it) }
         logEvent(
             DiagnosticSeverity.INFO, "ble.nfc_read",
-            mapOf("raw" to raw.toString(), "sensor_minute" to parsed.sensorMinute.toString()),
+            mapOf(
+                "raw" to raw.toString(),
+                "sensor_minute" to parsed.sensorMinute.toString(),
+                // The computed value: without it a "no digits by the clock" report cannot
+                // say whether the read produced a number at all (owner report 2026-11-26).
+                "value_mgdl" to estimate.mgDl.toInt().toString(),
+                "provisional" to estimate.provisional.toString(),
+                "pairs" to estimate.calibrationCount.toString(),
+            ),
         )
         return NfcOutcome.Success(estimate.mgDl, estimate.provisional, parsed.sensorMinute)
     }
@@ -430,10 +457,13 @@ class Libre2BleDriver(
                 // calmly; the limit must not apply (a retry succeeds once BT/permission is back).
                 Duration.ofSeconds(5)
             } else {
-                reconnectDelay(attempt) ?: run {
-                    state.value = ConnectionState.Failed(DriverError.Unexpected("reconnect_gave_up"))
-                    return
-                }
+                // Fast exponential attempts for the first ~25 minutes, then — never give
+                // up (owner report 2026-11-26: "bluetooth оборвался", and the app went
+                // silent until a manual tap; a 24/7 CGM receiver must keep trying for
+                // as long as the service runs, like Juggluco does). The cadence floors
+                // at SLOW_RETRY; the SensorLab "sensor stopped advertising" hint still
+                // offers the NFC re-enable remedy for a dormant sensor.
+                reconnectDelay(attempt) ?: SLOW_RETRY
             }
             updateStatus { it.copy(phase = Libre2StreamEvent.Phase.CONNECTING, phaseDetail = null) }
             if (pollFrameReceived && pollIntervalMinutes > 0) {
@@ -446,7 +476,12 @@ class Libre2BleDriver(
 
     /** Transient link-layer/handshake errors worth another connection attempt. */
     private fun isRetryableDetail(detail: String?): Boolean {
-        if (detail == null) return false
+        if (detail == null) {
+            // Every genuine failure carries a detail (crypto rejection, missing service…);
+            // a null detail is a spurious/unknown event — bounded retries, never a
+            // permanent stream exit on it (owner's overnight log 2026-11-26).
+            return true
+        }
         if (detail == BLUETOOTH_OFF || detail == BLUETOOTH_PERMISSION) return true
         return detail.startsWith("write_") || detail.startsWith("cccd") || detail.endsWith("_cccd") ||
             detail.startsWith("discover_")
@@ -504,6 +539,17 @@ class Libre2BleDriver(
         // Without pairs a placeholder scale is used and the value is UNCALIBRATED —
         // provisional numbers are never fed to the alarm engine.
         val estimate = calibration.estimate(current.rawAdc, frame.sensorMinute)
+        if (!estimate.plausible) {
+            // Physically impossible as glucose (broken calibration or corrupt raw): never
+            // displayed, stored or alarmed on. The frame is still counted, the raw still
+            // visible — only the glucose interpretation is refused (owner report 2026-11-26).
+            logEvent(
+                DiagnosticSeverity.WARNING, "ble.estimate_implausible",
+                mapOf("raw" to current.rawAdc.toString(), "value_mgdl" to estimate.mgDl.toInt().toString()),
+            )
+            updateStatus { it.copy(calibration = calibration, currentEstimateMgDl = null) }
+            return
+        }
         recordEstimate(estimate.mgDl, measuredAt)
         updateStatus {
             it.copy(
@@ -559,6 +605,18 @@ class Libre2BleDriver(
         )
         updateStatus { it.copy(calibration = calibration) }
         calibrationSink?.invoke(calibration.pairs())
+        // Logged so "калибровка не ставится" is answerable from the report alone: the pair
+        // actually stored, its sensor minute and the resulting pair count (owner report
+        // 2026-11-26).
+        logEvent(
+            DiagnosticSeverity.INFO, "ble.calibration_pair_added",
+            mapOf(
+                "raw" to rawAdc.toString(),
+                "meter_mgdl" to meterMgDl.toString(),
+                "sensor_minute" to minute.toString(),
+                "pairs" to calibration.pairs().size.toString(),
+            ),
+        )
     }
 
     /** Restores persisted calibration pairs (e.g. after a process restart). */
@@ -566,6 +624,13 @@ class Libre2BleDriver(
         if (pairs.isEmpty()) return
         calibration = RawCalibration(pairs.take(RawCalibration.MAX_PAIRS))
         updateStatus { it.copy(calibration = calibration) }
+    }
+
+    /** Drops every calibration pair (owner request 2026-11-26: reset from Настройки). */
+    fun clearCalibration() {
+        calibration = RawCalibration()
+        updateStatus { it.copy(calibration = calibration) }
+        calibrationSink?.invoke(emptyList())
     }
 
     fun calibrationPairs(): List<RawCalibration.CalibrationPair> = calibration.pairs()
@@ -650,6 +715,9 @@ class Libre2BleDriver(
         const val WEAR_LIMIT_MINUTES = 20160
 
         const val MAX_RECONNECT_ATTEMPTS = 30
+
+        /** After the fast attempts run out: retry forever at this cadence, never give up. */
+        val SLOW_RETRY: Duration = Duration.ofMinutes(5)
 
         /** Transport detail that means "Bluetooth is off right now": retry, never give up. */
         const val BLUETOOTH_OFF = "bluetooth_off"

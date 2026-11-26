@@ -1,22 +1,22 @@
 package org.universalcgm.drivers.libre2ble
 
 import kotlin.test.Test
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * OWNER-REQUESTED STABLE BEHAVIOUR (2026-11-25: "эту часть можно пометить как что-то, что
- * стоит не сломать в следующих правках"). These tests pin the core of the working pipeline
- * after the first successful run on real hardware (RU Libre 2 gen2, NFC read raw=1860).
- * Any change that breaks them changes a behaviour the owner relies on — make it deliberate
- * and owner-approved, never accidental:
+ * OWNER-REQUESTED STABLE BEHAVIOUR (2026-11-25: "отметь nfc и bluetooth как то, что надо не
+ * сломать"). These tests pin the WORKING pipeline after the first successful end-to-end run
+ * on real hardware (RU Libre 2 gen2, 2026-11-25 19:39: scan → connect → login → streaming →
+ * first_frame raw=1893). Any change that breaks them changes a behaviour the owner relies
+ * on — make it deliberate and owner-approved, never accidental:
  *
- * 1. The instant NFC glucose read: one authenticated FRAM read yields a measurement and
- *    updates the status (see [Libre2BleDriverTest] "nfc scan produces an instant…").
- * 2. The sensor BLE address byte order: the reply is LSB-first, the Android MAC string is
- *    MSB-first — the reversal is what made the real sensor connect.
- * 3. The placeholder scale: raw × [RawCalibration.DEFAULT_SLOPE] ≈ mg/dL, calibrated against
- *    the owner's sensor (raw 1860 ↔ 11.9 mmol/L).
+ * 1. NFC: the instant glucose read and the enable-streaming session.
+ * 2. Bluetooth: the stream lifecycle that finally connected (address reversal, scan-first,
+ *    transient-failure retry, watchdog, NO bonding).
+ * 3. The sensor BLE address byte order (Juggluco libre2.cpp:1757).
+ * 4. The provisional placeholder scale (raw × 0.1).
  */
 class OwnerStableContractsTest {
     @Test
@@ -42,14 +42,56 @@ class OwnerStableContractsTest {
     }
 
     @Test
-    fun `nfc reading path is exposed and uncalibrated-marked by contract`() {
-        // The driver method itself: exists, returns Success with the parsed value, marks
-        // the measurement UNCALIBRATED until calibration pairs exist. Full round-trip is
-        // covered in Libre2BleDriverTest; this pins the API surface.
-        val methods = Libre2BleDriver::class.java.methods
-        assertTrue(methods.any { it.name == "readNfcNow" }, "readNfcNow must stay public")
-        assertTrue(methods.any { it.name == "alarmThresholds" }, "alarmThresholds must stay public")
-        assertTrue(methods.any { it.name == "setPollIntervalMinutes" }, "setPollIntervalMinutes must stay public")
+    fun `nfc and bluetooth api surface is pinned`() {
+        // The driver's public surface used by the working pipeline.
+        val methods = Libre2BleDriver::class.java.methods.map { it.name }.toSet()
+        for (name in listOf(
+            "start", "stop", "readHistory", "readings", "observeState",
+            "readNfcNow", "enableStreamingOverNfc", "setPollIntervalMinutes",
+            "setAlarmThresholds", "alarmThresholds", "addCalibrationPair",
+            "restoreCalibration", "forget", "provisioningSnapshot",
+            "getStreamStatus", "getAlarms", "getProvisioned",
+        )) {
+            assertTrue(name in methods, "$name must stay public (owner-stable NFC/BLE contract)")
+        }
+        // The NFC session's two operations.
+        val sessionMethods = Gen2NfcSession::class.java.methods.map { it.name }.toSet()
+        assertTrue("enableStreaming" in sessionMethods, "enableStreaming must stay public")
+        assertTrue("readFram" in sessionMethods, "readFram must stay public")
+    }
+
+    @Test
+    fun `transient write failures stay retryable (the breakthrough fix)`() {
+        // The 2026-11-25 breakthrough: the first login write often fails with GATT 133 and
+        // the retry in the SAME session succeeds (owner's log 19:39:15: failed → streaming
+        // within 6 ms). Removing this retryability breaks the working pipeline.
+        val store = InMemorySensorProvisioningStore()
+        store.save(
+            SensorProvisioning(
+                uid = bytes(0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x07, 0xE0),
+                provisioning = bytes(0xDE, 0xAD, 0xBE, 0xEF, 0x91, 0x92, 0x93, 0x77, 0x88, 0x99, 0x01, 0x00),
+                bleAddress = bytes(0x11, 0x22, 0x33, 0x44, 0x55, 0x66),
+                enabledAt = java.time.Instant.now(),
+            ),
+        )
+        kotlinx.coroutines.test.runTest {
+            var opened = 0
+            val source = object : Libre2StreamSource {
+                override fun openStream(
+                    provisioning: SensorProvisioning,
+                    sensorKey: ByteArray,
+                ) = kotlinx.coroutines.flow.flow {
+                    opened++
+                    emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.CONNECTED))
+                    emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.FAILED, "write_133"))
+                }
+            }
+            val driver = Libre2BleDriver(source, store, this, java.time.Clock.systemUTC())
+            driver.start()
+            advanceTimeBy(60_000)
+            assertTrue(opened > 3, "expected retries, got $opened")
+            driver.stop()
+        }
     }
 }
 

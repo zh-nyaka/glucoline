@@ -64,7 +64,6 @@ import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.ui.ScreenScaffold
 import org.universalcgm.core.ui.SourceTag
 import org.universalcgm.core.ui.TimeFormat
-import org.universalcgm.core.ui.qualityLabel
 import org.universalcgm.core.ui.sourceLabel
 import org.universalcgm.core.ui.unitLabel
 import java.time.Instant
@@ -169,11 +168,7 @@ private fun ReadingRow(m: Measurement, unit: GlucoseUnit, onClick: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Text(TimeFormat.time(m.measuredAt), style = MaterialTheme.typography.titleMedium)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SourceTag(m.sourceType)
-            Spacer(Modifier.width(8.dp))
-            Text("· ${qualityLabel(m.qualityStatus)}", style = MaterialTheme.typography.labelSmall)
-        }
+        SourceTag(m.sourceType)
         m.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
     HorizontalDivider()

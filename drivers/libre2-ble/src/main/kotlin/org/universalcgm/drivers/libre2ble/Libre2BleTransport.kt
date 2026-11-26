@@ -292,7 +292,16 @@ class Libre2BleTransport(
                         }
                         Gen2BleHandshake.Phase.AWAIT_RESPONSE -> {
                             if (!handshake.onResponseFragment(value)) {
-                                phase(Libre2StreamEvent.Phase.FAILED, handshake.failureReason)
+                                // false means "not authenticated (yet)": either a real
+                                // failure (phase FAILED, reason set) or simply the FIRST of
+                                // the 7+18 response fragments not completing the response.
+                                // Only the former is a failure — emitting FAILED for the
+                                // incomplete case poisoned the driver's retry loop after any
+                                // routine disconnect (owner's overnight log 2026-11-26:
+                                // status_8 at 00:45, then NO reconnect until a manual tap).
+                                if (handshake.phase == Gen2BleHandshake.Phase.FAILED) {
+                                    phase(Libre2StreamEvent.Phase.FAILED, handshake.failureReason)
+                                }
                                 return
                             }
                             phase(Libre2StreamEvent.Phase.STREAMING)

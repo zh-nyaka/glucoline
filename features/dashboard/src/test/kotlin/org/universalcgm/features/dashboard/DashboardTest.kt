@@ -128,13 +128,16 @@ class DashboardTest {
     }
 
     @Test
-    fun screenShowsNoLiveDataBannerAndLabelsManualReading() {
+    fun screenShowsValueCardAndWindowSelectorWithoutExplanations() {
         val v = vm(listOf(manual(2, 100.90192)), demo = true)
         v.awaitState()
         compose.setContent { UniversalCgmTheme { DashboardScreen(v) } }
-        compose.onNodeWithText("Нет живых данных с датчика").assertIsDisplayed()
+        // Owner redesign 2026-11-26: only the value with its time, the chart with the
+        // window selector, TIR/sensor cards — no banner, no legends, no quality remarks.
         compose.onNodeWithText("Включён демо-режим").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Последнее измерение глюкометром: 5,6 ммоль/л", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Последнее измерение: 5,6 ммоль/л", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("24 ч").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("3 мес.").performScrollTo().assertExists()
         compose.onNodeWithContentDescription("ДЕМО — синтетические данные, не измерения — точек", substring = true).assertExists()
     }
 }

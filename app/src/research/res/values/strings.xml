@@ -2,6 +2,13 @@
 <resources>
     <string name="ble_research_title">Libre 2 — прямое чтение по BLE (исследование)</string>
     <string name="ble_scan_button">Сканировать датчик</string>
+    <string name="ble_scan_card_hint">приложите телефон к датчику</string>
+    <string name="ble_settings_title">Libre 2</string>
+    <string name="ble_settings_not_connected">Датчик не подключён — нажмите «Сканировать датчик» на главной и приложите телефон к датчику.</string>
+    <string name="ble_calibration_settings_hint">Пары добавляются на экране скана (Главная → «Сканировать датчик»), сразу после скана.</string>
+    <string name="ble_calibration_none">Пар калибровки нет — значения по черновой шкале.</string>
+    <string name="ble_calibration_reset">Сбросить калибровки</string>
+    <string name="ble_alarm_melody">Мелодия</string>
     <string name="ble_reading_title">Показание датчика</string>
     <string name="ble_breach_low_title">Низкая глюкоза</string>
     <string name="ble_breach_high_title">Высокая глюкоза</string>
@@ -11,6 +18,7 @@
     <string name="ble_reading_from_nfc">по NFC · %1$s</string>
     <string name="ble_reading_from_ble">по Bluetooth · %1$s</string>
     <string name="ble_nfc_failed">NFC-чтение не удалось (%1$s). Приложите телефон плотнее к датчику и нажмите кнопку ещё раз.</string>
+    <string name="ble_estimate_implausible">Скан прошёл, но значение физически невозможно (например, ниже 2,2 ммоль/л при вычислении) — оно не показано и не записано. Так бывает при неверной калибровке: добавьте новую пару (скан + глюкометр) и повторите скан.</string>
     <string name="ble_reading_close">Закрыть</string>
     <string name="ble_reading_below_low">проверьте глюкометром</string>
     <string name="ble_reading_above_high">проверьте глюкометром</string>
@@ -62,8 +70,37 @@
     <string name="ble_calibration_add">Добавить пару калибровки</string>
     <string name="ble_calibration_invalid">Введите число от 1,0 до 35,0 (ммоль/л) или 20–600 (мг/дл)</string>
     <string name="ble_calibration_pairs">Пар калибровки: %1$d</string>
+    <string name="ble_calibration_bind_to">Пара привяжется к текущему сырому значению датчика: %1$d</string>
+    <string name="ble_calibration_need_raw">Сырое значение пока неизвестно — сначала нажмите «Сканировать датчик» или дождитесь первого кадра: каждая пара привязывается к сырому значению в момент добавления.</string>
+    <string name="ble_calibration_pair_line">сырое %1$d → %2$s %3$s (минута %4$d)</string>
     <string name="ble_permission_rationale">Для подключения к датчику нужно разрешение «Устройства поблизости».</string>
+    <string name="ble_permission_notifications">Без разрешения на уведомления Android скрывает значение у часов и на экране блокировки. Выдайте его — без него цифра не появится.</string>
     <string name="ble_permission_button">Выдать разрешение</string>
+
+    <!-- Phone setup checklist (owner request 2026-11-26) -->
+    <string name="ble_setup_title">Подготовка телефона</string>
+    <string name="ble_setup_ready">✓ Телефон готов к круглосуточному приёму.</string>
+    <string name="ble_setup_hint">Кнопки открывают системные экраны — подтвердите там. Список проверяется заново при каждом возвращении на этот экран.</string>
+    <string name="ble_setup_notifications">Уведомления</string>
+    <string name="ble_setup_notifications_why">Без этого разрешения (Android 13+) система прячет цифру у часов, значение на экране блокировки и тревоги.</string>
+    <string name="ble_setup_btn_notifications">Разрешить уведомления</string>
+    <string name="ble_setup_battery">Работа в фоне (батарея)</string>
+    <string name="ble_setup_battery_why">Приложение в очереди оптимизации батареи: ночью Doze усыпляет телефон, приём замирает, и данные у часов пропадают. Разрешите игнорировать оптимизацию — как делают для Juggluco/xDrip.</string>
+    <string name="ble_setup_btn_battery">Разрешить работу в фоне</string>
+    <string name="ble_setup_bluetooth">Bluetooth</string>
+    <string name="ble_setup_bluetooth_why">Выключен — приём данных по Bluetooth невозможен (NFC-скан работает и без него).</string>
+    <string name="ble_setup_btn_bluetooth">Включить Bluetooth</string>
+    <string name="ble_setup_nfc">NFC</string>
+    <string name="ble_setup_nfc_why">Выключен — не получится сканировать датчик и включать передачу тапом. В открывшемся экране включите NFC.</string>
+    <string name="ble_setup_btn_nfc">Открыть настройки NFC</string>
+    <string name="ble_setup_location">Системная геолокация</string>
+    <string name="ble_setup_location_why">На этой версии Android результаты поиска Bluetooth приходят только при включённой системной геолокации (наши данные — нет: разрешение «Геолокация» у приложения не запрашивается).</string>
+    <string name="ble_setup_btn_location">Открыть настройки геолокации</string>
+    <string name="ble_setup_dnd">Доступ «Не беспокоить»</string>
+    <string name="ble_setup_dnd_why">Ночные тревоги должны звучать даже при включённом режиме «Не беспокоить». Выдайте приложению специальный доступ на открывшемся экране («Разрешить доступ к режиму Не беспокоить»).</string>
+    <string name="ble_setup_btn_dnd">Открыть доступ «Не беспокоить»</string>
+    <string name="ble_setup_oem_why">На Xiaomi/Huawei/Samsung и других системного разрешения может быть мало: в настройках приложения включите «Автозапуск» (Auto-start) и режим батареи «Без ограничений» (No restrictions) — иначе производитель усыпляет приложение даже с разрешением.</string>
+    <string name="ble_setup_btn_oem">Открыть настройки приложения</string>
     <string name="ble_note">Значения не проверены и не заменяют глюкометр. Тревоги работают сразу — по значениям текущей шкалы (до калибровки приблизительной). Это не медицинское устройство.</string>
 
     <!-- Foreground service (daily use) -->
@@ -92,10 +129,13 @@
     <string name="ble_poll_continuous">каждую минуту</string>
     <string name="ble_poll_minutes">%1$d мин</string>
     <string name="ble_alarm_settings_title">Тревоги (лучшее усилие)</string>
-    <string name="ble_alarm_settings_hint">Сигнал при выходе за пороги — работает сразу, без калибровки (значения до калибровки приблизительные, возможны ложные срабатывания; калибровка повышает точность и порогов, и значений). Это НЕ медицинская система тревог: «Не беспокоить» и агрессивная оптимизация батареи могут его заглушить — всегда перепроверяйте глюкометром.</string>
+    <string name="ble_alarm_settings_hint">Сигнал при выходе за пороги — работает сразу, без калибровки (значения до калибровки приблизительные, возможны ложные срабатывания; калибровка повышает точность и порогов, и значений). Звук тревог идёт через громкость БУДИЛЬНИКА. Чтобы сигнал не заглушило режимом «Не беспокоить», выдайте доступ в блоке «Подготовка телефона».</string>
     <string name="ble_alarm_enabled">Включить тревоги</string>
     <string name="ble_alarm_low_threshold">Порог низкого, %1$s</string>
     <string name="ble_alarm_high_threshold">Порог высокого, %1$s</string>
     <string name="ble_alarm_invalid">Низкий %1$s: 2,2–8,3 (40–150 мг/дл), высокий 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
     <string name="ble_alarm_save_button">Сохранить пороги</string>
+    <string name="ble_alarm_test_button">Проверить сигнал</string>
+    <string name="ble_alarm_test_title">Проверка сигнала тревоги</string>
+    <string name="ble_alarm_test_text">Если вы слышите звук и чувствуете вибрацию — тревоги работают. Нажмите, чтобы убрать.</string>
 </resources>

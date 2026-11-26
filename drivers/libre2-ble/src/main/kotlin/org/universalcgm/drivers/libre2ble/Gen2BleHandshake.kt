@@ -53,7 +53,9 @@ class Gen2BleHandshake(
 
     /**
      * Consumes one response fragment (7 then 18 bytes). Returns true when authentication
-     * succeeded and [sessionKey] is available.
+     * succeeded and [sessionKey] is available. Returns false when the response is merely
+     * INCOMPLETE so far (check [phase] — it is [Phase.FAILED] only on a real failure, with
+     * [failureReason] set; the caller must not treat an incomplete response as an error).
      */
     fun onResponseFragment(fragment: ByteArray): Boolean {
         if (phase != Phase.AWAIT_RESPONSE) return false

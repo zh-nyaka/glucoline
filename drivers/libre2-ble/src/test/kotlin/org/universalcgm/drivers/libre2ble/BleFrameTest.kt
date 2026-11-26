@@ -2,6 +2,7 @@ package org.universalcgm.drivers.libre2ble
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -114,13 +115,31 @@ class RawCalibrationTest {
     }
 
     @Test
-    fun `single pair gives unit slope through the pair`() {
-        val calibration = RawCalibration().withPair(RawCalibration.CalibrationPair(8000, 160.0, 10))
-        val estimate = calibration.estimate(6000)
+    fun `single pair anchors the placeholder slope through the pair (owner report 2026-11-26)`() {
+        // The owner's morning: one pair from a scan raw 1525 + meter 198 mg/dL (11 mmol/L),
+        // then a scan reading raw 1318. The old unit slope displayed 1318 + 198 − 1525 =
+        // −9 mg/dL = −0.5 mmol/L. The anchored slope must give a plausible near-pair value.
+        val calibration = RawCalibration().withPair(RawCalibration.CalibrationPair(1525, 198.0, 17_000))
+        val estimate = calibration.estimate(1318)
         assertTrue(!estimate.provisional)
-        assertEquals(160.0 - 2000.0, estimate.mgDl)
         assertEquals(1, estimate.calibrationCount)
-        assertEquals(1.0, estimate.slope!!)
+        assertEquals(RawCalibration.DEFAULT_SLOPE, estimate.slope!!, 1e-9)
+        // 0.1 × 1318 + (198 − 0.1 × 1525) = 177.3 mg/dL.
+        assertEquals(177.3, estimate.mgDl, 0.01)
+        assertTrue(estimate.plausible)
+        // At the pair's own raw the meter value is reproduced exactly.
+        assertEquals(198.0, calibration.estimate(1525).mgDl, 1e-9)
+    }
+
+    @Test
+    fun `values outside the reportable range are flagged implausible`() {
+        // Libre itself cannot report outside 40–500 mg/dL; neither may this app.
+        assertTrue(RawCalibration().estimate(1860).plausible) // 186 mg/dL on the placeholder scale
+        assertFalse(RawCalibration().estimate(6000).plausible) // 600 mg/dL
+        assertFalse(RawCalibration().estimate(300).plausible) // 30 mg/dL
+        // A pathological single pair extrapolated below the floor.
+        val pair = RawCalibration().withPair(RawCalibration.CalibrationPair(8000, 160.0, 10))
+        assertFalse(pair.estimate(100).plausible)
     }
 
     @Test

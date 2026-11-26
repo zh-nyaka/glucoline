@@ -1,6 +1,7 @@
 package org.universalcgm.sensorlab
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import org.universalcgm.drivers.api.SensorDriver
 import org.universalcgm.features.sensorlab.SensorLabViewModel
 
@@ -19,8 +20,18 @@ object FlavorBle {
 
     fun sensorWear(container: AppContainer): kotlinx.coroutines.flow.Flow<org.universalcgm.core.model.SensorWear?> = kotlinx.coroutines.flow.flowOf(null)
 
-    /** Research builds add the Libre 2 BLE section here; the standard build shows nothing. */
+    /** Research builds add a scan card to the dashboard; the standard build shows nothing. */
     @Composable
-    fun SensorLabSection(container: AppContainer, viewModel: SensorLabViewModel) {
+    fun DashboardScanCard(container: AppContainer, modifier: Modifier = Modifier) {
+    }
+
+    /** Research builds add controls under the dashboard cards; the standard build shows nothing. */
+    @Composable
+    fun DashboardExtra(container: AppContainer) {
+    }
+
+    /** Research builds add the Libre 2 block to Настройки; the standard build shows nothing. */
+    @Composable
+    fun SettingsSection(container: AppContainer) {
     }
 }

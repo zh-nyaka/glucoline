@@ -45,6 +45,12 @@ class RawCalibration(
         val maxResidualMgDl: Double?,
         val slope: Double?,
         val intercept: Double?,
+        /**
+         * False when the computed value is physically impossible as a glucose reading
+         * (outside Libre's own reportable range). Such a value must never be displayed,
+         * stored or alarmed on (owner report 2026-11-26: a scan displayed −0.5 mmol/L).
+         */
+        val plausible: Boolean = true,
     ) {
         @Deprecated("Use provisional", ReplaceWith("provisional"))
         val calibrated: Boolean get() = !provisional
@@ -52,8 +58,11 @@ class RawCalibration(
 
     /**
      * Least-squares line over the newest pairs (capped so a stale early-wear pair cannot
-     * dominate). A single pair yields a unit-slope line through that pair. No pairs at all
-     * yields the placeholder scale with [Estimate.provisional] = true.
+     * dominate). A single pair cannot determine a slope, so it anchors the documented
+     * placeholder scale ([DEFAULT_SLOPE]) through that pair — a unit slope (1 mg/dL per raw
+     * unit, ~10× the physical one) produced physically impossible extrapolations (owner
+     * report 2026-11-26: a scan displayed −0.5 mmol/L). No pairs at all yields the
+     * placeholder scale itself with [Estimate.provisional] = true.
      *
      * When [sensorAgeMinutes] is given and newer than the newest pair, the slope is decayed
      * by the xDrip-derived Libre wear drift (~−4.8 %/day, `Calibration.java` line ~860,
@@ -64,7 +73,11 @@ class RawCalibration(
         val usable = pairs.sortedByDescending { it.sensorMinute }.take(MAX_PAIRS)
         if (usable.isEmpty()) {
             val value = DEFAULT_SLOPE * rawAdc + DEFAULT_INTERCEPT
-            return Estimate(value, provisional = true, calibrationCount = 0, maxResidualMgDl = null, slope = DEFAULT_SLOPE, intercept = DEFAULT_INTERCEPT)
+            return Estimate(
+                value, provisional = true, calibrationCount = 0, maxResidualMgDl = null,
+                slope = DEFAULT_SLOPE, intercept = DEFAULT_INTERCEPT,
+                plausible = value in MIN_PLAUSIBLE_MG_DL..MAX_PLAUSIBLE_MG_DL,
+            )
         }
         var (slope, intercept) = fit(usable)
         // xDrip-derived Libre wear drift: applied multiplicatively to the VALUE (robust for
@@ -79,7 +92,11 @@ class RawCalibration(
         }
         val value = (slope * rawAdc + intercept) * driftFactor
         val residual = usable.maxOf { kotlin.math.abs(slope * it.rawAdc + intercept - it.meterMgDl) }
-        return Estimate(value, provisional = false, calibrationCount = usable.size, maxResidualMgDl = residual, slope = slope, intercept = intercept)
+        return Estimate(
+            value, provisional = false, calibrationCount = usable.size, maxResidualMgDl = residual,
+            slope = slope, intercept = intercept,
+            plausible = value in MIN_PLAUSIBLE_MG_DL..MAX_PLAUSIBLE_MG_DL,
+        )
     }
 
     fun withPair(pair: CalibrationPair): RawCalibration = RawCalibration(pairs + pair)
@@ -89,7 +106,12 @@ class RawCalibration(
     private fun fit(pairs: List<CalibrationPair>): Pair<Double, Double> {
         if (pairs.size == 1) {
             val p = pairs[0]
-            return 1.0 to (p.meterMgDl - p.rawAdc)
+            // One point cannot pin a slope: use the documented placeholder slope (~0.1
+            // mg/dL per raw unit, the community-observed scale) anchored through the pair.
+            // A unit slope here made every raw-unit difference a whole mg/dL and produced
+            // impossible values (owner report 2026-11-26: −0.5 mmol/L on a scan).
+            val slope = DEFAULT_SLOPE
+            return slope to (p.meterMgDl - slope * p.rawAdc)
         }
         val n = pairs.size.toDouble()
         val sumX = pairs.sumOf { it.rawAdc.toDouble() }
@@ -134,5 +156,14 @@ class RawCalibration(
          */
         const val DRIFT_PER_DAY = 0.048
         const val MIN_DRIFT_FACTOR = 0.5
+
+        /**
+         * Libre's own reportable glucose range (40–500 mg/dL, what a Libre reader/reader app
+         * can itself display). Estimates outside it are physically impossible as glucose and
+         * must never be shown, stored or alarmed on — they signal a broken calibration or a
+         * corrupt raw value, not a real level (owner report 2026-11-26: −0.5 mmol/L shown).
+         */
+        const val MIN_PLAUSIBLE_MG_DL = 40.0
+        const val MAX_PLAUSIBLE_MG_DL = 500.0
     }
 }
