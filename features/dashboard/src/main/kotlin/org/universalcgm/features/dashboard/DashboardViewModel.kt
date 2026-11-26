@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -44,6 +45,10 @@ data class DashboardUiState(
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
     val chartPanned: Boolean,
+    /** Insulin action curves for the chart lane (owner feature 2026-11-26). */
+    val insulin: org.universalcgm.core.charts.InsulinOverlay?,
+    /** Doses still acting — the compact lines under the chart. */
+    val activeInsulin: List<org.universalcgm.core.model.InsulinDose>,
     val chart: ChartModel,
 )
 
@@ -55,6 +60,10 @@ class DashboardViewModel(
     tickMillis: Long = 60_000,
     /** Research builds feed the sensor wear countdown; standard builds pass nothing. */
     sensorWear: kotlinx.coroutines.flow.Flow<SensorWear?> = kotlinx.coroutines.flow.flowOf(null),
+    /** Insulin injections to draw as action curves (owner feature 2026-11-26). */
+    private val insulinDoses: org.universalcgm.core.database.InsulinDoseRepository? = null,
+    /** The user's default insulins for the injection dialog. */
+    private val insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
@@ -86,9 +95,11 @@ class DashboardViewModel(
         combine(repository.observeAll(), settings.settings, window, selected, windowEnd) { all, s, w, sel, wEnd ->
             Group1(all, s.unit, s.demoMode, w, sel, wEnd)
         },
-        combine(now, sensorWear) { t, wear -> t to wear },
-    ) { g, (t, wear) ->
-        Inputs(g.all, g.unit, g.demoMode, g.window, g.selected, g.windowEnd, t, wear)
+        combine(now, sensorWear, insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())) { t, wear, doses ->
+            Triple(t, wear, doses)
+        },
+    ) { g, (t, wear, doses) ->
+        Inputs(g.all, g.unit, g.demoMode, g.window, g.selected, g.windowEnd, t, wear, doses)
     }
 
     val state: StateFlow<DashboardUiState?> = flow {
@@ -146,6 +157,7 @@ class DashboardViewModel(
         val windowEnd: Instant?,
         val now: Instant,
         val sensorWear: SensorWear?,
+        val insulinDoses: List<org.universalcgm.core.model.InsulinDose>,
     )
 
     /** Libre-style arrow from the last CGM measurements: ≥3 min apart, within 15 min. */
@@ -166,6 +178,12 @@ class DashboardViewModel(
         val demoData = if (i.demoMode) demo.series(i.now.minus(TimeWindow.D7.duration), i.now) else emptyList()
         val visibleSources = if (i.demoMode) i.selected else i.selected - MeasurementSource.DEMO
         val chart = ChartModelBuilder.build(i.persisted + demoData, i.window, i.now, i.unit, visibleSources, end = chartEnd)
+        val insulin = org.universalcgm.core.charts.InsulinOverlayBuilder.build(
+            doses = i.insulinDoses,
+            chartStart = chart.start,
+            chartEnd = chartEnd,
+            now = i.now,
+        )
         return DashboardUiState(
             now = i.now,
             unit = i.unit,
@@ -187,7 +205,43 @@ class DashboardViewModel(
             ),
             sensorWear = i.sensorWear,
             chartPanned = i.windowEnd != null,
+            insulin = insulin,
+            activeInsulin = i.insulinDoses.filter { dose ->
+                org.universalcgm.core.model.InsulinCatalog.byId(dose.profileId)?.let { profile ->
+                    dose.injectedAt.plusSeconds((profile.delayMinutes + profile.durationMinutes) * 60L) > i.now
+                } ?: false
+            },
             chart = chart,
         )
+    }
+
+    // ---------------------------------------------------------------- insulin
+
+    /** Default profile for the injection dialog: last used, else the settings default. */
+    fun defaultInsulinId(): String? =
+        insulinSelection?.lastUsedId() ?: insulinSelection?.bolusId()
+
+    /** True when insulin injections can be recorded (repository wired). */
+    fun insulinEnabled(): Boolean = insulinDoses != null
+
+    /** Records an injection (owner feature 2026-11-26). */
+    fun addInsulinDose(profileId: String, units: Double) {
+        val repo = insulinDoses ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.InsulinDose(
+                    id = java.util.UUID.randomUUID(),
+                    injectedAt = clock.instant(),
+                    profileId = profileId,
+                    units = units,
+                ),
+            )
+            insulinSelection?.setLastUsedId(profileId)
+        }
+    }
+
+    fun deleteInsulinDose(id: java.util.UUID) {
+        val repo = insulinDoses ?: return
+        viewModelScope.launch { repo.delete(id) }
     }
 }

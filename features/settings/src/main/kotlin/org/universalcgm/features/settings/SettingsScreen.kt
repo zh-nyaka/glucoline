@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -60,6 +61,8 @@ fun SettingsScreen(
     /** Research builds add the Libre 2 block (receive mode, calibration, alarms, phone
      *  setup) here — owner redesign 2026-11-26. */
     researchContent: @Composable () -> Unit = {},
+    /** The insulin defaults picker (owner feature 2026-11-26). */
+    insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -88,6 +91,11 @@ fun SettingsScreen(
         ) {
             researchContent()
             HorizontalDivider()
+
+            if (insulinSelection != null) {
+                InsulinSection(insulinSelection)
+                HorizontalDivider()
+            }
 
             Section(stringResource(R.string.units_title))
             Column(Modifier.selectableGroup()) {
@@ -198,5 +206,85 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         RadioButton(selected = selected, onClick = null)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/**
+ * The owner's insulin defaults (owner feature 2026-11-26): bolus and basal pickers —
+ * the injection dialog on Главная starts from the matching default.
+ */
+@Composable
+private fun InsulinSection(selection: org.universalcgm.core.database.InsulinSelectionStore) {
+    Section(stringResource(R.string.insulin_title))
+    InsulinPickerRow(
+        label = stringResource(R.string.insulin_bolus),
+        profileId = selection.bolusId(),
+        options = org.universalcgm.core.model.InsulinCatalog.bolusOptions(),
+        onPick = selection::setBolusId,
+    )
+    InsulinPickerRow(
+        label = stringResource(R.string.insulin_basal),
+        profileId = selection.basalId(),
+        options = org.universalcgm.core.model.InsulinCatalog.basalOptions(),
+        onPick = selection::setBasalId,
+    )
+}
+
+@Composable
+private fun InsulinPickerRow(
+    label: String,
+    profileId: String?,
+    options: List<org.universalcgm.core.model.InsulinProfile>,
+    onPick: (String?) -> Unit,
+) {
+    val current = profileId?.let { org.universalcgm.core.model.InsulinCatalog.byId(it) }
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = false, onClick = { open = true })
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(
+            current?.name ?: stringResource(R.string.insulin_not_selected),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    options.forEach { profile ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = profileId == profile.id,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        onPick(profile.id)
+                                        open = false
+                                    },
+                                )
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = profileId == profile.id, onClick = null)
+                            Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(R.string.insulin_dialog_close)) }
+            },
+        )
     }
 }

@@ -38,4 +38,11 @@
     <string name="about_title">О программе</string>
     <string name="about_version">Версия %1$s</string>
     <string name="about_guide">Руководство пользователя: docs/USER_GUIDE_RU.md в репозитории проекта.</string>
+
+    <!-- Insulin (owner feature 2026-11-26) -->
+    <string name="insulin_title">Инсулины</string>
+    <string name="insulin_bolus">Болюсный</string>
+    <string name="insulin_basal">Базальный</string>
+    <string name="insulin_not_selected">не выбран</string>
+    <string name="insulin_dialog_close">Закрыть</string>
 </resources>

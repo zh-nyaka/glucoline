@@ -23,4 +23,18 @@
     <string name="sensor_card_title">Датчик</string>
     <string name="sensor_card_left">осталось носить</string>
     <string name="sensor_card_expired">срок носки истёк</string>
+
+    <!-- Insulin (owner feature 2026-11-26) -->
+    <string name="insulin_add_button">＋ Инсулин</string>
+    <string name="insulin_dialog_title">Инъекция инсулина</string>
+    <string name="insulin_units_label">Доза, ЕД</string>
+    <string name="insulin_units_invalid">Введите число от 0,1 до 100 (например, 6 или 6,5)</string>
+    <string name="insulin_save">Записать</string>
+    <string name="insulin_cancel">Отмена</string>
+    <string name="insulin_delete">удалить запись</string>
+    <string name="insulin_line">%1$s · %2$s ед · пик %3$s · до %4$s</string>
+    <string name="insulin_kind_rapid">Быстрые аналоги</string>
+    <string name="insulin_kind_short">Короткие (человеческие)</string>
+    <string name="insulin_kind_intermediate">Средние (НПХ)</string>
+    <string name="insulin_kind_long">Длинные (базальные)</string>
 </resources>

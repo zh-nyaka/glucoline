@@ -1,0 +1,26 @@
+package org.universalcgm.core.database
+
+import android.content.Context
+
+/**
+ * The user's insulin choices (owner request 2026-11-26): a bolus and a basal default for
+ * the injection dialog, plus the last used profile. Plain SharedPreferences — small,
+ * non-sensitive, no DataStore ceremony needed.
+ */
+class InsulinSelectionStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("insulin_selection", Context.MODE_PRIVATE)
+
+    fun bolusId(): String? = prefs.getString(KEY_BOLUS, null)
+    fun basalId(): String? = prefs.getString(KEY_BASAL, null)
+    fun lastUsedId(): String? = prefs.getString(KEY_LAST, null)
+
+    fun setBolusId(id: String?) = prefs.edit().putString(KEY_BOLUS, id).apply()
+    fun setBasalId(id: String?) = prefs.edit().putString(KEY_BASAL, id).apply()
+    fun setLastUsedId(id: String) = prefs.edit().putString(KEY_LAST, id).apply()
+
+    private companion object {
+        const val KEY_BOLUS = "bolus_profile"
+        const val KEY_BASAL = "basal_profile"
+        const val KEY_LAST = "last_used_profile"
+    }
+}

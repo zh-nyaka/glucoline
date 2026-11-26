@@ -12,8 +12,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.universalcgm.core.database.DataStoreSettingsRepository
 import org.universalcgm.core.database.InstallSaltStore
+import org.universalcgm.core.database.InsulinDoseRepository
+import org.universalcgm.core.database.InsulinSelectionStore
 import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.createInsulinDoseRepository
 import org.universalcgm.core.database.createMeasurementRepository
 import org.universalcgm.core.export.DocumentSink
 import org.universalcgm.core.model.Pseudonymizer
@@ -47,6 +50,10 @@ class AppContainer(app: Application) {
 
     val measurements: MeasurementRepository = createMeasurementRepository(app)
     val settings: SettingsRepository = DataStoreSettingsRepository(app)
+
+    /** Insulin injections + the user's insulin choices (owner feature 2026-11-26). */
+    val insulinDoses: InsulinDoseRepository = createInsulinDoseRepository(app)
+    val insulinSelection = InsulinSelectionStore(app)
 
     val saltStore = InstallSaltStore(app)
     private val pseudonymizer = Pseudonymizer(saltStore::salt)

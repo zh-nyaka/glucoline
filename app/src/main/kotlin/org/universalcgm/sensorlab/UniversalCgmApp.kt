@@ -104,6 +104,8 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             container.demoGenerator,
                             container.clock,
                             sensorWear = FlavorBle.sensorWear(container),
+                            insulinDoses = container.insulinDoses,
+                            insulinSelection = container.insulinSelection,
                         )
                     },
                     rowCard = { FlavorBle.DashboardScanCard(container, Modifier.weight(1f)) },
@@ -145,6 +147,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                     },
                     appVersion = appVersion,
                     researchContent = { FlavorBle.SettingsSection(container) },
+                    insulinSelection = container.insulinSelection,
                 )
             }
         }

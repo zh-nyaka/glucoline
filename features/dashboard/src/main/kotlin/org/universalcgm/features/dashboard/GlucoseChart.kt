@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -54,6 +55,8 @@ fun GlucoseChart(
     window: TimeWindow,
     modifier: Modifier = Modifier,
     onPanMillis: (Long) -> Unit = {},
+    /** Insulin action curves in a lane under the glucose plot (owner feature 2026-11-26). */
+    insulin: org.universalcgm.core.charts.InsulinOverlay? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -70,11 +73,29 @@ fun GlucoseChart(
     val demoText = stringResource(R.string.chart_watermark_demo)
     val description = chartDescription(model, window)
     val showDemoWatermark = (model.series(MeasurementSource.DEMO)?.pointCount ?: 0) > 0
+    val insulinColors = remember {
+        listOf(
+            Color(0xFF7C4DFF), // violet
+            Color(0xFF00897B), // teal
+            Color(0xFFFF7043), // orange
+            Color(0xFF3949AB), // indigo
+            Color(0xFFD81B60), // pink
+            Color(0xFF43A047), // green
+            Color(0xFF00ACC1), // cyan
+            Color(0xFF8D6E63), // brown
+            Color(0xFF5C6BC0),
+            Color(0xFFF06292),
+            Color(0xFF26A69A),
+            Color(0xFF7CB342),
+            Color(0xFFFFB300),
+            Color(0xFF9575CD),
+        )
+    }
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .height(260.dp + if (insulin != null) 84.dp else 0.dp)
             .pointerInput(model.start, model.end) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -174,6 +195,90 @@ fun GlucoseChart(
         }
         if (model.isEmpty) {
             Text(stringResource(R.string.chart_empty), Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (insulin != null) {
+            InsulinLane(
+                overlay = insulin,
+                chartStart = model.start,
+                colors = insulinColors,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(84.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The insulin activity lane under the glucose plot (owner feature 2026-11-26). One colored
+ * curve per injection — bolus and basal never merged; a dashed "now" line separates fact
+ * from projection; dots mark the injection time and the peak. The lane's domain extends
+ * past the glucose window to the end of the longest active injection (the future tail).
+ */
+@Composable
+private fun InsulinLane(
+    overlay: org.universalcgm.core.charts.InsulinOverlay,
+    chartStart: java.time.Instant,
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+) {
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val nowColor = MaterialTheme.colorScheme.outline
+    Canvas(modifier) {
+        val left = 36.dp.toPx()
+        val right = 36.dp.toPx()
+        val top = 6.dp.toPx()
+        val bottom = 6.dp.toPx()
+        val plot = Size(size.width - left - right, size.height - top - bottom)
+        val domainStart = chartStart.toEpochMilli()
+        val domainEnd = overlay.domainEnd.toEpochMilli()
+        val spanMs = (domainEnd - domainStart).toFloat().coerceAtLeast(1f)
+        fun x(at: java.time.Instant) = left + (at.toEpochMilli() - domainStart) / spanMs * plot.width
+        val maxY = overlay.curves.maxOf { c -> c.points.maxOf { it.second } }.coerceAtLeast(0.1)
+        fun y(unitsPerHour: Double) = (top + plot.height * (1 - unitsPerHour / maxY).toFloat())
+
+        // Baseline
+        drawLine(grid, Offset(left, top + plot.height), Offset(left + plot.width, top + plot.height), 1f)
+
+        // "Now" — separates recorded from projected action.
+        val nowX = x(overlay.now)
+        if (nowX > left && nowX < left + plot.width) {
+            drawLine(
+                nowColor,
+                Offset(nowX, top),
+                Offset(nowX, top + plot.height),
+                1.5f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+            )
+        }
+
+        overlay.curves.forEach { curve ->
+            val color = colors[curve.colorIndex % colors.size]
+            // The activity curve, units/hour.
+            val path = Path()
+            var started = false
+            for ((at, value) in curve.points) {
+                val px = x(at)
+                if (px < left - 20) continue
+                val py = y(value)
+                if (!started) {
+                    path.moveTo(px, py)
+                    started = true
+                } else {
+                    path.lineTo(px, py)
+                }
+            }
+            clipRect(left, 0f, left + plot.width, size.height) {
+                drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                // Injection marker at the curve's start (baseline).
+                drawCircle(color, 3.5.dp.toPx(), Offset(x(curve.injectedAt), top + plot.height))
+                // Peak marker on the curve.
+                val peakMinutes = runCatching {
+                    // activity at the declared peak time
+                    val minutes = java.time.Duration.between(curve.injectedAt, curve.peakAt).toMillis() / 60_000.0
+                    val profile = org.universalcgm.core.model.InsulinCatalog.byId(curve.profileId)
+                    profile?.let { org.universalcgm.core.model.InsulinAction.activityPerHour(it, minutes) * curve.units } ?: 0.0
+                }.getOrDefault(0.0)
+                drawCircle(color, 3.5.dp.toPx(), Offset(x(curve.peakAt), y(peakMinutes)))
+            }
         }
     }
 }
