@@ -100,24 +100,43 @@ fun DashboardScreen(
                 overlay = s.overlay,
                 curvesOnGlucoseChart = s.curvesOnGlucoseChart,
             )
-            // Insulin / carbs (owner 2026-11-26): one button per kind — the insulin comes
-            // from Настройки, the brand picker only appears when nothing is set there.
+            // Insulin / carbs (owner 2026-11-26): basal LEFT, bolus RIGHT (owner request),
+            // food on its OWN row below.
             if (viewModel.insulinEnabled() || viewModel.carbsEnabled()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (viewModel.insulinEnabled()) {
-                        OutlinedButton(
-                            onClick = { insulinDialog = InsulinDialogRequest(bolus = true) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(stringResource(R.string.insulin_add_bolus)) }
+                if (viewModel.insulinEnabled()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { insulinDialog = InsulinDialogRequest(bolus = false) },
                             modifier = Modifier.weight(1f),
-                        ) { Text(stringResource(R.string.insulin_add_basal)) }
-                    }
-                    if (viewModel.carbsEnabled()) {
-                        OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.carbs_add_button))
+                        ) {
+                            Text(
+                                stringResource(R.string.insulin_add_basal),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
+                        OutlinedButton(
+                            onClick = { insulinDialog = InsulinDialogRequest(bolus = true) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                stringResource(R.string.insulin_add_bolus),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                if (viewModel.carbsEnabled()) {
+                    OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.carbs_add_button),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 OverlayLegend(s, viewModel::deleteInsulinDose, viewModel::deleteCarbMeal)

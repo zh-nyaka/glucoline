@@ -198,7 +198,26 @@ class DashboardViewModel(
     }
 
     private fun build(i: Inputs): DashboardUiState {
-        val chartEnd = i.windowEnd ?: i.now
+        val liveEnd = i.windowEnd ?: i.now
+        // Owner request 2026-11-26: the chart must NOT end at "now" — it extends to the
+        // end of still-active FOOD and BOLUS insulin action, so the tail is visible on
+        // the plot itself. Basal is deliberately excluded: its 20–42 h span would
+        // flatten short windows.
+        val tailEnd = if (i.windowEnd == null) {
+            val bolusEnds = i.insulinDoses.mapNotNull { d ->
+                val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)
+                if (p != null && p.kind.bolus) {
+                    d.injectedAt.plusSeconds(((p.delayMinutes + p.durationMinutes) * 60L))
+                } else {
+                    null
+                }
+            }
+            val carbEnds = i.carbMeals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
+            (bolusEnds + carbEnds).filter { it > i.now }.maxOrNull() ?: i.now
+        } else {
+            liveEnd
+        }
+        val chartEnd = maxOf(liveEnd, tailEnd)
         val demoData = if (i.demoMode) demo.series(i.now.minus(TimeWindow.D7.duration), i.now) else emptyList()
         val visibleSources = if (i.demoMode) i.selected else i.selected - MeasurementSource.DEMO
         val chart = ChartModelBuilder.build(i.persisted + demoData, i.window, i.now, i.unit, visibleSources, end = chartEnd)
@@ -236,7 +255,9 @@ class DashboardViewModel(
                 i.persisted.filter {
                     it.sourceType == MeasurementSource.CGM &&
                         it.qualityStatus != org.universalcgm.core.model.QualityStatus.INVALID &&
-                        it.measuredAt >= chartEnd.minus(i.window.duration) && it.measuredAt <= chartEnd
+                        // TIR stays on the LIVE window — the future tail (chart extension
+                        // for insulin/food) has no samples and must not slide the band.
+                        it.measuredAt >= liveEnd.minus(i.window.duration) && it.measuredAt <= liveEnd
                 }.map { it.valueMgDl },
                 i.targetLow,
                 i.targetHigh,

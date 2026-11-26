@@ -28,4 +28,42 @@
 
     <string name="delete_title">Удалить измерение?</string>
     <string name="delete_body">%1$s %2$s от %3$s будет удалено без возможности восстановления.</string>
+
+    <!-- Data tabs + carb ratio (owner 2026-11-26) -->
+    <string name="tab_glucose">Глюкоза</string>
+    <string name="tab_cgm">CGM</string>
+    <string name="tab_insulin">Инсулин</string>
+    <string name="tab_meals">Еда</string>
+    <string name="tab_ratio">Коэффициент</string>
+    <string name="tab_cgm_empty">Данных CGM пока нет — запустите приём на главной.</string>
+    <string name="tab_insulin_empty">Инъекций нет. Кнопки «＋ Болюсный» / «＋ Базальный» — на главной, здесь — «Добавить».</string>
+    <string name="tab_meals_empty">Приёмов пищи нет. Кнопка «＋ Еда» — на главной.</string>
+    <string name="insulin_add_bolus_short">＋ Инсулин</string>
+    <string name="insulin_edit_title">Изменить инъекцию</string>
+    <string name="carbs_edit_title">Изменить приём пищи</string>
+    <string name="insulin_unit_short">ЕД</string>
+    <string name="ratio_title">Углеводный коэффициент</string>
+    <string name="ratio_isf_label">Чувствительность, %1$s/ЕД</string>
+    <string name="ratio_isf_auto">авто (1800/ССДИ): %1$s %2$s/ЕД</string>
+    <string name="ratio_isf_need_tdd">авто появится, когда будут записи инсулина</string>
+    <string name="ratio_isf_invalid">Введите положительное число или оставьте пустым (авто)</string>
+    <string name="ratio_isf_apply">Применить</string>
+    <string name="ratio_result">≈ %1$s г/ЕД</string>
+    <string name="ratio_events_count">По %1$d приёмам пищи</string>
+    <string name="ratio_no_data">Пока нет подходящих приёмов (нужны еда, болюс и глюкоза до/через 4 ч)</string>
+    <string name="ratio_reference_500">Ориентир «правило 500»: %1$s г/ЕД</string>
+    <string name="ratio_tdd">Суточная доза инсулина (средняя): %1$s ЕД</string>
+    <string name="ratio_events_title">По приёмам</string>
+    <string name="ratio_event_cr">%1$s г/ЕД</string>
+    <string name="ratio_event_skip">пропущен</string>
+    <string name="editor_edit">Изменить</string>
+    <string name="insulin_units_label">Доза, ЕД</string>
+    <string name="insulin_units_invalid">Введите число от 0,1 до 100</string>
+    <string name="insulin_pick_hint">Выберите инсулин</string>
+    <string name="insulin_add_button">＋ Инсулин</string>
+    <string name="carbs_add_button">＋ Еда</string>
+    <string name="carbs_grams_label">Углеводы, г</string>
+    <string name="carbs_grams_invalid">Введите число от 1 до 500</string>
+    <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>
+    <string name="carbs_unit">г</string>
 </resources>

@@ -121,6 +121,8 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             container.settings,
                             container.clock,
                             onMeterSaved = { value -> FlavorBle.addMeterCalibration(container, value) },
+                            insulinDoses = container.insulinDoses,
+                            carbMeals = container.carbMeals,
                         )
                     },
                 )

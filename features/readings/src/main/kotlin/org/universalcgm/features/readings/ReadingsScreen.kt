@@ -31,6 +31,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -79,48 +81,115 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val pendingDelete by viewModel.pendingDelete.collectAsStateWithLifecycle()
+    // Owner request 2026-11-26: data tabs — glucose, CGM (Bluetooth), insulin, meals and
+    // the carb-ratio calculator.
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var insulinEditorFor by remember { mutableStateOf<org.universalcgm.core.model.InsulinDose?>(null) }
+    var insulinEditorOpen by remember { mutableStateOf(false) }
+    var mealEditorFor by remember { mutableStateOf<org.universalcgm.core.model.CarbMeal?>(null) }
+    var mealEditorOpen by remember { mutableStateOf(false) }
 
     ScreenScaffold(
         title = stringResource(R.string.readings_title),
         floatingActionButton = {
-            val addLabel = stringResource(R.string.readings_add)
-            ExtendedFloatingActionButton(
-                onClick = viewModel::openNew,
-                // The M3 extended FAB does not expose its text label to accessibility services.
-                modifier = Modifier.semantics { contentDescription = addLabel },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.readings_add)) },
+            val label = stringResource(
+                when (tab) {
+                    0 -> R.string.readings_add
+                    2 -> R.string.insulin_add_button
+                    3 -> R.string.carbs_add_button
+                    else -> R.string.readings_add
+                },
             )
+            if (tab == 0 || tab == 2 || tab == 3) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        when (tab) {
+                            0 -> viewModel.openNew()
+                            2 -> {
+                                insulinEditorFor = null
+                                insulinEditorOpen = true
+                            }
+                            3 -> {
+                                mealEditorFor = null
+                                mealEditorOpen = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.semantics { contentDescription = label },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text(label) },
+                )
+            }
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                label = { Text(stringResource(R.string.readings_search)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            when {
-                state.totalCount == 0 -> Text(stringResource(R.string.readings_empty), Modifier.padding(16.dp))
-                state.items.isEmpty() -> Text(stringResource(R.string.readings_no_matches), Modifier.padding(16.dp))
+            TabRow(selectedTabIndex = tab) {
+                listOf(
+                    R.string.tab_glucose,
+                    R.string.tab_cgm,
+                    R.string.tab_insulin,
+                    R.string.tab_meals,
+                    R.string.tab_ratio,
+                ).forEachIndexed { i, res ->
+                    Tab(
+                        selected = tab == i,
+                        onClick = { tab = i },
+                        text = { Text(stringResource(res), maxLines = 1) },
+                    )
+                }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-                var lastDate: LocalDate? = null
-                for (m in state.items) {
-                    val date = m.measuredAt.atZone(ZoneId.systemDefault()).toLocalDate()
-                    if (date != lastDate) {
-                        lastDate = date
-                        item(key = "h$date") {
-                            Text(
-                                TimeFormat.date(m.measuredAt),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-                            )
+            when (tab) {
+                0 -> Column(Modifier.fillMaxSize()) {
+                    OutlinedTextField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        label = { Text(stringResource(R.string.readings_search)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    when {
+                        state.totalCount == 0 -> Text(stringResource(R.string.readings_empty), Modifier.padding(16.dp))
+                        state.items.isEmpty() -> Text(stringResource(R.string.readings_no_matches), Modifier.padding(16.dp))
+                    }
+                    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                        var lastDate: LocalDate? = null
+                        for (m in state.items) {
+                            val date = m.measuredAt.atZone(ZoneId.systemDefault()).toLocalDate()
+                            if (date != lastDate) {
+                                lastDate = date
+                                item(key = "h$date") {
+                                    Text(
+                                        TimeFormat.date(m.measuredAt),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+                                    )
+                                }
+                            }
+                            item(key = m.id.toString()) { ReadingRow(m, state.unit) { viewModel.openEdit(m) } }
                         }
                     }
-                    item(key = m.id.toString()) { ReadingRow(m, state.unit) { viewModel.openEdit(m) } }
+                }
+                1 -> CgmTab(state.cgm, state.unit, viewModel::requestDelete)
+                2 -> InsulinTab(state.doses) { dose ->
+                    insulinEditorFor = dose
+                    insulinEditorOpen = true
+                }
+                3 -> MealsTab(state.meals) { meal ->
+                    mealEditorFor = meal
+                    mealEditorOpen = true
+                }
+                else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val customIsf by viewModel.customIsf.collectAsStateWithLifecycle()
+                    RatioTab(
+                        doses = state.doses,
+                        meals = state.meals,
+                        cgm = state.cgm,
+                        customIsf = customIsf,
+                        onIsfChange = viewModel::setCustomIsf,
+                        now = java.time.Instant.now(),
+                        unit = state.unit,
+                    )
                 }
             }
         }
@@ -140,6 +209,36 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
             },
             confirmButton = { TextButton(onClick = viewModel::confirmDelete) { Text(stringResource(R.string.editor_delete)) } },
             dismissButton = { TextButton(onClick = viewModel::cancelDelete) { Text(stringResource(R.string.editor_cancel)) } },
+        )
+    }
+
+    if (insulinEditorOpen) {
+        InsulinEditorDialog(
+            existing = insulinEditorFor,
+            defaultProfileId = null,
+            onSave = { existingId, profileId, units, at ->
+                viewModel.saveInsulinDose(existingId, profileId, units, at)
+                insulinEditorOpen = false
+            },
+            onDismiss = { insulinEditorOpen = false },
+            onDelete = { id ->
+                viewModel.deleteInsulinDose(id)
+                insulinEditorOpen = false
+            },
+        )
+    }
+    if (mealEditorOpen) {
+        MealEditorDialog(
+            existing = mealEditorFor,
+            onSave = { existingId, carbs, kind, foodName, at ->
+                viewModel.saveCarbMeal(existingId, carbs, kind, foodName, at)
+                mealEditorOpen = false
+            },
+            onDismiss = { mealEditorOpen = false },
+            onDelete = { id ->
+                viewModel.deleteCarbMeal(id)
+                mealEditorOpen = false
+            },
         )
     }
 }

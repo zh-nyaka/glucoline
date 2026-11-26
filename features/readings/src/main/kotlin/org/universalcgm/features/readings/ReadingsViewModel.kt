@@ -18,6 +18,7 @@ import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.ui.GlucoseFormat
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -27,6 +28,12 @@ data class ReadingsUiState(
     val query: String = "",
     val items: List<Measurement> = emptyList(),
     val totalCount: Int = 0,
+    /** CGM (Bluetooth) values as a list (owner request 2026-11-26). */
+    val cgm: List<Measurement> = emptyList(),
+    /** Insulin injections, newest first. */
+    val doses: List<org.universalcgm.core.model.InsulinDose> = emptyList(),
+    /** Carb meals, newest first. */
+    val meals: List<org.universalcgm.core.model.CarbMeal> = emptyList(),
 )
 
 class ReadingsViewModel(
@@ -41,13 +48,37 @@ class ReadingsViewModel(
      * turn it into a calibration pair; the standard build passes nothing.
      */
     private val onMeterSaved: ((Double) -> Unit)? = null,
+    /** Insulin doses for the Инсулин tab (owner request 2026-11-26). */
+    private val insulinDoses: org.universalcgm.core.database.InsulinDoseRepository? = null,
+    /** Carb meals for the Еда tab. */
+    private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val unit = settings.settings.map { it.unit }
 
-    val state: StateFlow<ReadingsUiState> = combine(repository.observeAll(), query, unit) { all, q, u ->
-        ReadingsUiState(unit = u, query = q, items = all.filter { matches(it, q, u) }, totalCount = all.size)
+    /** User's ISF for the carb-ratio tab (mg/dL/U); null = auto (1800 rule). */
+    private val isf = MutableStateFlow<Double?>(null)
+    val customIsf: StateFlow<Double?> = isf
+    fun setCustomIsf(mgDl: Double?) {
+        isf.value = mgDl
+    }
+
+    val state: StateFlow<ReadingsUiState> = combine(
+        repository.observeAll(),
+        query,
+        unit,
+        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+    ) { all, q, u, doses, meals ->
+        ReadingsUiState(
+            unit = u, query = q, items = all.filter { matches(it, q, u) }, totalCount = all.size,
+            cgm = all.filter { it.sourceType == MeasurementSource.CGM },
+            doses = doses.sortedByDescending { it.injectedAt },
+            meals = meals.sortedByDescending { it.eatenAt },
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingsUiState())
+
+
 
     private val _editor = MutableStateFlow<EditorState?>(null)
     val editor: StateFlow<EditorState?> = _editor.asStateFlow()
@@ -96,6 +127,48 @@ class ReadingsViewModel(
 
     fun requestDelete(m: Measurement) {
         _pendingDelete.value = m
+    }
+
+    // ---------------------------------------------------------------- insulin & meals
+
+    /** Upsert a dose: a non-null [existing] id means edit (owner: данные редактируемы). */
+    fun saveInsulinDose(existing: java.util.UUID?, profileId: String, units: Double, at: java.time.Instant) {
+        val repo = insulinDoses ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.InsulinDose(
+                    id = existing ?: java.util.UUID.randomUUID(),
+                    injectedAt = at,
+                    profileId = profileId,
+                    units = units,
+                ),
+            )
+        }
+    }
+
+    fun deleteInsulinDose(id: java.util.UUID) {
+        val repo = insulinDoses ?: return
+        viewModelScope.launch { repo.delete(id) }
+    }
+
+    fun saveCarbMeal(existing: java.util.UUID?, carbs: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant) {
+        val repo = carbMeals ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.CarbMeal(
+                    id = existing ?: java.util.UUID.randomUUID(),
+                    eatenAt = at,
+                    carbsGrams = carbs,
+                    kind = kind,
+                    foodName = foodName,
+                ),
+            )
+        }
+    }
+
+    fun deleteCarbMeal(id: java.util.UUID) {
+        val repo = carbMeals ?: return
+        viewModelScope.launch { repo.delete(id) }
     }
 
     fun cancelDelete() {

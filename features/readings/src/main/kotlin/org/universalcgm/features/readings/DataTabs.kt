@@ -1,0 +1,507 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package org.universalcgm.features.readings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.CarbMeal
+import org.universalcgm.core.model.FoodCatalog
+import org.universalcgm.core.model.InsulinCatalog
+import org.universalcgm.core.model.InsulinDose
+import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.ui.GlucoseFormat
+import org.universalcgm.core.ui.TimeFormat
+import org.universalcgm.core.ui.unitLabel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/**
+ * The data tabs inside «Измерения» (owner request 2026-11-26): CGM (Bluetooth) values,
+ * insulin injections and carb meals as LISTS — plus the carb-ratio calculator. Everything
+ * is editable: tap an entry to edit, ✕ to delete.
+ */
+
+/** CGM (Bluetooth) values as a list, newest first. */
+@Composable
+internal fun CgmTab(
+    items: List<Measurement>,
+    unit: org.universalcgm.core.model.GlucoseUnit,
+    onDelete: (Measurement) -> Unit,
+) {
+    if (items.isEmpty()) {
+        EmptyHint(R.string.tab_cgm_empty)
+        return
+    }
+    LazyColumn {
+        items(items.sortedByDescending { it.measuredAt }, key = { it.id.toString() }) { m ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    GlucoseFormat.value(m.valueMgDl, unit),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(TimeFormat.dateTime(m.measuredAt), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { onDelete(m) }) { Text(stringResource(R.string.editor_delete)) }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+/** Insulin injections as a list, newest first; tap to edit. */
+@Composable
+internal fun InsulinTab(
+    doses: List<InsulinDose>,
+    onEdit: (InsulinDose) -> Unit,
+) {
+    if (doses.isEmpty()) {
+        EmptyHint(R.string.tab_insulin_empty)
+        return
+    }
+    LazyColumn {
+        items(doses, key = { it.id.toString() }) { dose ->
+            val profile = InsulinCatalog.byId(dose.profileId)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${profile?.name ?: dose.profileId}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(TimeFormat.dateTime(dose.injectedAt), style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedButton(onClick = { onEdit(dose) }) { Text(stringResource(R.string.editor_edit)) }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+/** Carb meals as a list, newest first; tap to edit. */
+@Composable
+internal fun MealsTab(
+    meals: List<CarbMeal>,
+    onEdit: (CarbMeal) -> Unit,
+) {
+    if (meals.isEmpty()) {
+        EmptyHint(R.string.tab_meals_empty)
+        return
+    }
+    LazyColumn {
+        items(meals, key = { it.id.toString() }) { meal ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${meal.kind.label}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        (meal.foodName?.let { "$it · " } ?: "") + TimeFormat.dateTime(meal.eatenAt),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedButton(onClick = { onEdit(meal) }) { Text(stringResource(R.string.editor_edit)) }
+            }
+            HorizontalDivider()
+        }
+    }
+}
+
+/**
+ * The carb-ratio calculator (owner request 2026-11-26): ISF input (auto = 1800/TDD),
+ * the median estimate from matched meal+bolus+glucose events, the 500-rule reference
+ * and the per-event rows for review. Method: docs/USER_GUIDE_RU.md (meal analysis,
+ * OpenAPS Autotune median approach).
+ */
+@Composable
+internal fun RatioTab(
+    doses: List<org.universalcgm.core.model.InsulinDose>,
+    meals: List<org.universalcgm.core.model.CarbMeal>,
+    cgm: List<Measurement>,
+    customIsf: Double?,
+    onIsfChange: (Double?) -> Unit,
+    now: Instant,
+    unit: org.universalcgm.core.model.GlucoseUnit,
+) {
+    val tdd = remember(doses, now) { org.universalcgm.core.model.CarbRatioEstimator.tdd(doses, now) }
+    val isfAuto = customIsf ?: if (tdd > 0) 1800.0 / tdd else null
+    val result = remember(meals, doses, cgm, isfAuto, now) {
+        isfAuto?.let { org.universalcgm.core.model.CarbRatioEstimator.estimate(meals, doses, cgm, it, now) }
+    }
+    var isfText by remember { mutableStateOf("") }
+    var isfError by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.ratio_title), style = MaterialTheme.typography.titleMedium)
+        // ISF input (display unit per unit; empty = auto 1800/TDD).
+        OutlinedTextField(
+            value = isfText,
+            onValueChange = { isfText = it; isfError = false },
+            label = { Text(stringResource(R.string.ratio_isf_label, unitLabel(unit))) },
+            isError = isfError,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            supportingText = {
+                Text(
+                    isfAuto?.let { stringResource(R.string.ratio_isf_auto, GlucoseFormat.value(it, unit), unitLabel(unit)) }
+                        ?: stringResource(R.string.ratio_isf_need_tdd),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (isfError) {
+            Text(stringResource(R.string.ratio_isf_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        OutlinedButton(onClick = {
+            val v = isfText.trim().replace(',', '.').toDoubleOrNull()
+            if (isfText.isBlank()) {
+                onIsfChange(null)
+            } else if (v != null && v > 0) {
+                onIsfChange(unit.toMgDl(v))
+            } else {
+                isfError = true
+            }
+        }) {
+            Text(stringResource(R.string.ratio_isf_apply))
+        }
+
+        val median = result?.medianCarbRatio
+        if (median != null) {
+            Text(
+                stringResource(R.string.ratio_result, formatAmount(median)),
+                style = MaterialTheme.typography.displaySmall,
+            )
+            Text(
+                stringResource(R.string.ratio_events_count, result.events.size),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Text(stringResource(R.string.ratio_no_data), style = MaterialTheme.typography.bodyMedium)
+        }
+        result?.reference500?.let {
+            Text(stringResource(R.string.ratio_reference_500, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
+        }
+        result?.tdd?.takeIf { it > 0 }?.let {
+            Text(stringResource(R.string.ratio_tdd, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
+        }
+        // Per-event rows — review before adopting (the median hides outliers).
+        if (result != null && result.events.isNotEmpty()) {
+            HorizontalDivider()
+            Text(stringResource(R.string.ratio_events_title), style = MaterialTheme.typography.titleSmall)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                items(result.events) { e ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(TimeFormat.date(e.meal.eatenAt), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.9f))
+                        Text(
+                            "${formatAmount(e.meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} / ${formatAmount(e.bolus.units)} ${stringResource(R.string.insulin_unit_short)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1.4f),
+                        )
+                        Text(
+                            e.carbRatio?.let { stringResource(R.string.ratio_event_cr, formatAmount(it)) }
+                                ?: stringResource(R.string.ratio_event_skip),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(0.8f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHint(res: Int) {
+    Text(stringResource(res), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+}
+
+private fun formatAmount(v: Double): String =
+    if (v == v.toInt().toDouble()) v.toInt().toString() else String.format(java.util.Locale.getDefault(), "%.1f", v)
+
+/** Editor for an insulin injection: dose FIXED at top, profile picker below, date/time. */
+@Composable
+internal fun InsulinEditorDialog(
+    existing: InsulinDose?,
+    defaultProfileId: String?,
+    onSave: (existingId: java.util.UUID?, profileId: String, units: Double, at: Instant) -> Unit,
+    onDismiss: () -> Unit,
+    onDelete: ((java.util.UUID) -> Unit)? = null,
+) {
+    var selectedId by remember { mutableStateOf(existing?.profileId ?: defaultProfileId ?: "aspart") }
+    var unitsText by remember { mutableStateOf(existing?.units?.let { formatAmount(it) } ?: "") }
+    var error by remember { mutableStateOf(false) }
+    var date by remember { mutableStateOf(existing?.injectedAt?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
+    var time by remember { mutableStateOf(existing?.injectedAt?.atZone(ZoneId.systemDefault())?.toLocalTime() ?: LocalTime.now().withSecond(0).withNano(0)) }
+    var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (existing == null) R.string.insulin_add_bolus_short else R.string.insulin_edit_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = unitsText,
+                    onValueChange = { unitsText = it; error = false },
+                    label = { Text(stringResource(R.string.insulin_units_label)) },
+                    isError = error,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) {
+                    Text(stringResource(R.string.insulin_units_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showDate = true }) {
+                        Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
+                    }
+                    OutlinedButton(onClick = { showTime = true }) {
+                        Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
+                    }
+                }
+                Text(
+                    stringResource(R.string.insulin_pick_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    InsulinCatalog.all.forEach { profile ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selectedId == profile.id,
+                                    role = Role.RadioButton,
+                                    onClick = { selectedId = profile.id },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selectedId == profile.id, onClick = null)
+                            Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                Button(onClick = {
+                    val units = unitsText.trim().replace(',', '.').toDoubleOrNull()
+                    if (units == null || units !in 0.1..100.0) {
+                        error = true
+                    } else {
+                        val at = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant()
+                        onSave(existing?.id, selectedId, units, at)
+                    }
+                }) { Text(stringResource(R.string.editor_save)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) }
+                existing?.let { e ->
+                    TextButton(onClick = { onDelete?.invoke(e.id) }) { Text(stringResource(R.string.editor_delete)) }
+                }
+            }
+        },
+    )
+
+    if (showDate) {
+        DatePickerHost(initial = date) { d -> date = d; showDate = false }
+    }
+    if (showTime) {
+        TimePickerHost(initial = time) { t -> time = t; showTime = false }
+    }
+}
+
+/** Editor for a carb meal: grams on top, speed + food below, date/time. */
+@Composable
+internal fun MealEditorDialog(
+    existing: CarbMeal?,
+    onSave: (existingId: java.util.UUID?, carbs: Double, kind: CarbKind, foodName: String?, at: Instant) -> Unit,
+    onDismiss: () -> Unit,
+    onDelete: ((java.util.UUID) -> Unit)? = null,
+) {
+    var carbsText by remember { mutableStateOf(existing?.carbsGrams?.let { formatAmount(it) } ?: "") }
+    var kind by remember { mutableStateOf(existing?.kind ?: CarbKind.MEDIUM) }
+    var foodName by remember { mutableStateOf(existing?.foodName) }
+    var error by remember { mutableStateOf(false) }
+    var date by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
+    var time by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalTime() ?: LocalTime.now().withSecond(0).withNano(0)) }
+    var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (existing == null) R.string.carbs_add_button else R.string.carbs_edit_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = carbsText,
+                    onValueChange = { carbsText = it; error = false },
+                    label = { Text(stringResource(R.string.carbs_grams_label)) },
+                    isError = error,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) {
+                    Text(stringResource(R.string.carbs_grams_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showDate = true }) {
+                        Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
+                    }
+                    OutlinedButton(onClick = { showTime = true }) {
+                        Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
+                    }
+                }
+                CarbKind.entries.forEach { k ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = kind == k, role = Role.RadioButton, onClick = { kind = k; foodName = null }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = kind == k, onClick = null)
+                        Text(k.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                Text(
+                    stringResource(R.string.carbs_food_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                    FoodCatalog.all.forEach { food ->
+                        Text(
+                            food.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(selected = foodName == food.name, role = Role.Button, onClick = { kind = food.kind; foodName = food.name })
+                                .padding(vertical = 4.dp),
+                            color = if (foodName == food.name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                Button(onClick = {
+                    val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull()
+                    if (carbs == null || carbs !in 1.0..500.0) {
+                        error = true
+                    } else {
+                        onSave(existing?.id, carbs, kind, foodName, date.atTime(time).atZone(ZoneId.systemDefault()).toInstant())
+                    }
+                }) { Text(stringResource(R.string.editor_save)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) }
+                existing?.let { e ->
+                    TextButton(onClick = { onDelete?.invoke(e.id) }) { Text(stringResource(R.string.editor_delete)) }
+                }
+            }
+        },
+    )
+
+    if (showDate) {
+        DatePickerHost(initial = date) { d -> date = d; showDate = false }
+    }
+    if (showTime) {
+        TimePickerHost(initial = time) { t -> time = t; showTime = false }
+    }
+}
+
+/** The date picker used by both editors (same pattern as the glucose editor). */
+@Composable
+private fun DatePickerHost(initial: LocalDate, onPick: (LocalDate) -> Unit) {
+    val todayUtcMs = remember { LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
+    val picker = rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtcMs
+        },
+    )
+    DatePickerDialog(
+        onDismissRequest = { onPick(initial) },
+        confirmButton = {
+            TextButton(onClick = {
+                picker.selectedDateMillis?.let { ms ->
+                    onPick(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate())
+                } ?: onPick(initial)
+            }) { Text(stringResource(R.string.editor_ok)) }
+        },
+        dismissButton = { TextButton(onClick = { onPick(initial) }) { Text(stringResource(R.string.editor_cancel)) } },
+    ) { DatePicker(picker) }
+}
+
+@Composable
+private fun TimePickerHost(initial: LocalTime, onPick: (LocalTime) -> Unit) {
+    val picker = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = { onPick(initial) },
+        text = { TimePicker(picker) },
+        confirmButton = {
+            TextButton(onClick = { onPick(LocalTime.of(picker.hour, picker.minute)) }) { Text(stringResource(R.string.editor_ok)) }
+        },
+        dismissButton = { TextButton(onClick = { onPick(initial) }) { Text(stringResource(R.string.editor_cancel)) } },
+    )
+}
