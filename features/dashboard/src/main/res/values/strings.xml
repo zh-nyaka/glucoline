@@ -63,4 +63,5 @@
     <string name="editor_date">Дата: %1$s</string>
     <string name="editor_time">Время: %1$s</string>
     <string name="hba1c_card">HbA1c ≈ %1$.1f%%</string>
+    <string name="profile_timing">пик: ~%1$d мин · действует: ~%2$d мин</string>
 </resources>

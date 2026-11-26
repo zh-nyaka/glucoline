@@ -43,6 +43,8 @@ data class DashboardUiState(
     val timeInRange: org.universalcgm.core.charts.TimeInRangeStats?,
     /** Estimated HbA1c from the mean glucose over the same window (owner 2026-11-26). */
     val hbA1c: Double?,
+    /** Meal-timing hint for the top banner (owner request 2026-11-26). */
+    val advice: org.universalcgm.core.model.GlucoseAdvice.Advice,
     /** Sensor wear countdown (research CGM driver only). */
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
@@ -206,16 +208,17 @@ class DashboardViewModel(
         // the plot itself. Basal is deliberately excluded: its 20–42 h span would
         // flatten short windows.
         val tailEnd = if (i.windowEnd == null) {
-            val bolusEnds = i.insulinDoses.mapNotNull { d ->
-                val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)
-                if (p != null && p.kind.bolus) {
-                    d.injectedAt.plusSeconds(((p.delayMinutes + p.durationMinutes) * 60L))
-                } else {
-                    null
-                }
+            // Owner request 2026-11-26: the chart must show the END of insulin and food
+            // action — basal included, but the tail is capped at 12 h (Tresiba's 42 h
+            // would flatten any window).
+            val insulinEnds = i.insulinDoses.mapNotNull { d ->
+                val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
+                d.injectedAt.plusSeconds(((p.delayMinutes + p.durationMinutes) * 60L))
             }
             val carbEnds = i.carbMeals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
-            (bolusEnds + carbEnds).filter { it > i.now }.maxOrNull() ?: i.now
+            val rawTail = (insulinEnds + carbEnds).filter { it > i.now }.maxOrNull() ?: i.now
+            val cap = i.now.plusSeconds(12 * 3600)
+            if (rawTail > cap) cap else rawTail
         } else {
             liveEnd
         }
@@ -270,6 +273,27 @@ class DashboardViewModel(
                 i.targetLow,
                 i.targetHigh,
             ),
+            advice = run {
+                val latestCgm = i.persisted
+                    .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
+                    .maxByOrNull { it.measuredAt }
+                val ageMin = latestCgm?.let {
+                    java.time.Duration.between(it.measuredAt, i.now).toMinutes()
+                }
+                val lastBolus = i.insulinDoses
+                    .filter { d ->
+                        org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)?.kind?.bolus == true
+                    }
+                    .maxByOrNull { it.injectedAt }
+                val bolusAgo = lastBolus?.let {
+                    java.time.Duration.between(it.injectedAt, i.now).toMinutes()
+                }
+                org.universalcgm.core.model.GlucoseAdvice.advise(
+                    glucoseMmolL = latestCgm?.let { org.universalcgm.core.model.GlucoseAdvice.mgDlToMmol(it.valueMgDl) },
+                    minutesSinceGlucose = ageMin,
+                    bolusMinutesAgo = bolusAgo,
+                )
+            },
             hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
                 i.persisted.filter {
                     it.sourceType == MeasurementSource.CGM &&

@@ -94,6 +94,30 @@ fun DashboardScreen(
                     message = stringResource(R.string.demo_mode_body),
                 )
             }
+            // Owner request 2026-11-26: the meal-timing hint banner (rule of 15 / the
+            // pre-bolus wait ladder) — one slim line, only with fresh CGM data.
+            if (s.advice.kind != org.universalcgm.core.model.GlucoseAdvice.Kind.NO_DATA) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            when (s.advice.kind) {
+                                org.universalcgm.core.model.GlucoseAdvice.Kind.TREAT_LOW -> MaterialTheme.colorScheme.errorContainer
+                                org.universalcgm.core.model.GlucoseAdvice.Kind.WAIT_FOR_FALL -> MaterialTheme.colorScheme.tertiaryContainer
+                                else -> MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        s.advice.text,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             LatestValueCard(s)
             WindowBar(s, viewModel)
             GlucoseChart(
@@ -468,6 +492,20 @@ private fun InsulinDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                // Owner request 2026-11-26: peak and total duration of the selected insulin.
+                if (selectedId != null) {
+                    org.universalcgm.core.model.InsulinCatalog.byId(selectedId!!)?.let { p ->
+                        Text(
+                            stringResource(
+                                R.string.profile_timing,
+                                p.peakMinutes + p.delayMinutes,
+                                p.delayMinutes + p.durationMinutes,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
@@ -602,6 +640,12 @@ private fun CarbDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                // Owner request 2026-11-26: peak and duration of the selected speed.
+                Text(
+                    stringResource(R.string.profile_timing, kind.peakMinutes, kind.durationMinutes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
