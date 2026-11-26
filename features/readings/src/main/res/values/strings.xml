@@ -34,7 +34,7 @@
     <string name="tab_cgm">CGM</string>
     <string name="tab_insulin">Инсулин</string>
     <string name="tab_meals">Еда</string>
-    <string name="tab_ratio">Угл. коэф.</string>
+    <string name="tab_ratio">Коэффициенты</string>
     <string name="tab_cgm_empty">Данных CGM пока нет — запустите приём на главной.</string>
     <string name="tab_insulin_empty">Инъекций нет. Кнопки «＋ Болюсный» / «＋ Базальный» — на главной, здесь — «Добавить».</string>
     <string name="tab_meals_empty">Приёмов пищи нет. Кнопка «＋ Еда» — на главной.</string>

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -81,6 +82,7 @@ fun DashboardScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var insulinDialog by remember { mutableStateOf<InsulinDialogRequest?>(null) }
     var carbDialog by remember { mutableStateOf(false) }
+    var workoutDialog by remember { mutableStateOf(false) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
         Column(
@@ -166,6 +168,15 @@ fun DashboardScreen(
                         )
                     }
                 }
+                // TD1 system 05 (owner 2026-11-26): the workout marker for the advice engine.
+                OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.workout_add_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 CurveLegend(s.overlayLegend)
             }
             SummaryRow(s, rowCard)
@@ -181,6 +192,15 @@ fun DashboardScreen(
                 insulinDialog = null
             },
             onDismiss = { insulinDialog = null },
+        )
+    }
+    if (workoutDialog) {
+        WorkoutDialog(
+            onSave = { type ->
+                viewModel.recordWorkout(type)
+                workoutDialog = false
+            },
+            onDismiss = { workoutDialog = false },
         )
     }
     if (carbDialog) {
@@ -796,4 +816,38 @@ private fun insulinKindLabel(kind: org.universalcgm.core.model.InsulinKind): Int
     org.universalcgm.core.model.InsulinKind.SHORT -> R.string.insulin_kind_short
     org.universalcgm.core.model.InsulinKind.INTERMEDIATE -> R.string.insulin_kind_intermediate
     org.universalcgm.core.model.InsulinKind.LONG -> R.string.insulin_kind_long
+}
+
+/** Records a workout (TD1 system 05): cardio drops now, lifting rises then drops 12–24 h later. */
+@Composable
+private fun WorkoutDialog(
+    onSave: (org.universalcgm.core.model.WorkoutType) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.workout_add_button), modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dialog_close))
+                }
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.workout_cardio_label), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.workout_cardio_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.workout_cardio))
+                }
+                Text(stringResource(R.string.workout_lifting_label), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.workout_lifting_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.workout_lifting))
+                }
+            }
+        },
+        confirmButton = {},
+    )
 }
