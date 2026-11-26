@@ -5,6 +5,104 @@ import java.time.Instant
 import kotlin.math.abs
 
 /**
+ * Insulin-sensitivity factor (фактор чувствительности к инсулину, мг/дл на единицу)
+ * estimation from the user's own records (owner request 2026-11-26). The classic
+ * correction-test method: a bolus given WITHOUT food nearby is a correction; the BG
+ * drop over its action window divided by the dose is the sensitivity:
+ * `ISF = (BG_before − BG_after) / units`. The **median** over usable events is the
+ * estimate (robust, Autotune-style); the 1800 rule (`1800/TDD`) is the reference.
+ */
+object InsulinSensitivityEstimator {
+
+    /** One usable correction-dose event with its per-event sensitivity. */
+    data class Event(
+        val dose: InsulinDose,
+        val glucoseStartMgDl: Double,
+        val glucoseEndMgDl: Double,
+        /** BG drop over the action window, mg/dL (start − end). */
+        val dropMgDl: Double,
+        /** This event's ISF, mg/dL per unit (null when unusable). */
+        val isfMgDl: Double?,
+    )
+
+    data class Result(
+        val events: List<Event>,
+        /** Median of the usable per-event sensitivities, mg/dL/U; null when none. */
+        val medianIsfMgDl: Double?,
+        /** Mean total daily insulin over recorded days, units. */
+        val tdd: Double,
+        /** The 1800-rule reference, mg/dL/U (null when tdd == 0). */
+        val reference1800: Double?,
+    )
+
+    private val CHECK_END = Duration.ofHours(4)
+    private val GLUCOSE_TOLERANCE = Duration.ofMinutes(15)
+    private val GLUCOSE_END_TOLERANCE = Duration.ofMinutes(30)
+    private val MEAL_BEFORE = Duration.ofHours(2)
+    private val OTHER_BOLUS_WINDOW = Duration.ofHours(4)
+
+    fun estimate(
+        doses: List<InsulinDose>,
+        meals: List<CarbMeal>,
+        glucose: List<Measurement>,
+        now: Instant,
+        bolusKinds: Set<InsulinKind> = setOf(InsulinKind.RAPID, InsulinKind.SHORT),
+    ): Result {
+        val sortedGlucose = glucose
+            .filter { it.sourceType == MeasurementSource.CGM && it.qualityStatus != QualityStatus.INVALID }
+            .sortedBy { it.measuredAt }
+        val boluses = doses.mapNotNull { d ->
+            val p = InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
+            if (p.kind in bolusKinds) d else null
+        }.sortedBy { it.injectedAt }
+        val events = boluses.mapIndexedNotNull { index, dose ->
+            // A correction = no meal anywhere near the action window.
+            val mealConflict = meals.any { m ->
+                m.eatenAt >= dose.injectedAt.minus(MEAL_BEFORE) && m.eatenAt <= dose.injectedAt.plus(CHECK_END)
+            }
+            if (mealConflict) return@mapIndexedNotNull null
+            // No overlapping other bolus (its action would mix into the drop).
+            val bolusConflict = boluses.withIndex().any { (i, other) ->
+                i != index &&
+                    other.injectedAt >= dose.injectedAt.minus(OTHER_BOLUS_WINDOW) &&
+                    other.injectedAt <= dose.injectedAt.plus(OTHER_BOLUS_WINDOW)
+            }
+            if (bolusConflict) return@mapIndexedNotNull null
+            val start = nearestGlucose(sortedGlucose, dose.injectedAt, GLUCOSE_TOLERANCE) ?: return@mapIndexedNotNull null
+            val endAt = dose.injectedAt + CHECK_END
+            if (endAt > now) return@mapIndexedNotNull null
+            val end = nearestGlucose(sortedGlucose, endAt, GLUCOSE_END_TOLERANCE) ?: return@mapIndexedNotNull null
+            val drop = start.valueMgDl - end.valueMgDl
+            // A tiny drop says "nothing happened" (basal covered it); a huge one is an
+            // outlier (missed carbs earlier, exercise…). Small doses are too noisy.
+            val usable = drop in 20.0..150.0 && dose.units >= 0.5
+            Event(dose, start.valueMgDl, end.valueMgDl, drop, if (usable) drop / dose.units else null)
+        }
+        val values = events.mapNotNull { it.isfMgDl }.sorted()
+        val tdd = CarbRatioEstimator.tdd(doses, now)
+        return Result(
+            events = events,
+            medianIsfMgDl = values.getOrNull(values.size / 2),
+            tdd = tdd,
+            reference1800 = if (tdd > 0) 1800.0 / tdd else null,
+        )
+    }
+
+    private fun nearestGlucose(sorted: List<Measurement>, at: Instant, tolerance: Duration): Measurement? {
+        var best: Measurement? = null
+        var bestDelta = Long.MAX_VALUE
+        for (m in sorted) {
+            val d = abs(Duration.between(at, m.measuredAt).toMillis())
+            if (d < bestDelta) {
+                bestDelta = d
+                best = m
+            }
+        }
+        return best?.takeIf { bestDelta <= tolerance.toMillis() }
+    }
+}
+
+/**
  * Carb-ratio (углеводный коэффициент, г/ЕД) estimation from the user's own records
  * (owner request 2026-11-26). Method follows the community standards:
  *

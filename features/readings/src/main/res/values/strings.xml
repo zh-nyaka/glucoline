@@ -67,4 +67,12 @@
     <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>
     <string name="carbs_unit">г</string>
     <string name="dialog_close">закрыть</string>
+    <string name="isf_title">Фактор чувствительности (ФЧИ)</string>
+    <string name="isf_result">≈ %1$s %2$s/ЕД</string>
+    <string name="isf_events_count">По %1$d коррекциям без еды</string>
+    <string name="isf_no_events">Нет подходящих коррекционных болюсов (нужен болюс без еды рядом и глюкоза до/через 4 ч)</string>
+    <string name="isf_use">Использовать расчётный</string>
+    <string name="isf_reference_1800">Ориентир «правило 1800»: %1$s %2$s/ЕД</string>
+    <string name="isf_event">%1$s/ЕД</string>
+    <string name="isf_drop">падение %1$s</string>
 </resources>

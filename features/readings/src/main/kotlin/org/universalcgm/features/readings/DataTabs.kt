@@ -181,6 +181,11 @@ internal fun RatioTab(
     val result = remember(meals, doses, cgm, isfAuto, now) {
         isfAuto?.let { org.universalcgm.core.model.CarbRatioEstimator.estimate(meals, doses, cgm, it, now) }
     }
+    // Owner request 2026-11-26: the sensitivity factor (ФЧИ) is CALCULATED from the
+    // correction boluses too — median of drop/units over lone corrections.
+    val isfResult = remember(doses, meals, cgm, now) {
+        org.universalcgm.core.model.InsulinSensitivityEstimator.estimate(doses, meals, cgm, now)
+    }
     var isfText by remember { mutableStateOf("") }
     var isfError by remember { mutableStateOf(false) }
     Column(
@@ -239,6 +244,50 @@ internal fun RatioTab(
         }
         result?.tdd?.takeIf { it > 0 }?.let {
             Text(stringResource(R.string.ratio_tdd, formatAmount(it)), style = MaterialTheme.typography.bodySmall)
+        }
+
+        // ---- Фактор чувствительности (owner request 2026-11-26) ----
+        HorizontalDivider()
+        Text(stringResource(R.string.isf_title), style = MaterialTheme.typography.titleMedium)
+        val isfMedian = isfResult.medianIsfMgDl
+        if (isfMedian != null) {
+            Text(
+                stringResource(R.string.isf_result, GlucoseFormat.value(isfMedian, unit), unitLabel(unit)),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                stringResource(R.string.isf_events_count, isfResult.events.count { it.isfMgDl != null }),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = {
+                // Apply the calculated value to the input above (one tap).
+                onIsfChange(isfMedian)
+            }) { Text(stringResource(R.string.isf_use)) }
+        } else {
+            Text(stringResource(R.string.isf_no_events), style = MaterialTheme.typography.bodyMedium)
+        }
+        isfResult.reference1800?.let {
+            Text(stringResource(R.string.isf_reference_1800, GlucoseFormat.value(it, unit), unitLabel(unit)), style = MaterialTheme.typography.bodySmall)
+        }
+        if (isfResult.events.isNotEmpty()) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                items(isfResult.events) { e ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(TimeFormat.date(e.dose.injectedAt), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.9f))
+                        Text(
+                            "${formatAmount(e.dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${stringResource(R.string.isf_drop, formatAmount(e.dropMgDl))}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1.5f),
+                        )
+                        Text(
+                            e.isfMgDl?.let { stringResource(R.string.isf_event, GlucoseFormat.value(it, unit)) }
+                                ?: stringResource(R.string.ratio_event_skip),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(0.9f),
+                        )
+                    }
+                }
+            }
         }
         // Per-event rows — review before adopting (the median hides outliers).
         if (result != null && result.events.isNotEmpty()) {
