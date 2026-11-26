@@ -274,11 +274,25 @@ class DashboardViewModel(
                 i.targetHigh,
             ),
             advice = run {
-                val latestCgm = i.persisted
+                val cgmSorted = i.persisted
                     .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
-                    .maxByOrNull { it.measuredAt }
+                    .sortedBy { it.measuredAt }
+                val latestCgm = cgmSorted.lastOrNull()
                 val ageMin = latestCgm?.let {
                     java.time.Duration.between(it.measuredAt, i.now).toMinutes()
+                }
+                // Trend: the rate between the newest CGM point and one 3-15 min back.
+                val trend = latestCgm?.let { latest ->
+                    val baseline = cgmSorted.dropLast(1).lastOrNull { m ->
+                        val minutes = java.time.Duration.between(m.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+                        minutes in 3.0..15.0
+                    } ?: cgmSorted.firstOrNull()
+                    if (baseline != null) {
+                        val minutes = java.time.Duration.between(baseline.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+                        if (minutes >= 3.0) (latest.valueMgDl - baseline.valueMgDl) / minutes else null
+                    } else {
+                        null
+                    }
                 }
                 val lastBolus = i.insulinDoses
                     .filter { d ->
@@ -288,10 +302,18 @@ class DashboardViewModel(
                 val bolusAgo = lastBolus?.let {
                     java.time.Duration.between(it.injectedAt, i.now).toMinutes()
                 }
+                val bolusPeaked = lastBolus?.let { bolus ->
+                    org.universalcgm.core.model.InsulinCatalog.byId(bolus.profileId)?.let { profile ->
+                        bolusAgo!! >= (profile.delayMinutes + profile.peakMinutes)
+                    }
+                } ?: true
                 org.universalcgm.core.model.GlucoseAdvice.advise(
-                    glucoseMmolL = latestCgm?.let { org.universalcgm.core.model.GlucoseAdvice.mgDlToMmol(it.valueMgDl) },
+                    glucoseMgDl = latestCgm?.valueMgDl,
+                    trendMgDlPerMin = trend,
                     minutesSinceGlucose = ageMin,
                     bolusMinutesAgo = bolusAgo,
+                    bolusPeaked = bolusPeaked,
+                    displayMmolL = i.unit == GlucoseUnit.MMOL_L,
                 )
             },
             hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(

@@ -103,7 +103,7 @@ fun DashboardScreen(
                         .background(
                             when (s.advice.kind) {
                                 org.universalcgm.core.model.GlucoseAdvice.Kind.TREAT_LOW -> MaterialTheme.colorScheme.errorContainer
-                                org.universalcgm.core.model.GlucoseAdvice.Kind.WAIT_FOR_FALL -> MaterialTheme.colorScheme.tertiaryContainer
+                                org.universalcgm.core.model.GlucoseAdvice.Kind.NO_STACKING -> MaterialTheme.colorScheme.tertiaryContainer
                                 else -> MaterialTheme.colorScheme.secondaryContainer
                             },
                             RoundedCornerShape(12.dp),
@@ -492,15 +492,20 @@ private fun InsulinDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                // Owner request 2026-11-26: peak and total duration of the selected insulin.
+                // Owner request 2026-11-26: peak and end as CLOCK TIMES for the injection time.
                 if (selectedId != null) {
                     org.universalcgm.core.model.InsulinCatalog.byId(selectedId!!)?.let { p ->
+                        val injectAt = if (useNow) {
+                            java.time.LocalTime.now()
+                        } else {
+                            timeState
+                        }
+                        val peakAt = injectAt.plusMinutes((p.delayMinutes + p.peakMinutes).toLong())
+                        val endAt = injectAt.plusMinutes((p.delayMinutes + p.durationMinutes).toLong())
                         Text(
-                            stringResource(
-                                R.string.profile_timing,
-                                p.peakMinutes + p.delayMinutes,
-                                p.delayMinutes + p.durationMinutes,
-                            ),
+                            "пик ~" + peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
+                                " · до " + endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
+                                " (действует ~" + ((p.delayMinutes + p.durationMinutes) / 60) + " ч)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -640,12 +645,19 @@ private fun CarbDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                // Owner request 2026-11-26: peak and duration of the selected speed.
-                Text(
-                    stringResource(R.string.profile_timing, kind.peakMinutes, kind.durationMinutes),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Owner request 2026-11-26: peak and end as CLOCK TIMES for the meal time.
+                run {
+                    val eatAt = if (useNow) java.time.LocalTime.now() else timeState
+                    val peakAt = eatAt.plusMinutes(kind.peakMinutes.toLong())
+                    val endAt = eatAt.plusMinutes(kind.durationMinutes.toLong())
+                    Text(
+                        "пик ~" + peakAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
+                            " · до " + endAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) +
+                            " (усвоится ~" + (kind.durationMinutes / 60) + " ч)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)

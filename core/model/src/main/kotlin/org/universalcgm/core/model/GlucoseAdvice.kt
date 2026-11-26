@@ -3,87 +3,106 @@ package org.universalcgm.core.model
 import kotlin.math.roundToInt
 
 /**
- * The classic meal-timing heuristics (owner request 2026-11-26): what to do RIGHT NOW
- * with food and insulin, given the current glucose. These are the standard rules taught
- * in diabetes schools — the "rule of 15" for lows and the pre-bolus wait ladder:
+ * The meal-timing heuristics the owner uses (2026-11-26, replacing the generic ladder):
+ * the first-two-digits rule for the pre-bolus wait, trend-scaled hypo treatment, and
+ * no-stacking corrections while insulin hasn't peaked. Educational heuristics, not
+ * medical advice — the app is not a medical device.
  *
- * - Below 3.9 mmol/L: treat the low FIRST — 15 g fast carbs, wait 15 min, recheck;
- *   food and its bolus wait.
- * - Around target: inject, wait ~15 min, then eat.
- * - Elevated: the higher the glucose, the longer the wait between injection and food
- *   (~30 min at 8–10 mmol/L, ~45 min at 10–13, from ~13: wait for the fall first).
+ * 1. **Pre-bolus (mg/dL)**: wait minutes = the first two digits of the glucose.
+ *    132 → wait 13 min; 187 → 18 min. Under 100 and flat → skip the pre-bolus.
+ * 2. **Fast fall / low**: scaled to how low AND how fast — not a fixed 15 g;
+ *    falling > 2 mg/dL/min at ~85 means ~30 g and recheck in 10 min.
+ * 3. **Re-correction**: no stacking inside 3 h of an un-peaked bolus — walk instead.
  *
- * Educational heuristics, not medical advice (the app is not a medical device).
+ * All thresholds and the wait formula work in mg/dL internally; the advice text shows
+ * glucose in the display unit passed by the caller.
  */
 object GlucoseAdvice {
 
-    /** One actionable line for the current state. */
     data class Advice(
         val kind: Kind,
-        /** The line to show (ru). */
+        /** The line to show (ru, ready to display). */
         val text: String,
     )
 
-    enum class Kind { TREAT_LOW, WAIT_TO_EAT, WAIT_FOR_FALL, NO_DATA }
+    enum class Kind { TREAT_LOW, NO_STACKING, WAIT_TO_EAT, NO_DATA }
 
-    /** Thresholds in mmol/L (converted to mg/dL internally). */
-    const val LOW_MMOL = 3.9
-    const val TARGET_MMOL = 7.8
-    const val ELEVATED_MMOL = 10.0
-    const val HIGH_MMOL = 13.0
-
-    private const val MG_PER_MMOL = 18.0182
+    /** Thresholds, mg/dL. */
+    const val LOW_MG_DL = 70.0
+    const val FLAT_LIMIT_MG_DL = 100.0
+    /** Falling faster than this (mg/dL/min) is a "fast fall". */
+    const val FAST_FALL_MG_DL_PER_MIN = 2.0
+    /** Minutes an un-peaked bolus blocks a re-correction (rule 3). */
+    const val NO_STACK_MINUTES = 180L
 
     /**
-     * @param glucoseMmolL the current CGM estimate (mmol/L), or the latest reading
-     * @param minutesSinceGlucose age of that reading; older than 15 min → no advice
-     * @param bolusMinutesAgo minutes since the last bolus injection (null = no recent
-     *        bolus) — the wait advice only applies right after a meal bolus
+     * @param glucoseMgDl the latest CGM estimate in mg/dL
+     * @param trendMgDlPerMin the current rate of change (negative = falling)
+     * @param minutesSinceGlucose age of the reading; older than 15 min → no advice
+     * @param bolusMinutesAgo minutes since the last bolus (null = none)
+     * @param bolusPeaked true when the last bolus has already passed its peak
+     * @param displayMmolL true when the text should show mmol/L (the app's unit setting)
      */
     fun advise(
-        glucoseMmolL: Double?,
+        glucoseMgDl: Double?,
+        trendMgDlPerMin: Double?,
         minutesSinceGlucose: Long?,
         bolusMinutesAgo: Long?,
+        bolusPeaked: Boolean,
+        displayMmolL: Boolean = true,
     ): Advice {
-        if (glucoseMmolL == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
+        if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
         }
-        return when {
-            glucoseMmolL < LOW_MMOL -> Advice(
+        val g = glucoseMgDl.roundToInt()
+        val falling = trendMgDlPerMin ?: 0.0
+        fun fmt(): String =
+            if (displayMmolL) mgDlToMmol(glucoseMgDl).toString() else g.toString()
+
+        // Rule 2 — fast fall or low: scale to how low AND how fast.
+        if (g < LOW_MG_DL || falling <= -FAST_FALL_MG_DL_PER_MIN) {
+            val grams = when {
+                g < 55 -> 30
+                g < 70 -> 20
+                else -> 15 // fast fall at ~85
+            }
+            val extra = if (falling <= -3.0) " и не добавляй ещё через 10 минут «просто потому»" else ""
+            return Advice(
                 Kind.TREAT_LOW,
-                "Глюкоза $glucoseMmolL — съешь 15 г быстрых углеводов и подожди 15 мин, потом проверь снова",
+                "Глюкоза ${fmt()} и падает ${"%.1f".format(falling)} мг/дл/мин — " +
+                    "съешь $grams г быстрых углеводов и перепроверь через 10 мин$extra",
             )
-            // A fresh meal bolus with glucose in/near target: the classic 15-minute gap.
-            bolusMinutesAgo != null && bolusMinutesAgo < 15 && glucoseMmolL < TARGET_MMOL -> Advice(
+        }
+
+        // Rule 3 — insulin hasn't peaked yet: don't stack a correction.
+        if (bolusMinutesAgo != null && bolusMinutesAgo < NO_STACK_MINUTES && !bolusPeaked && g > 180) {
+            return Advice(
+                Kind.NO_STACKING,
+                "Инсулин ещё не достиг пика — не добавляй коррекцию раньше 3 часов. Лучше прогуляйся",
+            )
+        }
+
+        // Rule 1 — pre-bolus: the first two digits of mg/dL are the minutes.
+        val waitMin = g / 10
+        return when {
+            g < FLAT_LIMIT_MG_DL && kotlin.math.abs(falling) < 0.5 -> Advice(
                 Kind.WAIT_TO_EAT,
-                "Укол сделан — подожди ~15 мин прежде чем есть",
-            )
-            glucoseMmolL >= HIGH_MMOL -> Advice(
-                Kind.WAIT_FOR_FALL,
-                "Глюкоза $glucoseMmolL — сначала дождись снижения, потом делай укол на еду",
-            )
-            glucoseMmolL >= ELEVATED_MMOL -> Advice(
-                Kind.WAIT_TO_EAT,
-                "Глюкоза $glucoseMmolL — укол сейчас, ешь через ~45 мин",
-            )
-            glucoseMmolL >= TARGET_MMOL -> Advice(
-                Kind.WAIT_TO_EAT,
-                "Глюкоза $glucoseMmolL — укол сейчас, ешь через ~30 мин",
+                "Глюкоза ${fmt()} и ровная — укол можно вместе с едой",
             )
             bolusMinutesAgo != null && bolusMinutesAgo < 15 -> Advice(
                 Kind.WAIT_TO_EAT,
-                "Укол сделан — подожди ~15 мин прежде чем есть",
+                "Укол сделан — жди ещё ~${(waitMin - bolusMinutesAgo).coerceAtLeast(0)} мин прежде чем есть",
             )
             else -> Advice(
                 Kind.WAIT_TO_EAT,
-                "Глюкоза в норме — можно делать укол и есть через ~15 мин",
+                "Глюкоза ${fmt()} — укол сейчас, ешь через ~$waitMin мин",
             )
         }
     }
 
-    /** mmol/L → mg/dL (helper for callers holding mg/dL). */
-    fun mmolToMgDl(mmolL: Double): Double = mmolL * MG_PER_MMOL
-
     /** mg/dL → mmol/L rounded to 0.1 for display. */
-    fun mgDlToMmol(mgDl: Double): Double = (mgDl / MG_PER_MMOL * 10).roundToInt() / 10.0
+    fun mgDlToMmol(mgDl: Double): Double = (mgDl / 18.0182 * 10).roundToInt() / 10.0
+
+    /** mmol/L → mg/dL. */
+    fun mmolToMgDl(mmolL: Double): Double = mmolL * 18.0182
 }
