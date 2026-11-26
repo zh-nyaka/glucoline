@@ -129,7 +129,7 @@ internal fun InsulinTab(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${profile?.name ?: dose.profileId}",
+                        "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${profile?.nameEn ?: dose.profileId}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(TimeFormat.dateTime(dose.injectedAt), style = MaterialTheme.typography.bodySmall)
@@ -165,7 +165,7 @@ internal fun MealsTab(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${meal.kind.label}",
+                        "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${meal.kind.labelEn}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -463,7 +463,7 @@ internal fun InsulinEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = selectedId == profile.id, onClick = null)
-                            Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                            Text(profile.nameEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -558,7 +558,7 @@ internal fun MealEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = kind == k, onClick = null)
-                        Text(k.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                        Text(k.labelEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
                 Text(

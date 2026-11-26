@@ -21,6 +21,8 @@ import java.time.format.DateTimeFormatter
 class MeasurementCsvExporter(
     private val dialect: CsvDialect = CsvDialect.STANDARD,
     private val fallbackZone: ZoneId = ZoneId.systemDefault(),
+    /** Locale for the display column (owner request 2026-11-26: dates in the app's language). */
+    private val locale: java.util.Locale = java.util.Locale.getDefault(),
 ) {
     fun write(measurements: List<Measurement>, out: Writer) {
         require(measurements.none { it.sourceType == MeasurementSource.DEMO }) { "demo data cannot be exported" }
@@ -35,6 +37,11 @@ class MeasurementCsvExporter(
                     m.id.toString(),
                     DateTimeFormatter.ISO_INSTANT.format(m.measuredAt),
                     DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(m.measuredAt.atOffset(offset)),
+                    // Owner request 2026-11-26: human-readable date in the app's locale
+                    // (ru → "26.11.2026 14:30", en → "Nov 26, 2026 2:30 PM").
+                    m.measuredAt.atZone(fallbackZone).format(
+                        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withLocale(locale),
+                    ),
                     DateTimeFormatter.ISO_INSTANT.format(m.receivedAt),
                     number(m.valueMgDl),
                     number(GlucoseUnit.MMOL_L.fromMgDl(m.valueMgDl)),
@@ -68,6 +75,7 @@ class MeasurementCsvExporter(
             "id",
             "measured_at_utc",
             "measured_at_local",
+            "measured_at_display",
             "received_at_utc",
             "value_mg_dl",
             "value_mmol_l",

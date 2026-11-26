@@ -58,6 +58,8 @@ class SettingsViewModel(
     private val rotatePseudonymSalt: () -> Unit,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** App locale for the CSV display column (owner request 2026-11-26). */
+    private val locale: () -> java.util.Locale = { java.util.Locale.getDefault() },
 ) : ViewModel() {
     private val range = MutableStateFlow(
         clock.instant().atZone(zone()).toLocalDate().let { today -> ExportRange(today.minusDays(29), today) },
@@ -102,7 +104,7 @@ class SettingsViewModel(
             val rows = exportable(repository.between(r.start(z), r.end(z)), r)
             documents.write(target) { out ->
                 val writer = OutputStreamWriter(out, Charsets.UTF_8)
-                MeasurementCsvExporter(dialect, z).write(rows, writer)
+                MeasurementCsvExporter(dialect, z, locale()).write(rows, writer)
                 writer.flush()
             }
             rows.size

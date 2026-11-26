@@ -57,6 +57,8 @@ data class InsulinProfile(
     val id: String,
     /** Display name in ru. */
     val name: String,
+    /** Display name in en (owner request 2026-11-26). */
+    val nameEn: String = name,
     val kind: InsulinKind,
     val peakMinutes: Int,
     val durationMinutes: Int,
@@ -80,28 +82,32 @@ data class InsulinDose(
 object InsulinCatalog {
     val all: List<InsulinProfile> = listOf(
         // Rapid analogs — LoopKit presets / SPC data.
-        InsulinProfile("fiasp", "Фиасп (сверхбыстрый аспарт)", InsulinKind.RAPID, peakMinutes = 55, durationMinutes = 360),
-        InsulinProfile("aspart", "НовоРапид (аспарт)", InsulinKind.RAPID, peakMinutes = 75, durationMinutes = 360),
-        InsulinProfile("humalog", "Хумалог (лизпро)", InsulinKind.RAPID, peakMinutes = 70, durationMinutes = 360),
-        InsulinProfile("apidra", "Апидра (глулизин)", InsulinKind.RAPID, peakMinutes = 65, durationMinutes = 360),
-        InsulinProfile("rinfast", "РинФаст (аспарт)", InsulinKind.RAPID, peakMinutes = 70, durationMinutes = 360),
+        InsulinProfile("fiasp", "Фиасп (сверхбыстрый аспарт)", "Fiasp (ultra-fast aspart)", InsulinKind.RAPID, peakMinutes = 55, durationMinutes = 360),
+        InsulinProfile("aspart", "НовоРапид (аспарт)", "NovoRapid (aspart)", InsulinKind.RAPID, peakMinutes = 75, durationMinutes = 360),
+        InsulinProfile("humalog", "Хумалог (лизпро)", "Humalog (lispro)", InsulinKind.RAPID, peakMinutes = 70, durationMinutes = 360),
+        InsulinProfile("apidra", "Апидра (глулизин)", "Apidra (glulisine)", InsulinKind.RAPID, peakMinutes = 65, durationMinutes = 360),
+        InsulinProfile("rinfast", "РинФаст (аспарт)", "RinFast (aspart)", InsulinKind.RAPID, peakMinutes = 70, durationMinutes = 360),
         // Short plain human insulins.
-        InsulinProfile("actrapid", "Актрапид НМ (человеческий короткий)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
-        InsulinProfile("rinsulin-r", "Ринсулин Р (человеческий короткий)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
-        InsulinProfile("rosinsulin-r", "Росинсулин Р (человеческий короткий)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
+        InsulinProfile("actrapid", "Актрапид НМ (человеческий короткий)", "Actrapid HM (human short)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
+        InsulinProfile("rinsulin-r", "Ринсулин Р (человеческий короткий)", "Rinsulin R (human short)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
+        InsulinProfile("rosinsulin-r", "Росинсулин Р (человеческий короткий)", "Rosinsulin R (human short)", InsulinKind.SHORT, peakMinutes = 150, durationMinutes = 480),
         // NPH intermediates.
-        InsulinProfile("nph", "Протафан / Хумулин НПХ", InsulinKind.INTERMEDIATE, peakMinutes = 300, durationMinutes = 960),
-        InsulinProfile("rinsulin-nph", "Ринсулин НПХ", InsulinKind.INTERMEDIATE, peakMinutes = 300, durationMinutes = 960),
+        InsulinProfile("nph", "Протафан / Хумулин НПХ", "Protaphane / Humulin NPH", InsulinKind.INTERMEDIATE, peakMinutes = 300, durationMinutes = 960),
+        InsulinProfile("rinsulin-nph", "Ринсулин НПХ", "Rinsulin NPH", InsulinKind.INTERMEDIATE, peakMinutes = 300, durationMinutes = 960),
         // Long basals.
-        InsulinProfile("lantus", "Лантус (гларгин U100)", InsulinKind.LONG, peakMinutes = 300, durationMinutes = 1440),
-        InsulinProfile("toujeo", "Туджео (гларгин U300)", InsulinKind.LONG, peakMinutes = 420, durationMinutes = 1920),
-        InsulinProfile("levemir", "Левемир (детемир)", InsulinKind.LONG, peakMinutes = 300, durationMinutes = 1200),
-        InsulinProfile("tresiba", "Тресиба (деглудек)", InsulinKind.LONG, peakMinutes = 540, durationMinutes = 2520),
+        InsulinProfile("lantus", "Лантус (гларгин U100)", "Lantus (glargine U100)", InsulinKind.LONG, peakMinutes = 300, durationMinutes = 1440),
+        InsulinProfile("toujeo", "Туджео (гларгин U300)", "Toujeo (glargine U300)", InsulinKind.LONG, peakMinutes = 420, durationMinutes = 1920),
+        InsulinProfile("levemir", "Левемир (детемир)", "Levemir (detemir)", InsulinKind.LONG, peakMinutes = 300, durationMinutes = 1200),
+        InsulinProfile("tresiba", "Тресиба (деглудек)", "Tresiba (degludec)", InsulinKind.LONG, peakMinutes = 540, durationMinutes = 2520),
     )
 
     private val byId = all.associateBy { it.id }
 
     fun byId(id: String): InsulinProfile? = byId[id]
+
+    /** Display name in the given language (owner request 2026-11-26). */
+    fun displayName(id: String, english: Boolean): String =
+        byId[id]?.let { if (english) it.nameEn else it.name } ?: id
 
     /** Stable color index for a profile (same insulin = same color on the chart). */
     fun colorIndex(id: String): Int = all.indexOfFirst { it.id == id }.let { if (it < 0) 0 else it }

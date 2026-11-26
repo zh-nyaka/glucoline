@@ -444,7 +444,7 @@ private fun CurveLegend(curves: List<org.universalcgm.core.charts.ActivityCurve>
             val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) CarbCurveColors else InsulinCurveColors
             val color = palette[curve.colorIndex % palette.size]
             val label = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
-                stringResource(R.string.legend_carbs, org.universalcgm.core.model.CarbKind.entries[curve.colorIndex].label)
+                stringResource(R.string.legend_carbs, org.universalcgm.core.model.CarbKind.entries[curve.colorIndex].labelEn)
             } else {
                 curve.name
             }
@@ -588,7 +588,7 @@ private fun InsulinDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         RadioButton(selected = false, onClick = null)
-                                        Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                                        Text(profile.nameEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }
                             }
@@ -732,7 +732,7 @@ private fun CarbDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = kind == k, onClick = null)
-                            Text(k.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                            Text(k.labelEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                     Text(

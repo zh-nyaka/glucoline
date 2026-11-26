@@ -48,7 +48,7 @@ class ExportTest {
         assertEquals(MeasurementCsvExporter.HEADER.joinToString(","), lines[0])
         assertEquals(
             "1,00000000-0000-0000-0000-000000000001,2026-11-24T09:30:00Z,2026-11-24T12:30:00+03:00," +
-                "2026-11-24T09:31:05Z,100.9,5.6,MANUAL_METER,CAPILLARY_BLOOD,manual,,UNVERIFIED,,",
+                "24.11.2026 12:30,2026-11-24T09:31:05Z,100.9,5.6,MANUAL_METER,CAPILLARY_BLOOD,manual,,UNVERIFIED,,",
             lines[1],
         )
     }

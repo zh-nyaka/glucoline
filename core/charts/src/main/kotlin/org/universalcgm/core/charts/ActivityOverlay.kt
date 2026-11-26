@@ -69,7 +69,7 @@ object ActivityOverlayBuilder {
             curve(
                 entryId = dose.id,
                 family = CurveFamily.INSULIN,
-                name = profile.name,
+                name = profile.nameEn,
                 colorIndex = InsulinCatalog.colorIndex(profile.id),
                 amount = dose.units,
                 at = dose.injectedAt,

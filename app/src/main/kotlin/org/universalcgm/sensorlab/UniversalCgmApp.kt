@@ -137,6 +137,10 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             documents = container.documents,
                             rotatePseudonymSalt = container.saltStore::rotate,
                             clock = container.clock,
+                            locale = {
+                                if (container.language.language() == "en") java.util.Locale.ENGLISH
+                                else java.util.Locale("ru")
+                            },
                         )
                     },
                     appVersion = appVersion,

@@ -21,13 +21,18 @@ enum class CarbKind(
     val id: String,
     /** Display name in ru. */
     val label: String,
+    /** Display name in en (owner request 2026-11-26). */
+    val labelEn: String = label,
     val peakMinutes: Int,
     val durationMinutes: Int,
 ) {
-    FAST("fast", "быстрые", peakMinutes = 30, durationMinutes = 120),
-    MEDIUM("medium", "средние", peakMinutes = 60, durationMinutes = 210),
-    SLOW("slow", "медленные", peakMinutes = 120, durationMinutes = 300),
+    FAST("fast", "быстрые", "fast", peakMinutes = 30, durationMinutes = 120),
+    MEDIUM("medium", "средние", "medium", peakMinutes = 60, durationMinutes = 210),
+    SLOW("slow", "медленные", "slow", peakMinutes = 120, durationMinutes = 300),
 }
+
+/** Display label in the given language. */
+fun CarbKind.displayLabel(english: Boolean): String = if (english) labelEn else label
 
 /** One recorded meal: grams of carbs + the speed class + optional protein/fat (TD1 system 03). */
 data class CarbMeal(
@@ -121,10 +126,12 @@ object CarbAction {
 }
 
 /** Workout type for the advice engine (TD1 system 05). */
-enum class WorkoutType(val label: String) {
-    CARDIO("кардио"),
-    LIFTING("силовая"),
+enum class WorkoutType(val label: String, val labelEn: String = label) {
+    CARDIO("кардио", "cardio"),
+    LIFTING("силовая", "lifting"),
 }
+
+fun WorkoutType.displayLabel(english: Boolean): String = if (english) labelEn else label
 
 /** The last recorded workout (kept in prefs, not a full history). */
 data class Workout(
