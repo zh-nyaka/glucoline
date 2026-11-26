@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package org.universalcgm.features.dashboard
 
 import androidx.compose.foundation.background
@@ -140,7 +142,7 @@ fun DashboardScreen(
                         )
                     }
                 }
-                OverlayLegend(s, viewModel::deleteInsulinDose, viewModel::deleteCarbMeal)
+                CurveLegend(s.overlayLegend)
             }
             SummaryRow(s, rowCard)
             belowCards()
@@ -300,7 +302,7 @@ private fun TirRingCard(s: DashboardUiState, modifier: Modifier = Modifier) {
         Column(
             Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Box(Modifier.size(60.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 val track = MaterialTheme.colorScheme.surfaceVariant
@@ -353,9 +355,8 @@ private fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) {
         Column(
             Modifier.fillMaxSize().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            Spacer(Modifier.height(6.dp))
             Text(stringResource(R.string.sensor_card_title), style = MaterialTheme.typography.labelSmall)
             if (wear.remainingMinutes > 0) {
                 val days = wear.remainingMinutes / 1440
@@ -371,59 +372,36 @@ private fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) {
 }
 
 /**
- * The legend under the chart (owner: "условные обозначения подписаны"): one line per
- * visible curve with its color dot, amount, peak time and end time; a delete button per
- * entry.
+ * The compact color legend (owner request 2026-11-26: no data lines under the chart —
+ * the lists live in «Данные»; here only WHICH COLOR MEANS WHAT: one dot + label per
+ * distinct curve color in the window).
  */
 @Composable
-private fun OverlayLegend(
-    s: DashboardUiState,
-    onDeleteInsulin: (java.util.UUID) -> Unit,
-    onDeleteCarbs: (java.util.UUID) -> Unit,
-) {
-    s.overlayLegend.forEach { curve ->
-        val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) CarbCurveColors else InsulinCurveColors
-        val color = palette[curve.colorIndex % palette.size]
-        val amountLabel = if (curve.amount == curve.amount.toInt().toDouble()) {
-            "${curve.amount.toInt()}"
-        } else {
-            String.format(java.util.Locale.getDefault(), "%.1f", curve.amount)
-        }
-        val unit = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
-            stringResource(R.string.carbs_unit)
-        } else {
-            stringResource(R.string.insulin_unit)
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(10.dp)
-                    .background(color, androidx.compose.foundation.shape.CircleShape),
-            )
-            Text(
-                stringResource(
-                    R.string.overlay_legend_line,
-                    curve.name,
-                    amountLabel,
-                    unit,
-                    TimeFormat.time(curve.peakAt),
-                    TimeFormat.time(curve.endAt),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = {
-                if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
-                    onDeleteCarbs(curve.entryId)
-                } else {
-                    onDeleteInsulin(curve.entryId)
-                }
-            }) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.insulin_delete), modifier = Modifier.size(18.dp))
+private fun CurveLegend(curves: List<org.universalcgm.core.charts.ActivityCurve>) {
+    if (curves.isEmpty()) return
+    val entries = curves
+        .groupBy { it.family to it.colorIndex }
+        .entries
+        .sortedBy { it.key.first.ordinal * 100 + it.key.second }
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        entries.forEach { (_, group) ->
+            val curve = group.first()
+            val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) CarbCurveColors else InsulinCurveColors
+            val color = palette[curve.colorIndex % palette.size]
+            val label = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
+                stringResource(R.string.legend_carbs, org.universalcgm.core.model.CarbKind.entries[curve.colorIndex].label)
+            } else {
+                curve.name
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(color, androidx.compose.foundation.shape.CircleShape),
+                )
+                Text(label, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -448,11 +426,22 @@ private fun InsulinDialog(
     var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
     var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
     var useNow by remember { mutableStateOf(true) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(stringResource(if (bolus) R.string.insulin_add_bolus else R.string.insulin_add_basal))
+            // Owner request 2026-11-26: ✕ closes the dialog (no «Отмена» button).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (bolus) R.string.insulin_add_bolus else R.string.insulin_add_basal),
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dialog_close))
+                }
+            }
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
@@ -483,16 +472,13 @@ private fun InsulinDialog(
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
                 }
+                // Owner request 2026-11-26: time via PICKERS (no ±15 min steppers).
                 if (!useNow) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { dateState = dateState.minusDays(1) }) { Text(stringResource(R.string.time_day_minus)) }
-                        TextButton(onClick = {}) { Text(dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))) }
-                        OutlinedButton(onClick = { dateState = dateState.plusDays(1) }) { Text(stringResource(R.string.time_day_plus)) }
+                    OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { timeState = timeState.minusMinutes(15) }) { Text(stringResource(R.string.time_minus_15)) }
-                        TextButton(onClick = {}) { Text(timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))) }
-                        OutlinedButton(onClick = { timeState = timeState.plusMinutes(15) }) { Text(stringResource(R.string.time_plus_15)) }
+                    OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
                     }
                 }
                 // The picker — only when Настройки has no default for this kind.
@@ -553,10 +539,14 @@ private fun InsulinDialog(
                 }
             }) { Text(stringResource(R.string.insulin_save)) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.insulin_cancel)) }
-        },
     )
+
+    if (showDatePicker) {
+        DatePickerHost(initial = dateState) { d -> dateState = d; showDatePicker = false }
+    }
+    if (showTimePicker) {
+        TimePickerHost(initial = timeState) { t -> timeState = t; showTimePicker = false }
+    }
 }
 
 /**
@@ -575,10 +565,19 @@ private fun CarbDialog(
     var useNow by remember { mutableStateOf(true) }
     var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
     var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.carbs_add_button)) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.carbs_add_button), modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dialog_close))
+                }
+            }
+        },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -607,16 +606,13 @@ private fun CarbDialog(
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
                 }
+                // Owner request 2026-11-26: time via PICKERS.
                 if (!useNow) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { dateState = dateState.minusDays(1) }) { Text(stringResource(R.string.time_day_minus)) }
-                        TextButton(onClick = {}) { Text(dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))) }
-                        OutlinedButton(onClick = { dateState = dateState.plusDays(1) }) { Text(stringResource(R.string.time_day_plus)) }
+                    OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { timeState = timeState.minusMinutes(15) }) { Text(stringResource(R.string.time_minus_15)) }
-                        TextButton(onClick = {}) { Text(timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))) }
-                        OutlinedButton(onClick = { timeState = timeState.plusMinutes(15) }) { Text(stringResource(R.string.time_plus_15)) }
+                    OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -691,9 +687,49 @@ private fun CarbDialog(
                 }
             }) { Text(stringResource(R.string.insulin_save)) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.insulin_cancel)) }
+    )
+
+    if (showDatePicker) {
+        DatePickerHost(initial = dateState) { d -> dateState = d; showDatePicker = false }
+    }
+    if (showTimePicker) {
+        TimePickerHost(initial = timeState) { t -> timeState = t; showTimePicker = false }
+    }
+}
+
+/** The date picker (same pattern as the glucose editor in «Данные»). */
+@Composable
+private fun DatePickerHost(initial: java.time.LocalDate, onPick: (java.time.LocalDate) -> Unit) {
+    val todayUtcMs = remember { java.time.LocalDate.now().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }
+    val picker = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtcMs
         },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = { onPick(initial) },
+        confirmButton = {
+            TextButton(onClick = {
+                picker.selectedDateMillis?.let { ms ->
+                    onPick(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate())
+                } ?: onPick(initial)
+            }) { Text(stringResource(R.string.dialog_ok)) }
+        },
+        dismissButton = { TextButton(onClick = { onPick(initial) }) { Text(stringResource(R.string.dialog_cancel)) } },
+    ) { androidx.compose.material3.DatePicker(picker) }
+}
+
+@Composable
+private fun TimePickerHost(initial: java.time.LocalTime, onPick: (java.time.LocalTime) -> Unit) {
+    val picker = androidx.compose.material3.rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = { onPick(initial) },
+        text = { androidx.compose.material3.TimePicker(picker) },
+        confirmButton = {
+            TextButton(onClick = { onPick(java.time.LocalTime.of(picker.hour, picker.minute)) }) { Text(stringResource(R.string.dialog_ok)) }
+        },
+        dismissButton = { TextButton(onClick = { onPick(initial) }) { Text(stringResource(R.string.dialog_cancel)) } },
     )
 }
 

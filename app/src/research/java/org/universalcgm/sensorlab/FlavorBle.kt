@@ -264,10 +264,16 @@ object FlavorBle {
         org.universalcgm.sensorlab.DashboardForgetSensor(container)
     }
 
-    /** Research-only Libre 2 block in Настройки (owner redesign 2026-11-26). */
+    /** Research-only Libre 2 block on the «Диабет» tab of Настройки (owner 2026-11-26). */
     @Composable
-    fun SettingsSection(container: AppContainer) {
+    fun SettingsSectionDiabetes(container: AppContainer) {
         org.universalcgm.sensorlab.Libre2SettingsSection(container)
+    }
+
+    /** Research-only phone-setup checklist on the «Телефон» tab of Настройки. */
+    @Composable
+    fun SettingsSectionPhone() {
+        org.universalcgm.sensorlab.PhoneSettingsSection()
     }
 
     /** Calibration pairs as "raw,meter,minute;…" — trivial to audit, nothing fancy. */

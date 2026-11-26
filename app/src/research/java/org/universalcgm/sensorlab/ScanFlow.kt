@@ -3,6 +3,7 @@ package org.universalcgm.sensorlab
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -174,9 +175,9 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
         modifier = modifier,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(10.dp),
+            Modifier.fillMaxWidth().fillMaxHeight().padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             if (enableArming.pending) {
                 CircularProgressIndicator(Modifier.heightIn(max = 28.dp))

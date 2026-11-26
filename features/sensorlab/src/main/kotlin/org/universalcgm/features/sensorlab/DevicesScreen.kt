@@ -70,18 +70,30 @@ class DevicesViewModel(private val registry: DriverRegistry) : ViewModel() {
 @Composable
 fun DevicesScreen(
     viewModel: DevicesViewModel,
-    /** The passive sensor diagnostics (NFC/BLE discovery, event log) moved here from the
-     *  removed SensorLab tab (owner redesign 2026-11-26). */
     diagnostics: @Composable () -> Unit = {},
+) {
+    ScreenScaffold(title = stringResource(R.string.devices_title)) { padding ->
+        DevicesContent(viewModel, diagnostics, Modifier.padding(padding))
+    }
+}
+
+/**
+ * The devices list + diagnostics, hosted by the «Устройства» tab in Настройки since the
+ * bottom-nav tab was removed (owner request 2026-11-26).
+ */
+@Composable
+fun DevicesContent(
+    viewModel: DevicesViewModel,
+    diagnostics: @Composable () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val states by viewModel.states.collectAsStateWithLifecycle()
     val reports by viewModel.reports.collectAsStateWithLifecycle()
-    ScreenScaffold(title = stringResource(R.string.devices_title)) { padding ->
-        LazyColumn(
-            modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
             item { diagnostics() }
             items(viewModel.drivers, key = { it.descriptor.driverId }) { driver ->
                 DriverCard(
@@ -103,7 +115,6 @@ fun DevicesScreen(
                     }
                 }
             }
-        }
     }
 }
 

@@ -56,4 +56,10 @@
     <string name="time_day_plus">＋1 д</string>
     <string name="time_minus_15">−15 м</string>
     <string name="time_plus_15">＋15 м</string>
+    <string name="legend_carbs">углеводы %1$s</string>
+    <string name="dialog_close">закрыть</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Отмена</string>
+    <string name="editor_date">Дата: %1$s</string>
+    <string name="editor_time">Время: %1$s</string>
 </resources>

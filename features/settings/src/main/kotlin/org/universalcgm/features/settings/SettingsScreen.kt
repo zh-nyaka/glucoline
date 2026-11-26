@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -60,11 +63,15 @@ import java.time.format.FormatStyle
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     appVersion: String,
-    /** Research builds add the Libre 2 block (receive mode, calibration, alarms, phone
-     *  setup) here — owner redesign 2026-11-26. */
-    researchContent: @Composable () -> Unit = {},
+    /** Research builds add the Libre 2 block (receive mode, calibration, alarms) on the
+     *  «Диабет» tab — owner redesign 2026-11-26. */
+    researchDiabetes: @Composable () -> Unit = {},
+    /** Research builds add the phone-setup checklist on the «Телефон» tab. */
+    researchPhone: @Composable () -> Unit = {},
     /** The insulin defaults picker (owner feature 2026-11-26). */
     insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
+    /** The devices list + diagnostics, hosted on the «Устройства» tab (owner 2026-11-26). */
+    devicesContent: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -86,58 +93,89 @@ fun SettingsScreen(
         uri?.let { viewModel.export(it.toString()) }
     }
 
+    // Owner request 2026-11-26: three tabs — diabetes settings first, phone/system
+    // second, devices (moved from the removed bottom-nav tab) third.
+    var settingsTab by rememberSaveable { mutableStateOf(0) }
+
     ScreenScaffold(title = stringResource(R.string.settings_title), snackbarHostState = snackbar) { padding ->
-        Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            researchContent()
-            HorizontalDivider()
-
-            if (insulinSelection != null) {
-                InsulinSection(insulinSelection)
-                HorizontalDivider()
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            TabRow(selectedTabIndex = settingsTab) {
+                listOf(
+                    R.string.settings_tab_diabetes,
+                    R.string.settings_tab_phone,
+                    R.string.settings_tab_devices,
+                ).forEachIndexed { i, res ->
+                    Tab(
+                        selected = settingsTab == i,
+                        onClick = { settingsTab = i },
+                        text = { Text(stringResource(res), maxLines = 1) },
+                    )
+                }
             }
+            when (settingsTab) {
+                // Diabetes: units, target range, insulins, Libre 2 (research).
+                0 -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    researchDiabetes()
+                    HorizontalDivider()
 
-            TargetRangeSection(state, viewModel)
-            HorizontalDivider()
+                    if (insulinSelection != null) {
+                        InsulinSection(insulinSelection)
+                        HorizontalDivider()
+                    }
 
-            Section(stringResource(R.string.units_title))
-            Column(Modifier.selectableGroup()) {
-                RadioRow(stringResource(R.string.units_mmol), state.settings.unit == GlucoseUnit.MMOL_L) { viewModel.setUnit(GlucoseUnit.MMOL_L) }
-                RadioRow(stringResource(R.string.units_mg), state.settings.unit == GlucoseUnit.MG_DL) { viewModel.setUnit(GlucoseUnit.MG_DL) }
+                    TargetRangeSection(state, viewModel)
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.units_title))
+                    Column(Modifier.selectableGroup()) {
+                        RadioRow(stringResource(R.string.units_mmol), state.settings.unit == GlucoseUnit.MMOL_L) { viewModel.setUnit(GlucoseUnit.MMOL_L) }
+                        RadioRow(stringResource(R.string.units_mg), state.settings.unit == GlucoseUnit.MG_DL) { viewModel.setUnit(GlucoseUnit.MG_DL) }
+                    }
+                }
+                // Phone: permissions + system settings.
+                1 -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    researchPhone()
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.demo_title))
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = state.settings.demoMode,
+                            role = Role.Switch,
+                            onValueChange = viewModel::setDemoMode,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.demo_body), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Switch(checked = state.settings.demoMode, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp))
+                    }
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.export_title))
+                    ExportSection(state, viewModel) { exportLauncher.launch(viewModel.suggestedFileName()) }
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.privacy_title))
+                    Text(stringResource(R.string.privacy_body), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = viewModel::rotatePseudonyms) { Text(stringResource(R.string.privacy_rotate)) }
+                    OutlinedButton(onClick = { confirmDelete = true }, enabled = state.totalCount > 0) {
+                        Text(stringResource(R.string.privacy_delete_all))
+                    }
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.about_title))
+                    Text(stringResource(R.string.about_version, appVersion), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.about_guide), style = MaterialTheme.typography.bodySmall)
+                }
+                // Devices: the former bottom-nav tab content.
+                else -> devicesContent()
             }
-            HorizontalDivider()
-
-            Section(stringResource(R.string.demo_title))
-            Row(
-                Modifier.fillMaxWidth().toggleable(
-                    value = state.settings.demoMode,
-                    role = Role.Switch,
-                    onValueChange = viewModel::setDemoMode,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.demo_body), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = state.settings.demoMode, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp))
-            }
-            HorizontalDivider()
-
-            Section(stringResource(R.string.export_title))
-            ExportSection(state, viewModel) { exportLauncher.launch(viewModel.suggestedFileName()) }
-            HorizontalDivider()
-
-            Section(stringResource(R.string.privacy_title))
-            Text(stringResource(R.string.privacy_body), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = viewModel::rotatePseudonyms) { Text(stringResource(R.string.privacy_rotate)) }
-            OutlinedButton(onClick = { confirmDelete = true }, enabled = state.totalCount > 0) {
-                Text(stringResource(R.string.privacy_delete_all))
-            }
-            HorizontalDivider()
-
-            Section(stringResource(R.string.about_title))
-            Text(stringResource(R.string.about_version, appVersion), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.about_guide), style = MaterialTheme.typography.bodySmall)
         }
     }
 

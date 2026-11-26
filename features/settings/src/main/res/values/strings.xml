@@ -53,4 +53,7 @@
     <string name="insulin_basal">Базальный</string>
     <string name="insulin_not_selected">не выбран</string>
     <string name="insulin_dialog_close">Закрыть</string>
+    <string name="settings_tab_diabetes">Диабет</string>
+    <string name="settings_tab_phone">Телефон</string>
+    <string name="settings_tab_devices">Устройства</string>
 </resources>

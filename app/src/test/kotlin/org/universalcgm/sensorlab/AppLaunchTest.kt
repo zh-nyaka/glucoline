@@ -33,16 +33,12 @@ class AppLaunchTest {
         compose.onNodeWithText("Данные").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Поиск по заметке, значению или дате").fetchSemanticsNodes().isNotEmpty() }
 
+        // Devices moved INTO settings (owner request 2026-11-26): open Настройки → Устройства.
+        compose.onNodeWithText("Настройки").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Единицы").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Устройства").performClick()
-        // The passive diagnostics (and the report) live on the Devices tab since the
-        // SensorLab tab was removed (owner redesign 2026-11-26); they may be off-screen
-        // in the small test viewport: scroll to them.
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Bluetooth LE"))
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Bluetooth LE").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("FreeStyle Libre 2"))
         compose.waitUntil(5_000) { compose.onAllNodesWithText("FreeStyle Libre 2").fetchSemanticsNodes().isNotEmpty() }
-
-        compose.onNodeWithText("Настройки").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Единицы").fetchSemanticsNodes().isNotEmpty() }
     }
 }

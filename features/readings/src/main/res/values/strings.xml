@@ -34,7 +34,7 @@
     <string name="tab_cgm">CGM</string>
     <string name="tab_insulin">Инсулин</string>
     <string name="tab_meals">Еда</string>
-    <string name="tab_ratio">Коэффициент</string>
+    <string name="tab_ratio">Угл. коэф.</string>
     <string name="tab_cgm_empty">Данных CGM пока нет — запустите приём на главной.</string>
     <string name="tab_insulin_empty">Инъекций нет. Кнопки «＋ Болюсный» / «＋ Базальный» — на главной, здесь — «Добавить».</string>
     <string name="tab_meals_empty">Приёмов пищи нет. Кнопка «＋ Еда» — на главной.</string>
@@ -66,4 +66,5 @@
     <string name="carbs_grams_invalid">Введите число от 1 до 500</string>
     <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>
     <string name="carbs_unit">г</string>
+    <string name="dialog_close">закрыть</string>
 </resources>

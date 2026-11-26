@@ -46,7 +46,7 @@ import org.universalcgm.features.dashboard.DashboardScreen
 import org.universalcgm.features.dashboard.DashboardViewModel
 import org.universalcgm.features.readings.ReadingsScreen
 import org.universalcgm.features.readings.ReadingsViewModel
-import org.universalcgm.features.sensorlab.DevicesScreen
+import org.universalcgm.features.sensorlab.DevicesContent
 import org.universalcgm.features.sensorlab.DevicesViewModel
 import org.universalcgm.features.sensorlab.SensorDiagnostics
 import org.universalcgm.features.sensorlab.SensorLabViewModel
@@ -56,7 +56,6 @@ import org.universalcgm.features.settings.SettingsViewModel
 private enum class Destination(val route: String, val label: Int, val icon: ImageVector) {
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Home),
     READINGS("readings", R.string.nav_readings, Icons.AutoMirrored.Filled.List),
-    DEVICES("devices", R.string.nav_devices, Icons.Filled.Info),
     SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings),
 }
 
@@ -127,25 +126,6 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                     },
                 )
             }
-            composable(Destination.DEVICES.route) {
-                // The passive sensor diagnostics live here since the SensorLab tab was
-                // removed (owner redesign 2026-11-26).
-                val sensorLabViewModel = viewModel {
-                    SensorLabViewModel(
-                        nfc = container.nfc,
-                        ble = container.ble,
-                        log = container.diagnosticLog,
-                        clock = container.clock,
-                        documents = container.documents,
-                        appVersion = appVersion,
-                        sdkInt = Build.VERSION.SDK_INT,
-                    )
-                }
-                DevicesScreen(
-                    viewModel { DevicesViewModel(container.drivers) },
-                    diagnostics = { SensorDiagnostics(sensorLabViewModel) },
-                )
-            }
             composable(Destination.SETTINGS.route) {
                 SettingsScreen(
                     viewModel {
@@ -158,8 +138,26 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                         )
                     },
                     appVersion = appVersion,
-                    researchContent = { FlavorBle.SettingsSection(container) },
+                    researchDiabetes = { FlavorBle.SettingsSectionDiabetes(container) },
+                    researchPhone = { FlavorBle.SettingsSectionPhone() },
                     insulinSelection = container.insulinSelection,
+                    devicesContent = {
+                        val sensorLabViewModel = viewModel {
+                            SensorLabViewModel(
+                                nfc = container.nfc,
+                                ble = container.ble,
+                                log = container.diagnosticLog,
+                                clock = container.clock,
+                                documents = container.documents,
+                                appVersion = appVersion,
+                                sdkInt = Build.VERSION.SDK_INT,
+                            )
+                        }
+                        DevicesContent(
+                            viewModel { DevicesViewModel(container.drivers) },
+                            diagnostics = { SensorDiagnostics(sensorLabViewModel) },
+                        )
+                    },
                 )
             }
         }

@@ -27,8 +27,14 @@ object ChartModelBuilder {
         maxGap: Duration = DEFAULT_MAX_GAP,
         /** Chart right edge; defaults to [now]. Panning shifts it into the past. */
         end: Instant = now,
+        /**
+         * Chart left edge; defaults to [end] minus the window. The dashboard overrides it
+         * so the insulin/food tail can extend the right edge WITHOUT sliding the window
+         * into the future (owner 2026-11-26: the boundary sits at the action end, not at
+         * the last glucose mark — the left edge stays anchored to the live window).
+         */
+        start: Instant = end.minus(window.duration),
     ): ChartModel {
-        val start = end.minus(window.duration)
         val visible = measurements.filter {
             it.sourceType in sources &&
                 it.qualityStatus != QualityStatus.INVALID &&

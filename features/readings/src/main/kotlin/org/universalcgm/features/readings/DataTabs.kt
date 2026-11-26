@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -291,7 +293,20 @@ internal fun InsulinEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (existing == null) R.string.insulin_add_bolus_short else R.string.insulin_edit_title)) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (existing == null) R.string.insulin_add_bolus_short else R.string.insulin_edit_title),
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.IconButton(onClick = onDismiss) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.dialog_close),
+                    )
+                }
+            }
+        },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -307,13 +322,12 @@ internal fun InsulinEditorDialog(
                 if (error) {
                     Text(stringResource(R.string.insulin_units_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate = true }) {
-                        Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
-                    }
-                    OutlinedButton(onClick = { showTime = true }) {
-                        Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
-                    }
+                // Owner request 2026-11-26: date and time stacked one under another.
+                OutlinedButton(onClick = { showDate = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
+                }
+                OutlinedButton(onClick = { showTime = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
                 }
                 Text(
                     stringResource(R.string.insulin_pick_hint),
@@ -353,7 +367,6 @@ internal fun InsulinEditorDialog(
                         onSave(existing?.id, selectedId, units, at)
                     }
                 }) { Text(stringResource(R.string.editor_save)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) }
                 existing?.let { e ->
                     TextButton(onClick = { onDelete?.invoke(e.id) }) { Text(stringResource(R.string.editor_delete)) }
                 }
@@ -388,7 +401,20 @@ internal fun MealEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (existing == null) R.string.carbs_add_button else R.string.carbs_edit_title)) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (existing == null) R.string.carbs_add_button else R.string.carbs_edit_title),
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.IconButton(onClick = onDismiss) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.dialog_close),
+                    )
+                }
+            }
+        },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -404,13 +430,12 @@ internal fun MealEditorDialog(
                 if (error) {
                     Text(stringResource(R.string.carbs_grams_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showDate = true }) {
-                        Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
-                    }
-                    OutlinedButton(onClick = { showTime = true }) {
-                        Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
-                    }
+                // Owner request 2026-11-26: date and time stacked one under another.
+                OutlinedButton(onClick = { showDate = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
+                }
+                OutlinedButton(onClick = { showTime = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.editor_time, time.format(DateTimeFormatter.ofPattern("HH:mm"))))
                 }
                 CarbKind.entries.forEach { k ->
                     Row(
@@ -454,7 +479,6 @@ internal fun MealEditorDialog(
                         onSave(existing?.id, carbs, kind, foodName, date.atTime(time).atZone(ZoneId.systemDefault()).toInstant())
                     }
                 }) { Text(stringResource(R.string.editor_save)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_cancel)) }
                 existing?.let { e ->
                     TextButton(onClick = { onDelete?.invoke(e.id) }) { Text(stringResource(R.string.editor_delete)) }
                 }

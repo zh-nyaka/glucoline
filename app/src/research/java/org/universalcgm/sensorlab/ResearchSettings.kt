@@ -61,6 +61,11 @@ internal fun Libre2SettingsSection(container: AppContainer) {
         CalibrationSection(driver, unit)
         AlarmSection(driver, unit)
     }
+}
+
+/** The phone-setup checklist — the «Телефон» tab in Настройки (owner request 2026-11-26). */
+@Composable
+internal fun PhoneSettingsSection() {
     PhoneSetupCard()
 }
 

@@ -36,6 +36,11 @@ object FlavorBle {
 
     /** Research builds add the Libre 2 block to Настройки; the standard build shows nothing. */
     @Composable
-    fun SettingsSection(container: AppContainer) {
+    fun SettingsSectionDiabetes(container: AppContainer) {
+    }
+
+    /** Research builds add the phone checklist; the standard build shows nothing. */
+    @Composable
+    fun SettingsSectionPhone() {
     }
 }

@@ -220,7 +220,13 @@ class DashboardViewModel(
         val chartEnd = maxOf(liveEnd, tailEnd)
         val demoData = if (i.demoMode) demo.series(i.now.minus(TimeWindow.D7.duration), i.now) else emptyList()
         val visibleSources = if (i.demoMode) i.selected else i.selected - MeasurementSource.DEMO
-        val chart = ChartModelBuilder.build(i.persisted + demoData, i.window, i.now, i.unit, visibleSources, end = chartEnd)
+        val chart = ChartModelBuilder.build(
+            i.persisted + demoData, i.window, i.now, i.unit, visibleSources,
+            end = chartEnd,
+            // The left edge stays anchored to the LIVE window — the tail extension must
+            // never slide the view into the future (owner 2026-11-26).
+            start = liveEnd.minus(i.window.duration),
+        )
         // One synchronized time axis (owner request 2026-11-26): the action curves share
         // the glucose chart's domain; the tails clip at the window edge, and the full
         // peak/end times live in the legend lines.
