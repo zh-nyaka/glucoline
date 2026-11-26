@@ -128,6 +128,9 @@ class Libre2StreamService : Service() {
     /** Last logged digit state of the clock slot (null = nothing posted yet). */
     private var digitsShown: Boolean? = null
 
+    /** True while data is stale — drives the signal-loss alarm (owner 2026-11-26). */
+    private var signalLost = false
+
     @Volatile
     private var displayUnit: org.universalcgm.core.model.GlucoseUnit = org.universalcgm.core.model.GlucoseUnit.MMOL_L
 
@@ -176,6 +179,30 @@ class Libre2StreamService : Service() {
                     }
                 }
                 val manager = getSystemService(NotificationManager::class.java)
+                // Owner request 2026-11-26: a SEPARATE alarm for signal loss. When enabled
+                // in Настройки, data going stale raises an insistent alarm on its own
+                // channel (own melody); fresh data cancels it.
+                if (stale != signalLost) {
+                    signalLost = stale
+                    container.diagnosticLog.record(
+                        org.universalcgm.core.model.DiagnosticEvent(
+                            container.clock.instant(),
+                            org.universalcgm.core.model.DiagnosticCategory.BLE,
+                            if (stale) org.universalcgm.core.model.DiagnosticSeverity.WARNING
+                            else org.universalcgm.core.model.DiagnosticSeverity.INFO,
+                            if (stale) "ble.signal_lost" else "ble.signal_restored",
+                        ),
+                    )
+                    if (stale) {
+                        if (getSharedPreferences(RESEARCH_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                                .getBoolean(KEY_ALARM_SIGNAL_LOSS, false)
+                        ) {
+                            postSignalLossAlarm(lastFrame)
+                        }
+                    } else {
+                        manager.cancel(SIGNAL_LOSS_NOTIFICATION_ID)
+                    }
+                }
                 // Digit-state transitions, logged once per change: the next diagnostic
                 // report then says exactly when the clock slot got its digits and, if it
                 // lost them, WHY (no estimate / stale data) — instead of silence
@@ -236,6 +263,9 @@ class Libre2StreamService : Service() {
                     is AlarmEngine.AlarmEvent.ReArmed -> return
                 }
                 val titleRes = if (kind == AlarmEngine.AlarmKind.LOW) R.string.ble_alarm_low_title else R.string.ble_alarm_high_title
+                // Owner request 2026-11-26: low and high ring on their own channels, each
+                // with its own melody from Настройки.
+                val channelId = if (kind == AlarmEngine.AlarmKind.LOW) "libre2_alarm_low" else "libre2_alarm_high"
                 val driver = FlavorBle.driver((application as UniversalCgmApplication).container)
                 val provisionalSuffix = if (driver.streamStatus.value.estimateProvisional) {
                     getString(R.string.ble_alarm_provisional)
@@ -245,7 +275,7 @@ class Libre2StreamService : Service() {
                 // Owner rule (2026-11-25): every displayed value follows the app unit
                 // (mmol/L unless mg/dL is chosen in settings) — nothing is hardcoded.
                 val alarmValue = GlucoseFormat.value(value, displayUnit)
-                val builder = Notification.Builder(this, ALARM_CHANNEL_ID)
+                val builder = Notification.Builder(this, channelId)
                     // The clock slot always shows the VALUE (owner request 2026-11-25), even
                     // during an alarm — the number is the icon, like Juggluco does.
                     .setSmallIcon(glucoseIcon(iconText(value)))
@@ -279,6 +309,32 @@ class Libre2StreamService : Service() {
         Intent(this, Libre2StreamService::class.java).setAction(ACTION_ALARM_ACK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** Insistent signal-loss alarm on its own channel/melody (owner request 2026-11-26). */
+    private fun postSignalLossAlarm(lastFrame: java.time.Instant?) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val builder = Notification.Builder(this, "libre2_alarm_loss")
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle(getString(R.string.ble_alarm_loss_title))
+            .setContentText(
+                getString(R.string.ble_alarm_loss_text) +
+                    (lastFrame?.let { " (" + TimeFormat.time(it) + ")" } ?: ""),
+            )
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setPriority(Notification.PRIORITY_MAX)
+            .setContentIntent(acknowledgeIntent())
+            .setAutoCancel(true)
+        if (Build.VERSION.SDK_INT >= 30) {
+            builder.setFlag(Notification.FLAG_INSISTENT, true)
+        }
+        val alarm = builder.build()
+        if (Build.VERSION.SDK_INT < 30) {
+            @Suppress("DEPRECATION")
+            alarm.flags = alarm.flags or Notification.FLAG_INSISTENT
+        }
+        manager.notify(SIGNAL_LOSS_NOTIFICATION_ID, alarm)
+        acquireShortWakeLock()
+    }
 
     private fun unitSuffix(): String = getString(
         if (displayUnit == org.universalcgm.core.model.GlucoseUnit.MMOL_L) {
@@ -408,9 +464,11 @@ class Libre2StreamService : Service() {
          */
         private const val VALUE_CHANNEL_ID = "libre2_stream_v2"
         private const val LEGACY_VALUE_CHANNEL_ID = "libre2_stream"
-        private const val ALARM_CHANNEL_ID = "libre2_alarm"
         private const val NOTIFICATION_ID = 42
         private const val ALARM_NOTIFICATION_ID = 43
+        private const val SIGNAL_LOSS_NOTIFICATION_ID = 44
+        internal const val RESEARCH_PREFS_NAME = "libre2_ble_research"
+        internal const val KEY_ALARM_SIGNAL_LOSS = "alarm_signal_loss"
 
         /** Channels for the value stream and the alarms; shared by the test-alarm button. */
         fun createChannels(context: android.content.Context) {
@@ -422,41 +480,46 @@ class Libre2StreamService : Service() {
             )
             // Delete the pre-2026-11-26 LOW-importance channel (same name, no icon slot).
             manager.deleteNotificationChannel(LEGACY_VALUE_CHANNEL_ID)
-            // Alarm melody (owner request 2026-11-26): the URI chosen in Настройки lives in
-            // the research prefs. The channel is only re-created when the choice CHANGES —
-            // deleting and re-creating is the one reliable way to swap a channel sound
-            // (importance would otherwise be locked to the user's adjustments).
+            manager.deleteNotificationChannel("libre2_alarm") // pre-split alarm channel
             val prefs = context.getSharedPreferences("libre2_ble_research", android.content.Context.MODE_PRIVATE)
-            val wanted = prefs.getString("alarm_sound_uri", null)
-            val applied = prefs.getString("alarm_sound_applied", null)
-            if (wanted != applied) {
-                manager.deleteNotificationChannel(ALARM_CHANNEL_ID)
-                prefs.edit().putString("alarm_sound_applied", wanted).apply()
+            // Owner request 2026-11-26: THREE alarm channels — low, high and signal loss —
+            // each with its own melody ("" = device default, "none" = silent → vibration
+            // only). A channel is deleted and re-created only when its melody changes.
+            for ((suffix, nameRes) in listOf("low" to R.string.ble_alarm_low_title, "high" to R.string.ble_alarm_high_title, "loss" to R.string.ble_alarm_loss_title)) {
+                val id = "libre2_alarm_$suffix"
+                val wanted = prefs.getString("alarm_sound_$suffix", null)
+                val applied = prefs.getString("alarm_sound_${suffix}_applied", null)
+                if (wanted != applied) {
+                    manager.deleteNotificationChannel(id)
+                    prefs.edit().putString("alarm_sound_${suffix}_applied", wanted).apply()
+                }
+                manager.createNotificationChannel(
+                    NotificationChannel(id, context.getString(nameRes), NotificationManager.IMPORTANCE_HIGH).apply {
+                        enableVibration(true)
+                        vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
+                        // "none" = the user chose no melody: vibration only; otherwise the
+                        // chosen ringtone, or the device default alarm sound.
+                        val chosen = wanted?.let(android.net.Uri::parse)
+                        val alarmUri = if (wanted == "none") {
+                            null
+                        } else {
+                            chosen
+                                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                        }
+                        if (alarmUri != null) {
+                            val alarmAttributes = android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                            setSound(alarmUri, alarmAttributes)
+                        } else {
+                            setSound(null, null)
+                        }
+                        setBypassDnd(true)
+                    },
+                )
             }
-            manager.createNotificationChannel(
-                NotificationChannel(ALARM_CHANNEL_ID, context.getString(R.string.ble_alarm_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
-                    // Owner request 2026-11-26 ("это ж буквально для жизни важно"): the alarm
-                    // sound goes through the ALARM audio stream — the volume of bedside
-                    // alarm clocks, not notification volume — so night alerts ring at the
-                    // level the user set for waking up. The melody is the one picked in
-                    // Настройки (empty = the device's default alarm sound).
-                    val chosen = wanted?.let(android.net.Uri::parse)
-                    val alarmUri = chosen
-                        ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-                        ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                    val alarmAttributes = android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                    setSound(alarmUri, alarmAttributes)
-                    // With "Do Not Disturb access" granted (offered in «Подготовка
-                    // телефона»), alarms ring even in DND; without the access the system
-                    // ignores this flag — no harm either way.
-                    setBypassDnd(true)
-                },
-            )
         }
 
         fun start(context: Context) {
@@ -470,7 +533,7 @@ class Libre2StreamService : Service() {
         fun postTestAlarm(context: Context) {
             createChannels(context)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            val notification = Notification.Builder(context, ALARM_CHANNEL_ID)
+            val notification = Notification.Builder(context, "libre2_alarm_low")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setContentTitle(context.getString(R.string.ble_alarm_test_title))
                 .setContentText(context.getString(R.string.ble_alarm_test_text))

@@ -80,6 +80,11 @@ class SettingsViewModel(
 
     fun setDemoMode(enabled: Boolean) = launch { settings.setDemoMode(enabled) }
 
+    /** Target band for Time-in-Range (owner request 2026-11-26). */
+    fun setTargetRange(lowMgDl: Double, highMgDl: Double) = launch {
+        settings.setTargetRange(lowMgDl, highMgDl)
+    }
+
     fun setDialect(dialect: CsvDialect) = launch { settings.setCsvDialect(dialect.name) }
 
     fun setRange(from: LocalDate = range.value.from, to: LocalDate = range.value.to) {

@@ -267,6 +267,18 @@ internal fun ScanReadingDialog(
                     // While an NFC scan is running: loading, NOT the previous value.
                     CircularProgressIndicator()
                     Text(stringResource(R.string.ble_scanning), style = MaterialTheme.typography.bodyMedium)
+                } else if (nfcError != null) {
+                    // Owner request 2026-11-26: a FAILED scan never shows the previous
+                    // glucose value — the error alone.
+                    Text(
+                        if (nfcError == "estimate_implausible") {
+                            stringResource(R.string.ble_estimate_implausible)
+                        } else {
+                            stringResource(R.string.ble_nfc_failed, nfcError)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 } else if (staleData && estimate == null) {
                     Text(
                         stringResource(R.string.ble_waiting_fresh, TimeFormat.time(lastAt!!)),
@@ -307,17 +319,6 @@ internal fun ScanReadingDialog(
                 } else if (frameAt != null) {
                     Text(stringResource(R.string.ble_reading_from_ble, TimeFormat.time(frameAt)), style = MaterialTheme.typography.bodySmall)
                 }
-                if (nfcError != null) {
-                    Text(
-                        if (nfcError == "estimate_implausible") {
-                            stringResource(R.string.ble_estimate_implausible)
-                        } else {
-                            stringResource(R.string.ble_nfc_failed, nfcError)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
 
                 // Finger-stick calibration, right where the value is (owner request
                 // 2026-11-26). The raw itself is NOT displayed (owner request 2026-11-26).
@@ -331,6 +332,7 @@ internal fun ScanReadingDialog(
                     label = { Text(stringResource(R.string.ble_calibration_value, unitName)) },
                     isError = calibrationError,
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (calibrationError) {

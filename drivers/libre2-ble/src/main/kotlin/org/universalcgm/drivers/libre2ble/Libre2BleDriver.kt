@@ -596,12 +596,14 @@ class Libre2BleDriver(
 
     /**
      * Adds a finger-stick reference pair (a manual meter reading taken alongside the current
-     * raw value). At least one pair is required before any glucose value is produced.
+     * raw value). Since 2026-11-26 every NEW meter entry auto-calibrates, so the list is
+     * capped to the newest [RawCalibration.MAX_PAIRS] + 2 pairs.
      */
     fun addCalibrationPair(rawAdc: Int, meterMgDl: Double, sensorMinute: Int?) {
         val minute = sensorMinute ?: status.value.sensorMinute ?: 0
-        calibration = calibration.withPair(
-            RawCalibration.CalibrationPair(rawAdc = rawAdc, meterMgDl = meterMgDl, sensorMinute = minute),
+        val pair = RawCalibration.CalibrationPair(rawAdc = rawAdc, meterMgDl = meterMgDl, sensorMinute = minute)
+        calibration = RawCalibration(
+            (calibration.pairs() + pair).sortedBy { it.sensorMinute }.takeLast(RawCalibration.MAX_PAIRS + 2),
         )
         updateStatus { it.copy(calibration = calibration) }
         calibrationSink?.invoke(calibration.pairs())

@@ -62,6 +62,7 @@ private class Settings(demo: Boolean) : SettingsRepository {
     override suspend fun setDemoMode(enabled: Boolean) { state.value = state.value.copy(demoMode = enabled) }
     override suspend fun acceptDisclaimer() = Unit
     override suspend fun setCsvDialect(name: String) = Unit
+    override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
 }
 
 private fun manual(hoursAgo: Long, mgDl: Double) = Measurement(

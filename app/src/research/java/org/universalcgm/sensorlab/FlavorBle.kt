@@ -237,6 +237,22 @@ object FlavorBle {
         org.universalcgm.sensorlab.DashboardScanCard(container, modifier)
     }
 
+    /**
+     * Every newly saved finger-stick reading becomes a calibration pair (owner request
+     * 2026-11-26: "любое значение с глюкометра считать калибровкой") — bound to the
+     * sensor's CURRENT raw, and only when that raw is fresh (< 5 min); a stale stream
+     * would poison the fit, so such pairs are skipped silently.
+     */
+    fun addMeterCalibration(container: AppContainer, meterMgDl: Double) {
+        val driver = driver(container)
+        val status = driver.streamStatus.value
+        val raw = status.currentRawAdc ?: return
+        val lastFrame = status.lastFrameAt ?: return
+        val fresh = java.time.Duration.between(lastFrame, container.clock.instant()).toMinutes() < 5
+        if (!fresh || !driver.provisioned) return
+        driver.addCalibrationPair(rawAdc = raw, meterMgDl = meterMgDl, sensorMinute = status.sensorMinute)
+    }
+
     /** Research-only controls under the dashboard cards («Забыть датчик»). */
     @Composable
     fun DashboardExtra(container: AppContainer) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -165,18 +166,23 @@ private fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
     var error by remember { mutableStateOf(false) }
 
     SettingsHeading(stringResource(R.string.ble_alarm_settings_title))
-    val melodyLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val uri = if (Build.VERSION.SDK_INT >= 33) {
-                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+    // Owner request 2026-11-26: one melody per alarm kind (low / high / signal loss);
+    // "Без звука" in the picker = vibration only.
+    val melodyLaunchers = listOf("low", "high", "loss").associateWith { suffix ->
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val uri = if (Build.VERSION.SDK_INT >= 33) {
+                    result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                }
+                // null from the picker = "No sound" → vibration only; store "none".
+                prefs.edit().putString("alarm_sound_$suffix", uri?.toString() ?: "none").apply()
+                Libre2StreamService.createChannels(context)
             }
-            prefs.edit().putString(KEY_ALARM_SOUND, uri?.toString() ?: "").apply()
-            Libre2StreamService.createChannels(context)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,6 +201,8 @@ private fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
             onValueChange = { lowText = it; error = false },
             label = { Text(stringResource(R.string.ble_alarm_low_threshold, unitName)) },
             isError = error,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
         OutlinedTextField(
@@ -202,6 +210,8 @@ private fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
             onValueChange = { highText = it; error = false },
             label = { Text(stringResource(R.string.ble_alarm_high_threshold, unitName)) },
             isError = error,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
     }
@@ -215,20 +225,57 @@ private fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
         }) {
             Text(stringResource(R.string.ble_alarm_save_button))
         }
-        OutlinedButton(onClick = {
-            val current = prefs.getString(KEY_ALARM_SOUND, null)?.let(Uri::parse)
-            melodyLauncher.launch(
-                android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, current)
-                },
-            )
-        }) {
-            Text(stringResource(R.string.ble_alarm_melody))
-        }
         OutlinedButton(onClick = { Libre2StreamService.postTestAlarm(context) }) {
             Text(stringResource(R.string.ble_alarm_test_button))
         }
+    }
+    // Melodies: one row per alarm kind.
+    listOf(
+        "low" to R.string.ble_alarm_low_title,
+        "high" to R.string.ble_alarm_high_title,
+        "loss" to R.string.ble_alarm_loss_title,
+    ).forEach { (suffix, titleRes) ->
+        val current = prefs.getString("alarm_sound_$suffix", null)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(titleRes), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = {
+                val existing = when (current) {
+                    null, "" -> null
+                    "none" -> android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                    else -> Uri.parse(current)
+                }
+                melodyLaunchers.getValue(suffix).launch(
+                    android.content.Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
+                    },
+                )
+            }) {
+                Text(stringResource(R.string.ble_alarm_melody))
+            }
+        }
+    }
+    // Owner request 2026-11-26: a separate signal-loss alarm toggle.
+    var signalLossEnabled by remember(context) {
+        mutableStateOf(prefs.getBoolean(Libre2StreamService.KEY_ALARM_SIGNAL_LOSS, false))
+    }
+    Row(
+        Modifier.fillMaxWidth().toggleable(
+            value = signalLossEnabled,
+            role = androidx.compose.ui.semantics.Role.Checkbox,
+            onValueChange = {
+                signalLossEnabled = it
+                prefs.edit().putBoolean(Libre2StreamService.KEY_ALARM_SIGNAL_LOSS, it).apply()
+            },
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = signalLossEnabled, onCheckedChange = null)
+        Text(stringResource(R.string.ble_alarm_signal_loss), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

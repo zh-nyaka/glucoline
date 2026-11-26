@@ -45,10 +45,12 @@ data class DashboardUiState(
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
     val chartPanned: Boolean,
-    /** Insulin action curves for the chart lane (owner feature 2026-11-26). */
-    val insulin: org.universalcgm.core.charts.InsulinOverlay?,
-    /** Doses still acting — the compact lines under the chart. */
-    val activeInsulin: List<org.universalcgm.core.model.InsulinDose>,
+    /** Insulin + carb action curves; time axis synchronized with [chart] (owner 2026-11-26). */
+    val overlay: org.universalcgm.core.charts.ActivityOverlay?,
+    /** True when the curves are drawn ON the glucose chart instead of lanes below. */
+    val curvesOnGlucoseChart: Boolean,
+    /** Legend lines: every curve visible in the window (owner: "условные обозначения подписаны"). */
+    val overlayLegend: List<org.universalcgm.core.charts.ActivityCurve>,
     val chart: ChartModel,
 )
 
@@ -62,11 +64,16 @@ class DashboardViewModel(
     sensorWear: kotlinx.coroutines.flow.Flow<SensorWear?> = kotlinx.coroutines.flow.flowOf(null),
     /** Insulin injections to draw as action curves (owner feature 2026-11-26). */
     private val insulinDoses: org.universalcgm.core.database.InsulinDoseRepository? = null,
+    /** Carb meals to draw as absorption curves (owner feature 2026-11-26). */
+    private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
     /** The user's default insulins for the injection dialog. */
     private val insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
+
+    /** Owner request 2026-11-26: draw insulin/carb curves ON the glucose chart. */
+    private val curvesOnGlucoseChart = MutableStateFlow(insulinSelection?.mergeCharts() ?: false)
 
     /**
      * Right edge of the chart; null = "now" (live). Horizontal chart dragging pans back in
@@ -82,24 +89,37 @@ class DashboardViewModel(
         }
     }
 
-    private data class Group1(
-        val all: List<Measurement>,
-        val unit: GlucoseUnit,
-        val demoMode: Boolean,
+    private data class WindowSel(
         val window: TimeWindow,
         val selected: Set<MeasurementSource>,
         val windowEnd: Instant?,
+        val merged: Boolean,
+    )
+
+    /** now / wear / doses / meals, combined for the second stage. */
+    private val nowFlow = combine(
+        now,
+        sensorWear,
+        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+    ) { t, wear, doses, meals -> Tuple4(t, wear, doses, meals) }
+
+    private data class Tuple4(
+        val t: Instant,
+        val wear: SensorWear?,
+        val doses: List<org.universalcgm.core.model.InsulinDose>,
+        val meals: List<org.universalcgm.core.model.CarbMeal>,
     )
 
     private val inputs = combine(
-        combine(repository.observeAll(), settings.settings, window, selected, windowEnd) { all, s, w, sel, wEnd ->
-            Group1(all, s.unit, s.demoMode, w, sel, wEnd)
-        },
-        combine(now, sensorWear, insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())) { t, wear, doses ->
-            Triple(t, wear, doses)
-        },
-    ) { g, (t, wear, doses) ->
-        Inputs(g.all, g.unit, g.demoMode, g.window, g.selected, g.windowEnd, t, wear, doses)
+        combine(repository.observeAll(), settings.settings) { all, s -> all to s },
+        combine(window, selected, windowEnd, curvesOnGlucoseChart) { w, sel, wEnd, merged -> WindowSel(w, sel, wEnd, merged) },
+        nowFlow,
+    ) { (all, s), ws, tuple ->
+        Inputs(
+            all, s.unit, s.demoMode, ws.window, ws.selected, ws.windowEnd, ws.merged,
+            s.targetLowMgDl, s.targetHighMgDl, tuple.t, tuple.wear, tuple.doses, tuple.meals,
+        )
     }
 
     val state: StateFlow<DashboardUiState?> = flow {
@@ -155,9 +175,13 @@ class DashboardViewModel(
         val window: TimeWindow,
         val selected: Set<MeasurementSource>,
         val windowEnd: Instant?,
+        val merged: Boolean,
+        val targetLow: Double,
+        val targetHigh: Double,
         val now: Instant,
         val sensorWear: SensorWear?,
         val insulinDoses: List<org.universalcgm.core.model.InsulinDose>,
+        val carbMeals: List<org.universalcgm.core.model.CarbMeal>,
     )
 
     /** Libre-style arrow from the last CGM measurements: ≥3 min apart, within 15 min. */
@@ -178,11 +202,23 @@ class DashboardViewModel(
         val demoData = if (i.demoMode) demo.series(i.now.minus(TimeWindow.D7.duration), i.now) else emptyList()
         val visibleSources = if (i.demoMode) i.selected else i.selected - MeasurementSource.DEMO
         val chart = ChartModelBuilder.build(i.persisted + demoData, i.window, i.now, i.unit, visibleSources, end = chartEnd)
-        val insulin = org.universalcgm.core.charts.InsulinOverlayBuilder.build(
+        // One synchronized time axis (owner request 2026-11-26): the action curves share
+        // the glucose chart's domain; the tails clip at the window edge, and the full
+        // peak/end times live in the legend lines.
+        val insulinCurves = org.universalcgm.core.charts.ActivityOverlayBuilder.buildInsulin(
             doses = i.insulinDoses,
             chartStart = chart.start,
             chartEnd = chartEnd,
             now = i.now,
+        )
+        val carbCurves = org.universalcgm.core.charts.ActivityOverlayBuilder.buildCarbs(
+            meals = i.carbMeals,
+            chartStart = chart.start,
+            chartEnd = chartEnd,
+            now = i.now,
+        )
+        val overlay = org.universalcgm.core.charts.ActivityOverlayBuilder.combine(
+            insulinCurves, carbCurves, chartEnd, i.now,
         )
         return DashboardUiState(
             now = i.now,
@@ -202,36 +238,48 @@ class DashboardViewModel(
                         it.qualityStatus != org.universalcgm.core.model.QualityStatus.INVALID &&
                         it.measuredAt >= chartEnd.minus(i.window.duration) && it.measuredAt <= chartEnd
                 }.map { it.valueMgDl },
+                i.targetLow,
+                i.targetHigh,
             ),
             sensorWear = i.sensorWear,
             chartPanned = i.windowEnd != null,
-            insulin = insulin,
-            activeInsulin = i.insulinDoses.filter { dose ->
-                org.universalcgm.core.model.InsulinCatalog.byId(dose.profileId)?.let { profile ->
-                    dose.injectedAt.plusSeconds((profile.delayMinutes + profile.durationMinutes) * 60L) > i.now
-                } ?: false
-            },
+            overlay = overlay,
+            curvesOnGlucoseChart = i.merged,
+            overlayLegend = overlay?.curves ?: emptyList(),
             chart = chart,
         )
     }
 
-    // ---------------------------------------------------------------- insulin
+    // ---------------------------------------------------------------- insulin & carbs
 
-    /** Default profile for the injection dialog: last used, else the settings default. */
-    fun defaultInsulinId(): String? =
-        insulinSelection?.lastUsedId() ?: insulinSelection?.bolusId()
+    /** Default profile for a bolus/basal button: the matching Настройки choice (owner 2026-11-26). */
+    fun insulinDefaultFor(bolus: Boolean): String? =
+        if (bolus) {
+            insulinSelection?.bolusId()
+        } else {
+            insulinSelection?.basalId()
+        }
 
     /** True when insulin injections can be recorded (repository wired). */
     fun insulinEnabled(): Boolean = insulinDoses != null
 
-    /** Records an injection (owner feature 2026-11-26). */
-    fun addInsulinDose(profileId: String, units: Double) {
+    /** True when meals can be recorded. */
+    fun carbsEnabled(): Boolean = carbMeals != null
+
+    /** Owner request 2026-11-26: insulin and glucose on ONE chart (checkbox in Настройки). */
+    fun setCurvesOnGlucoseChart(merge: Boolean) {
+        curvesOnGlucoseChart.value = merge
+        insulinSelection?.setMergeCharts(merge)
+    }
+
+    /** Records an injection; [injectedAt] defaults to now when null (owner 2026-11-26). */
+    fun addInsulinDose(profileId: String, units: Double, injectedAt: Instant? = null) {
         val repo = insulinDoses ?: return
         viewModelScope.launch {
             repo.save(
                 org.universalcgm.core.model.InsulinDose(
                     id = java.util.UUID.randomUUID(),
-                    injectedAt = clock.instant(),
+                    injectedAt = injectedAt ?: clock.instant(),
                     profileId = profileId,
                     units = units,
                 ),
@@ -242,6 +290,27 @@ class DashboardViewModel(
 
     fun deleteInsulinDose(id: java.util.UUID) {
         val repo = insulinDoses ?: return
+        viewModelScope.launch { repo.delete(id) }
+    }
+
+    /** Records a meal; [eatenAt] defaults to now when null. */
+    fun addCarbMeal(carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, eatenAt: Instant? = null) {
+        val repo = carbMeals ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.CarbMeal(
+                    id = java.util.UUID.randomUUID(),
+                    eatenAt = eatenAt ?: clock.instant(),
+                    carbsGrams = carbsGrams,
+                    kind = kind,
+                    foodName = foodName,
+                ),
+            )
+        }
+    }
+
+    fun deleteCarbMeal(id: java.util.UUID) {
+        val repo = carbMeals ?: return
         viewModelScope.launch { repo.delete(id) }
     }
 }

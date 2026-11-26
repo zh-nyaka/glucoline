@@ -39,8 +39,16 @@
     <string name="about_version">Версия %1$s</string>
     <string name="about_guide">Руководство пользователя: docs/USER_GUIDE_RU.md в репозитории проекта.</string>
 
+    <!-- Target range (owner request 2026-11-26) -->
+    <string name="target_range_title">Целевой диапазон</string>
+    <string name="target_low_label">Низ, %1$s</string>
+    <string name="target_high_label">Верх, %1$s</string>
+    <string name="target_range_invalid">Низ: 2,2–8,3 (40–150 мг/дл), верх: 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
+    <string name="target_range_save">Сохранить диапазон</string>
+
     <!-- Insulin (owner feature 2026-11-26) -->
     <string name="insulin_title">Инсулины</string>
+    <string name="insulin_merge_charts">Инсулин и еда на графике глюкозы</string>
     <string name="insulin_bolus">Болюсный</string>
     <string name="insulin_basal">Базальный</string>
     <string name="insulin_not_selected">не выбран</string>

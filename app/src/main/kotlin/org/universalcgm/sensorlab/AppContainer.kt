@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.DataStoreSettingsRepository
 import org.universalcgm.core.database.InstallSaltStore
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.InsulinSelectionStore
 import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.createCarbMealRepository
 import org.universalcgm.core.database.createInsulinDoseRepository
 import org.universalcgm.core.database.createMeasurementRepository
 import org.universalcgm.core.export.DocumentSink
@@ -51,8 +53,9 @@ class AppContainer(app: Application) {
     val measurements: MeasurementRepository = createMeasurementRepository(app)
     val settings: SettingsRepository = DataStoreSettingsRepository(app)
 
-    /** Insulin injections + the user's insulin choices (owner feature 2026-11-26). */
+    /** Insulin injections + carb meals + the user's insulin choices (owner feature 2026-11-26). */
     val insulinDoses: InsulinDoseRepository = createInsulinDoseRepository(app)
+    val carbMeals: CarbMealRepository = createCarbMealRepository(app)
     val insulinSelection = InsulinSelectionStore(app)
 
     val saltStore = InstallSaltStore(app)

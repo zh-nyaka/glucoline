@@ -41,6 +41,31 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/** Insulin curve palette (shared with the legend lines under the chart). */
+internal val InsulinCurveColors = listOf(
+    Color(0xFF7C4DFF), // violet
+    Color(0xFF00897B), // teal
+    Color(0xFFFF7043), // orange
+    Color(0xFF3949AB), // indigo
+    Color(0xFFD81B60), // pink
+    Color(0xFF43A047), // green
+    Color(0xFF00ACC1), // cyan
+    Color(0xFF8D6E63), // brown
+    Color(0xFF5C6BC0),
+    Color(0xFFF06292),
+    Color(0xFF26A69A),
+    Color(0xFF7CB342),
+    Color(0xFFFFB300),
+    Color(0xFF9575CD),
+)
+
+/** Carb curve palette (fast/medium/slow), shared with the legend. */
+internal val CarbCurveColors = listOf(
+    Color(0xFFEF6C00), // orange — fast
+    Color(0xFFF9A825), // amber — medium
+    Color(0xFF558B2F), // olive — slow
+)
+
 /**
  * Canvas chart. Encodes source by shape as well as colour: finger-stick = unconnected
  * diamonds, demo = dashed line + "ДЕМО" watermark, CGM = solid line. Gaps are hatched
@@ -55,8 +80,10 @@ fun GlucoseChart(
     window: TimeWindow,
     modifier: Modifier = Modifier,
     onPanMillis: (Long) -> Unit = {},
-    /** Insulin action curves in a lane under the glucose plot (owner feature 2026-11-26). */
-    insulin: org.universalcgm.core.charts.InsulinOverlay? = null,
+    /** Insulin/carb action curves (owner feature 2026-11-26). */
+    overlay: org.universalcgm.core.charts.ActivityOverlay? = null,
+    /** True = curves drawn ON the glucose plot; false = lanes under it (owner checkbox). */
+    curvesOnGlucoseChart: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -73,29 +100,13 @@ fun GlucoseChart(
     val demoText = stringResource(R.string.chart_watermark_demo)
     val description = chartDescription(model, window)
     val showDemoWatermark = (model.series(MeasurementSource.DEMO)?.pointCount ?: 0) > 0
-    val insulinColors = remember {
-        listOf(
-            Color(0xFF7C4DFF), // violet
-            Color(0xFF00897B), // teal
-            Color(0xFFFF7043), // orange
-            Color(0xFF3949AB), // indigo
-            Color(0xFFD81B60), // pink
-            Color(0xFF43A047), // green
-            Color(0xFF00ACC1), // cyan
-            Color(0xFF8D6E63), // brown
-            Color(0xFF5C6BC0),
-            Color(0xFFF06292),
-            Color(0xFF26A69A),
-            Color(0xFF7CB342),
-            Color(0xFFFFB300),
-            Color(0xFF9575CD),
-        )
-    }
+    val insulinColors = remember { InsulinCurveColors }
+    val carbColors = remember { CarbCurveColors }
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(260.dp + if (insulin != null) 84.dp else 0.dp)
+            .height(260.dp + if (overlay != null && !curvesOnGlucoseChart) 84.dp else 0.dp)
             .pointerInput(model.start, model.end) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -192,15 +203,45 @@ fun GlucoseChart(
                     drawDiamond(c, 5.5.dp.toPx(), color)
                 }
             }
+            // Merged mode (owner checkbox 2026-11-26): action curves drawn right on the
+            // glucose plot, scaled to its height, semi-transparent so glucose stays legible.
+            if (curvesOnGlucoseChart && overlay != null) {
+                val maxActivity = overlay.curves.maxOfOrNull { c -> c.points.maxOf { it.second } } ?: return@Canvas
+                if (maxActivity > 0) {
+                    clipRect(left, top, left + plot.width, top + plot.height) {
+                        overlay.curves.forEach { curve ->
+                            val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) carbColors else insulinColors
+                            val color = palette[curve.colorIndex % palette.size]
+                            val path = Path()
+                            var started = false
+                            for ((at, value) in curve.points) {
+                                val px = x(at)
+                                val py = top + plot.height * (1 - (value / maxActivity).toFloat()) * 0.55f + plot.height * 0.45f
+                                if (px < left - 20) continue
+                                if (!started) {
+                                    path.moveTo(px, py)
+                                    started = true
+                                } else {
+                                    path.lineTo(px, py)
+                                }
+                            }
+                            drawPath(path, color.copy(alpha = 0.55f), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                            drawCircle(color, 3.dp.toPx(), Offset(x(curve.at), top + plot.height))
+                        }
+                    }
+                }
+            }
         }
         if (model.isEmpty) {
             Text(stringResource(R.string.chart_empty), Modifier.align(Alignment.Center), style = MaterialTheme.typography.bodyMedium)
         }
-        if (insulin != null) {
-            InsulinLane(
-                overlay = insulin,
+        if (overlay != null && !curvesOnGlucoseChart) {
+            ActivityLane(
+                overlay = overlay,
                 chartStart = model.start,
-                colors = insulinColors,
+                chartEnd = model.end,
+                insulinColors = insulinColors,
+                carbColors = carbColors,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(84.dp),
             )
         }
@@ -208,56 +249,45 @@ fun GlucoseChart(
 }
 
 /**
- * The insulin activity lane under the glucose plot (owner feature 2026-11-26). One colored
- * curve per injection — bolus and basal never merged; a dashed "now" line separates fact
- * from projection; dots mark the injection time and the peak. The lane's domain extends
- * past the glucose window to the end of the longest active injection (the future tail).
+ * The activity lane under the glucose plot (owner feature 2026-11-26): insulin and carb
+ * curves, one colored curve per entry — bolus and basal never merged. The lane shares the
+ * glucose chart's time axis EXACTLY (owner: "ось времени на всех графиках
+ * синхронизирована"); dots mark the entry time and the peak.
  */
 @Composable
-private fun InsulinLane(
-    overlay: org.universalcgm.core.charts.InsulinOverlay,
+private fun ActivityLane(
+    overlay: org.universalcgm.core.charts.ActivityOverlay,
     chartStart: java.time.Instant,
-    colors: List<Color>,
+    chartEnd: java.time.Instant,
+    insulinColors: List<Color>,
+    carbColors: List<Color>,
     modifier: Modifier = Modifier,
 ) {
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val nowColor = MaterialTheme.colorScheme.outline
     Canvas(modifier) {
         val left = 36.dp.toPx()
         val right = 36.dp.toPx()
         val top = 6.dp.toPx()
         val bottom = 6.dp.toPx()
         val plot = Size(size.width - left - right, size.height - top - bottom)
+        // Synchronized with the glucose plot's domain.
         val domainStart = chartStart.toEpochMilli()
-        val domainEnd = overlay.domainEnd.toEpochMilli()
+        val domainEnd = chartEnd.toEpochMilli()
         val spanMs = (domainEnd - domainStart).toFloat().coerceAtLeast(1f)
         fun x(at: java.time.Instant) = left + (at.toEpochMilli() - domainStart) / spanMs * plot.width
         val maxY = overlay.curves.maxOf { c -> c.points.maxOf { it.second } }.coerceAtLeast(0.1)
-        fun y(unitsPerHour: Double) = (top + plot.height * (1 - unitsPerHour / maxY).toFloat())
+        fun y(value: Double) = (top + plot.height * (1 - value / maxY).toFloat())
 
         // Baseline
         drawLine(grid, Offset(left, top + plot.height), Offset(left + plot.width, top + plot.height), 1f)
 
-        // "Now" — separates recorded from projected action.
-        val nowX = x(overlay.now)
-        if (nowX > left && nowX < left + plot.width) {
-            drawLine(
-                nowColor,
-                Offset(nowX, top),
-                Offset(nowX, top + plot.height),
-                1.5f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
-            )
-        }
-
         overlay.curves.forEach { curve ->
-            val color = colors[curve.colorIndex % colors.size]
-            // The activity curve, units/hour.
+            val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) carbColors else insulinColors
+            val color = palette[curve.colorIndex % palette.size]
             val path = Path()
             var started = false
             for ((at, value) in curve.points) {
                 val px = x(at)
-                if (px < left - 20) continue
                 val py = y(value)
                 if (!started) {
                     path.moveTo(px, py)
@@ -268,16 +298,13 @@ private fun InsulinLane(
             }
             clipRect(left, 0f, left + plot.width, size.height) {
                 drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                // Injection marker at the curve's start (baseline).
-                drawCircle(color, 3.5.dp.toPx(), Offset(x(curve.injectedAt), top + plot.height))
-                // Peak marker on the curve.
-                val peakMinutes = runCatching {
-                    // activity at the declared peak time
-                    val minutes = java.time.Duration.between(curve.injectedAt, curve.peakAt).toMillis() / 60_000.0
-                    val profile = org.universalcgm.core.model.InsulinCatalog.byId(curve.profileId)
-                    profile?.let { org.universalcgm.core.model.InsulinAction.activityPerHour(it, minutes) * curve.units } ?: 0.0
-                }.getOrDefault(0.0)
-                drawCircle(color, 3.5.dp.toPx(), Offset(x(curve.peakAt), y(peakMinutes)))
+                // Entry marker at the curve's start (baseline).
+                drawCircle(color, 3.5.dp.toPx(), Offset(x(curve.at), top + plot.height))
+                // Peak marker: the sampled point nearest to the declared peak time.
+                val peakPoint = curve.points.minByOrNull {
+                    kotlin.math.abs(it.first.toEpochMilli() - curve.peakAt.toEpochMilli())
+                }
+                peakPoint?.let { drawCircle(color, 3.5.dp.toPx(), Offset(x(it.first), y(it.second))) }
             }
         }
     }

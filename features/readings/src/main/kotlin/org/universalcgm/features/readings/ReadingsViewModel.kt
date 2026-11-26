@@ -15,6 +15,7 @@ import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.ui.GlucoseFormat
 import java.time.Clock
 import java.time.ZoneId
@@ -34,6 +35,12 @@ class ReadingsViewModel(
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val locale: () -> Locale = { Locale.getDefault() },
+    /**
+     * Called with the mg/dL value of every NEWLY SAVED finger-stick entry (owner request
+     * 2026-11-26: "любое значение с глюкометра считать калибровкой"). Research builds
+     * turn it into a calibration pair; the standard build passes nothing.
+     */
+    private val onMeterSaved: ((Double) -> Unit)? = null,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val unit = settings.settings.map { it.unit }
@@ -77,6 +84,11 @@ class ReadingsViewModel(
             is ManualEntryValidator.Result.Invalid -> _editor.value = r.state
             is ManualEntryValidator.Result.Valid -> viewModelScope.launch {
                 repository.save(r.measurement)
+                // Owner request 2026-11-26: every NEW meter reading is a calibration
+                // candidate (edits never recalibrate — only fresh entries).
+                if (r.measurement.sourceType == MeasurementSource.MANUAL_METER && current.existing == null) {
+                    onMeterSaved?.invoke(r.measurement.valueMgDl)
+                }
                 _editor.value = null
             }
         }

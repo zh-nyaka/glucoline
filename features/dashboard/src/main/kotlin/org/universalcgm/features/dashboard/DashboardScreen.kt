@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
@@ -75,7 +76,8 @@ fun DashboardScreen(
     belowCards: @Composable () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showInsulinDialog by remember { mutableStateOf(false) }
+    var insulinDialog by remember { mutableStateOf<InsulinDialogRequest?>(null) }
+    var carbDialog by remember { mutableStateOf(false) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
         Column(
@@ -91,30 +93,63 @@ fun DashboardScreen(
             }
             LatestValueCard(s)
             WindowBar(s, viewModel)
-            GlucoseChart(s.chart, s.window, onPanMillis = viewModel::panChartBy, insulin = s.insulin)
-            // Insulin block (owner feature 2026-11-26): record an injection, see every
-            // still-acting insulin with its peak and end.
-            if (viewModel.insulinEnabled()) {
-                OutlinedButton(onClick = { showInsulinDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.insulin_add_button))
+            GlucoseChart(
+                s.chart,
+                s.window,
+                onPanMillis = viewModel::panChartBy,
+                overlay = s.overlay,
+                curvesOnGlucoseChart = s.curvesOnGlucoseChart,
+            )
+            // Insulin / carbs (owner 2026-11-26): one button per kind — the insulin comes
+            // from Настройки, the brand picker only appears when nothing is set there.
+            if (viewModel.insulinEnabled() || viewModel.carbsEnabled()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (viewModel.insulinEnabled()) {
+                        OutlinedButton(
+                            onClick = { insulinDialog = InsulinDialogRequest(bolus = true) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.insulin_add_bolus)) }
+                        OutlinedButton(
+                            onClick = { insulinDialog = InsulinDialogRequest(bolus = false) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.insulin_add_basal)) }
+                    }
+                    if (viewModel.carbsEnabled()) {
+                        OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.carbs_add_button))
+                        }
+                    }
                 }
-                ActiveInsulinLines(s, viewModel::deleteInsulinDose)
+                OverlayLegend(s, viewModel::deleteInsulinDose, viewModel::deleteCarbMeal)
             }
             SummaryRow(s, rowCard)
             belowCards()
         }
     }
-    if (showInsulinDialog) {
+    insulinDialog?.let { request ->
         InsulinDialog(
-            defaultId = viewModel.defaultInsulinId(),
-            onSave = { profileId, units ->
-                viewModel.addInsulinDose(profileId, units)
-                showInsulinDialog = false
+            bolus = request.bolus,
+            defaultId = viewModel.insulinDefaultFor(request.bolus),
+            onSave = { profileId, units, at ->
+                viewModel.addInsulinDose(profileId, units, at)
+                insulinDialog = null
             },
-            onDismiss = { showInsulinDialog = false },
+            onDismiss = { insulinDialog = null },
+        )
+    }
+    if (carbDialog) {
+        CarbDialog(
+            onSave = { carbs, kind, foodName, at ->
+                viewModel.addCarbMeal(carbs, kind, foodName, at)
+                carbDialog = false
+            },
+            onDismiss = { carbDialog = false },
         )
     }
 }
+
+/** Which kind of injection the dialog was opened for. */
+private data class InsulinDialogRequest(val bolus: Boolean)
 
 /** The one latest value (CGM or finger-stick, whichever is newer) with its time — no badges. */
 @Composable
@@ -308,92 +343,92 @@ private fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) {
 }
 
 /**
- * One compact line per still-acting injection: insulin, dose, peak time, end time, with a
- * delete control (owner feature 2026-11-26: "видно как долго он будет ещё работать и когда
- * ждать пик действия").
+ * The legend under the chart (owner: "условные обозначения подписаны"): one line per
+ * visible curve with its color dot, amount, peak time and end time; a delete button per
+ * entry.
  */
 @Composable
-private fun ActiveInsulinLines(s: DashboardUiState, onDelete: (java.util.UUID) -> Unit) {
-    s.activeInsulin.forEach { dose ->
-        val profile = org.universalcgm.core.model.InsulinCatalog.byId(dose.profileId) ?: return@forEach
-        val peakAt = dose.injectedAt.plusSeconds(((profile.delayMinutes + profile.peakMinutes) * 60L))
-        val endAt = dose.injectedAt.plusSeconds(((profile.delayMinutes + profile.durationMinutes) * 60L))
-        val unitsLabel = if (dose.units == dose.units.toInt().toDouble()) {
-            "${dose.units.toInt()}"
+private fun OverlayLegend(
+    s: DashboardUiState,
+    onDeleteInsulin: (java.util.UUID) -> Unit,
+    onDeleteCarbs: (java.util.UUID) -> Unit,
+) {
+    s.overlayLegend.forEach { curve ->
+        val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) CarbCurveColors else InsulinCurveColors
+        val color = palette[curve.colorIndex % palette.size]
+        val amountLabel = if (curve.amount == curve.amount.toInt().toDouble()) {
+            "${curve.amount.toInt()}"
         } else {
-            String.format(java.util.Locale.getDefault(), "%.1f", dose.units)
+            String.format(java.util.Locale.getDefault(), "%.1f", curve.amount)
+        }
+        val unit = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
+            stringResource(R.string.carbs_unit)
+        } else {
+            stringResource(R.string.insulin_unit)
         }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .background(color, androidx.compose.foundation.shape.CircleShape),
+            )
             Text(
                 stringResource(
-                    R.string.insulin_line,
-                    profile.name,
-                    unitsLabel,
-                    TimeFormat.time(peakAt),
-                    TimeFormat.time(endAt),
+                    R.string.overlay_legend_line,
+                    curve.name,
+                    amountLabel,
+                    unit,
+                    TimeFormat.time(curve.peakAt),
+                    TimeFormat.time(curve.endAt),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
-            androidx.compose.material3.IconButton(onClick = { onDelete(dose.id) }) {
-                androidx.compose.material3.Icon(
-                    androidx.compose.material.icons.Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.insulin_delete),
-                    modifier = Modifier.size(18.dp),
-                )
+            IconButton(onClick = {
+                if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
+                    onDeleteCarbs(curve.entryId)
+                } else {
+                    onDeleteInsulin(curve.entryId)
+                }
+            }) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.insulin_delete), modifier = Modifier.size(18.dp))
             }
         }
     }
 }
 
-/** Records an injection: insulin picker (grouped by kind) + dose in units. */
+/**
+ * Records an injection (owner 2026-11-26). Layout per the owner: the DOSE and TIME stay
+ * FIXED at the top; the insulin picker scrolls BELOW and never overlaps them. When the
+ * settings already name this kind's insulin the picker is skipped entirely.
+ */
 @Composable
 private fun InsulinDialog(
+    bolus: Boolean,
     defaultId: String?,
-    onSave: (profileId: String, units: Double) -> Unit,
+    onSave: (profileId: String, units: Double, at: java.time.Instant?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedId by remember { mutableStateOf(defaultId ?: "aspart") }
+    var selectedId by remember { mutableStateOf(defaultId) }
     var unitsText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    // Injection time: empty = "now" (owner: "если не указано то время добавления метки").
+    var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
+    var useNow by remember { mutableStateOf(true) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.insulin_dialog_title)) },
+        title = {
+            Text(stringResource(if (bolus) R.string.insulin_add_bolus else R.string.insulin_add_basal))
+        },
         text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                org.universalcgm.core.model.InsulinKind.entries.forEach { kind ->
-                    Text(
-                        stringResource(insulinKindLabel(kind)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    org.universalcgm.core.model.InsulinCatalog.all.filter { it.kind == kind }.forEach { profile ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = selectedId == profile.id,
-                                    role = androidx.compose.ui.semantics.Role.RadioButton,
-                                    onClick = { selectedId = profile.id },
-                                )
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selectedId == profile.id, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(profile.name, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth()) {
+                // FIXED section: dose first (owner: "вверху поле с дозой"), then the time.
                 OutlinedTextField(
                     value = unitsText,
                     onValueChange = {
@@ -403,23 +438,228 @@ private fun InsulinDialog(
                     label = { Text(stringResource(R.string.insulin_units_label)) },
                     isError = error,
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (error) {
-                    Text(stringResource(R.string.insulin_units_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.insulin_units_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
+                    Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!useNow) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { dateState = dateState.minusDays(1) }) { Text(stringResource(R.string.time_day_minus)) }
+                        TextButton(onClick = {}) { Text(dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))) }
+                        OutlinedButton(onClick = { dateState = dateState.plusDays(1) }) { Text(stringResource(R.string.time_day_plus)) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { timeState = timeState.minusMinutes(15) }) { Text(stringResource(R.string.time_minus_15)) }
+                        TextButton(onClick = {}) { Text(timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))) }
+                        OutlinedButton(onClick = { timeState = timeState.plusMinutes(15) }) { Text(stringResource(R.string.time_plus_15)) }
+                    }
+                }
+                // The picker — only when Настройки has no default for this kind.
+                if (selectedId == null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.insulin_pick_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                    ) {
+                        org.universalcgm.core.model.InsulinKind.entries
+                            .filter { it.bolus == bolus }
+                            .forEach { kind ->
+                                Text(
+                                    stringResource(insulinKindLabel(kind)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                org.universalcgm.core.model.InsulinCatalog.all.filter { it.kind == kind }.forEach { profile ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .selectable(
+                                                selected = false,
+                                                role = androidx.compose.ui.semantics.Role.RadioButton,
+                                                onClick = { selectedId = profile.id },
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(selected = false, onClick = null)
+                                        Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                                    }
+                                }
+                            }
+                    }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 val units = unitsText.trim().replace(',', '.').toDoubleOrNull()
-                if (units == null || units !in 0.1..100.0) {
+                if (selectedId == null || units == null || units !in 0.1..100.0) {
                     error = true
                 } else {
-                    onSave(selectedId, units)
+                    val at = if (useNow) {
+                        null
+                    } else {
+                        java.time.LocalDate.of(dateState.year, dateState.monthValue, dateState.dayOfMonth)
+                            .atTime(timeState)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toInstant()
+                    }
+                    onSave(selectedId!!, units, at)
+                }
+            }) { Text(stringResource(R.string.insulin_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.insulin_cancel)) }
+        },
+    )
+}
+
+/**
+ * Records a meal: carbs on top (fixed), the speed selection below (owner 2026-11-26 —
+ * fast/medium/slow radio + the common-foods hints).
+ */
+@Composable
+private fun CarbDialog(
+    onSave: (carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var carbsText by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(org.universalcgm.core.model.CarbKind.MEDIUM) }
+    var foodName by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(false) }
+    var useNow by remember { mutableStateOf(true) }
+    var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.carbs_add_button)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = carbsText,
+                    onValueChange = {
+                        carbsText = it
+                        error = false
+                    },
+                    label = { Text(stringResource(R.string.carbs_grams_label)) },
+                    isError = error,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) {
+                    Text(
+                        stringResource(R.string.carbs_grams_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
+                    Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!useNow) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { dateState = dateState.minusDays(1) }) { Text(stringResource(R.string.time_day_minus)) }
+                        TextButton(onClick = {}) { Text(dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM"))) }
+                        OutlinedButton(onClick = { dateState = dateState.plusDays(1) }) { Text(stringResource(R.string.time_day_plus)) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { timeState = timeState.minusMinutes(15) }) { Text(stringResource(R.string.time_minus_15)) }
+                        TextButton(onClick = {}) { Text(timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))) }
+                        OutlinedButton(onClick = { timeState = timeState.plusMinutes(15) }) { Text(stringResource(R.string.time_plus_15)) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.carbs_speed_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    org.universalcgm.core.model.CarbKind.entries.forEach { k ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = kind == k,
+                                    role = androidx.compose.ui.semantics.Role.RadioButton,
+                                    onClick = {
+                                        kind = k
+                                        foodName = null
+                                    },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = kind == k, onClick = null)
+                            Text(k.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.carbs_food_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    org.universalcgm.core.model.FoodCatalog.all.forEach { food ->
+                        Text(
+                            food.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    kind = food.kind
+                                    foodName = food.name
+                                }
+                                .padding(vertical = 4.dp),
+                            color = if (foodName == food.name) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull()
+                if (carbs == null || carbs !in 1.0..500.0) {
+                    error = true
+                } else {
+                    val at = if (useNow) {
+                        null
+                    } else {
+                        java.time.LocalDate.of(dateState.year, dateState.monthValue, dateState.dayOfMonth)
+                            .atTime(timeState)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toInstant()
+                    }
+                    onSave(carbs, kind, foodName, at)
                 }
             }) { Text(stringResource(R.string.insulin_save)) }
         },

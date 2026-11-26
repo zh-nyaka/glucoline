@@ -136,6 +136,9 @@
     <string name="ble_alarm_invalid">Низкий %1$s: 2,2–8,3 (40–150 мг/дл), высокий 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
     <string name="ble_alarm_save_button">Сохранить пороги</string>
     <string name="ble_alarm_test_button">Проверить сигнал</string>
+    <string name="ble_alarm_loss_title">Потеря сигнала</string>
+    <string name="ble_alarm_loss_text">Данные с датчика не приходят. Проверьте соединение в SensorLab.</string>
+    <string name="ble_alarm_signal_loss">Тревога при потере сигнала</string>
     <string name="ble_alarm_test_title">Проверка сигнала тревоги</string>
     <string name="ble_alarm_test_text">Если вы слышите звук и чувствуете вибрацию — тревоги работают. Нажмите, чтобы убрать.</string>
 </resources>

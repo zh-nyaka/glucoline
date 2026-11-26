@@ -13,19 +13,28 @@ data class TimeInRangeStats(
 )
 
 object TimeInRange {
-    const val LOW_MG_DL: Double = 70.0
-    const val HIGH_MG_DL: Double = 180.0
+    const val DEFAULT_LOW_MG_DL: Double = 70.0
+    const val DEFAULT_HIGH_MG_DL: Double = 180.0
+    const val LOW_MG_DL: Double = DEFAULT_LOW_MG_DL
+    const val HIGH_MG_DL: Double = DEFAULT_HIGH_MG_DL
 
     /** Null when there are no samples (nothing to report, never a fake 0%). */
-    fun compute(valuesMgDl: List<Double>): TimeInRangeStats? {
+    fun compute(valuesMgDl: List<Double>): TimeInRangeStats? =
+        compute(valuesMgDl, LOW_MG_DL, HIGH_MG_DL)
+
+    /**
+     * With a custom target band (owner request 2026-11-26: the range lives in Настройки
+     * and defaults to the standard 70–180).
+     */
+    fun compute(valuesMgDl: List<Double>, lowMgDl: Double, highMgDl: Double): TimeInRangeStats? {
         if (valuesMgDl.isEmpty()) return null
         var below = 0
         var within = 0
         var above = 0
         for (v in valuesMgDl) {
             when {
-                v < LOW_MG_DL -> below++
-                v > HIGH_MG_DL -> above++
+                v < lowMgDl -> below++
+                v > highMgDl -> above++
                 else -> within++
             }
         }

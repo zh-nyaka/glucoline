@@ -25,19 +25,59 @@ class RoomInsulinDoseRepository(private val dao: InsulinDoseDao) : InsulinDoseRe
 
 /** Creates a repository over its own small DB (kept separate from the measurements DB). */
 fun createInsulinDoseRepository(context: android.content.Context): InsulinDoseRepository =
-    RoomInsulinDoseRepository(
-        androidx.room.Room.databaseBuilder(context.applicationContext, InsulinDoseDb::class.java, "insulin-doses.db")
-            .addMigrations(*InsulinDoseDb.MIGRATIONS)
-            .build()
-            .insulinDoses(),
-    )
+    RoomInsulinDoseRepository(createInsulinDb(context).insulinDoses())
 
-/** A dedicated tiny database: the insulin feature never touches the measurements schema. */
-@androidx.room.Database(entities = [InsulinDoseEntity::class], version = 1, exportSchema = false)
+/** Carb meals live in the same small DB as insulin doses. */
+fun createCarbMealRepository(context: android.content.Context): CarbMealRepository =
+    RoomCarbMealRepository(createInsulinDb(context).carbMeals())
+
+private fun createInsulinDb(context: android.content.Context): InsulinDoseDb =
+    androidx.room.Room.databaseBuilder(context.applicationContext, InsulinDoseDb::class.java, "insulin-doses.db")
+        .addMigrations(*InsulinDoseDb.MIGRATIONS)
+        .build()
+
+/**
+ * A dedicated tiny database: the insulin/carb feature never touches the measurements
+ * schema. Version 2 added the carb_meals table (owner request 2026-11-26).
+ */
+@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class], version = 2, exportSchema = false)
 abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
     abstract fun insulinDoses(): InsulinDoseDao
+    abstract fun carbMeals(): CarbMealDao
 
     companion object {
-        val MIGRATIONS = emptyArray<androidx.room.migration.Migration>()
+        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `carb_meals` (" +
+                            "`id` TEXT NOT NULL PRIMARY KEY, " +
+                            "`eaten_at_ms` INTEGER NOT NULL, " +
+                            "`carbs_grams` REAL NOT NULL, " +
+                            "`carb_kind` TEXT NOT NULL, " +
+                            "`food_name` TEXT)",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_carb_meals_eaten_at_ms` ON `carb_meals` (`eaten_at_ms`)")
+                }
+            },
+        )
     }
+}
+
+interface CarbMealRepository {
+    fun observeAll(): Flow<List<org.universalcgm.core.model.CarbMeal>>
+    suspend fun save(meal: org.universalcgm.core.model.CarbMeal)
+    suspend fun delete(id: java.util.UUID): Boolean
+    suspend fun deleteAll()
+}
+
+class RoomCarbMealRepository(private val dao: CarbMealDao) : CarbMealRepository {
+    override fun observeAll(): Flow<List<org.universalcgm.core.model.CarbMeal>> =
+        dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override suspend fun save(meal: org.universalcgm.core.model.CarbMeal) = dao.upsert(meal.toEntity())
+
+    override suspend fun delete(id: java.util.UUID): Boolean = dao.delete(id.toString()) > 0
+
+    override suspend fun deleteAll() = dao.deleteAll()
 }

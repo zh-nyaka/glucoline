@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.export.CsvDialect
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.ui.ScreenScaffold
+import org.universalcgm.core.ui.unitLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -96,6 +98,9 @@ fun SettingsScreen(
                 InsulinSection(insulinSelection)
                 HorizontalDivider()
             }
+
+            TargetRangeSection(state, viewModel)
+            HorizontalDivider()
 
             Section(stringResource(R.string.units_title))
             Column(Modifier.selectableGroup()) {
@@ -211,23 +216,49 @@ private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /**
  * The owner's insulin defaults (owner feature 2026-11-26): bolus and basal pickers —
- * the injection dialog on Главная starts from the matching default.
+ * the injection dialog on Главная starts from the matching default; plus the
+ * "curves on the glucose chart" checkbox. Selections live as Compose state backed by
+ * the prefs store, so picking instantly updates the row (bug fix: the rows used to
+ * keep showing the stale value — "не получается установить").
  */
 @Composable
 private fun InsulinSection(selection: org.universalcgm.core.database.InsulinSelectionStore) {
     Section(stringResource(R.string.insulin_title))
+    var bolusId by remember { mutableStateOf(selection.bolusId()) }
+    var basalId by remember { mutableStateOf(selection.basalId()) }
+    var merge by remember { mutableStateOf(selection.mergeCharts()) }
     InsulinPickerRow(
         label = stringResource(R.string.insulin_bolus),
-        profileId = selection.bolusId(),
+        profileId = bolusId,
         options = org.universalcgm.core.model.InsulinCatalog.bolusOptions(),
-        onPick = selection::setBolusId,
+        onPick = {
+            bolusId = it
+            selection.setBolusId(it)
+        },
     )
     InsulinPickerRow(
         label = stringResource(R.string.insulin_basal),
-        profileId = selection.basalId(),
+        profileId = basalId,
         options = org.universalcgm.core.model.InsulinCatalog.basalOptions(),
-        onPick = selection::setBasalId,
+        onPick = {
+            basalId = it
+            selection.setBasalId(it)
+        },
     )
+    Row(
+        Modifier.fillMaxWidth().toggleable(
+            value = merge,
+            role = Role.Switch,
+            onValueChange = {
+                merge = it
+                selection.setMergeCharts(it)
+            },
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.insulin_merge_charts), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = merge, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp))
+    }
 }
 
 @Composable
@@ -286,5 +317,72 @@ private fun InsulinPickerRow(
                 TextButton(onClick = { open = false }) { Text(stringResource(R.string.insulin_dialog_close)) }
             },
         )
+    }
+}
+
+/**
+ * The TIR target band (owner request 2026-11-26): the range-setting moved here from
+ * nowhere — previously hardcoded 70–180 in core; now user-configurable in mg/dL,
+ * entered in the display unit.
+ */
+@Composable
+private fun TargetRangeSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val unit = state.settings.unit
+    Section(stringResource(R.string.target_range_title))
+    var lowText by remember(state.settings.targetLowMgDl) {
+        mutableStateOf(formatTarget(state.settings.targetLowMgDl, unit))
+    }
+    var highText by remember(state.settings.targetHighMgDl) {
+        mutableStateOf(formatTarget(state.settings.targetHighMgDl, unit))
+    }
+    var error by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = lowText,
+            onValueChange = { lowText = it; error = false },
+            label = { Text(stringResource(R.string.target_low_label, unitLabel(unit))) },
+            isError = error,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = highText,
+            onValueChange = { highText = it; error = false },
+            label = { Text(stringResource(R.string.target_high_label, unitLabel(unit))) },
+            isError = error,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    if (error) {
+        Text(stringResource(R.string.target_range_invalid), style = MaterialTheme.typography.bodySmall)
+    }
+    OutlinedButton(onClick = {
+        val low = lowText.trim().replace(',', '.').toDoubleOrNull()
+        val high = highText.trim().replace(',', '.').toDoubleOrNull()
+        if (low == null || high == null) {
+            error = true
+            return@OutlinedButton
+        }
+        val lowMg = unit.toMgDl(low)
+        val highMg = unit.toMgDl(high)
+        if (lowMg !in 40.0..150.0 || highMg !in 120.0..400.0 || lowMg >= highMg) {
+            error = true
+            return@OutlinedButton
+        }
+        viewModel.setTargetRange(lowMg, highMg)
+    }) {
+        Text(stringResource(R.string.target_range_save))
+    }
+}
+
+private fun formatTarget(mgDl: Double, unit: GlucoseUnit): String {
+    val display = unit.fromMgDl(mgDl)
+    return if (unit == GlucoseUnit.MMOL_L) {
+        String.format(java.util.Locale.getDefault(), "%.1f", display)
+    } else {
+        display.toInt().toString()
     }
 }

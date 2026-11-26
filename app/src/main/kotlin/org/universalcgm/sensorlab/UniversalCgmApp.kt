@@ -105,6 +105,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             container.clock,
                             sensorWear = FlavorBle.sensorWear(container),
                             insulinDoses = container.insulinDoses,
+                            carbMeals = container.carbMeals,
                             insulinSelection = container.insulinSelection,
                         )
                     },
@@ -113,7 +114,16 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                 )
             }
             composable(Destination.READINGS.route) {
-                ReadingsScreen(viewModel { ReadingsViewModel(container.measurements, container.settings, container.clock) })
+                ReadingsScreen(
+                    viewModel {
+                        ReadingsViewModel(
+                            container.measurements,
+                            container.settings,
+                            container.clock,
+                            onMeterSaved = { value -> FlavorBle.addMeterCalibration(container, value) },
+                        )
+                    },
+                )
             }
             composable(Destination.DEVICES.route) {
                 // The passive sensor diagnostics live here since the SensorLab tab was

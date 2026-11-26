@@ -14,13 +14,18 @@ class InsulinSelectionStore(context: Context) {
     fun basalId(): String? = prefs.getString(KEY_BASAL, null)
     fun lastUsedId(): String? = prefs.getString(KEY_LAST, null)
 
+    /** True when insulin/carb curves are drawn ON the glucose chart (owner 2026-11-26). */
+    fun mergeCharts(): Boolean = prefs.getBoolean(KEY_MERGE, false)
+
     fun setBolusId(id: String?) = prefs.edit().putString(KEY_BOLUS, id).apply()
     fun setBasalId(id: String?) = prefs.edit().putString(KEY_BASAL, id).apply()
     fun setLastUsedId(id: String) = prefs.edit().putString(KEY_LAST, id).apply()
+    fun setMergeCharts(merge: Boolean) = prefs.edit().putBoolean(KEY_MERGE, merge).apply()
 
     private companion object {
         const val KEY_BOLUS = "bolus_profile"
         const val KEY_BASAL = "basal_profile"
         const val KEY_LAST = "last_used_profile"
+        const val KEY_MERGE = "merge_charts"
     }
 }

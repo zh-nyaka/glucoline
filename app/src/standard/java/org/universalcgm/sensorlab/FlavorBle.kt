@@ -25,6 +25,10 @@ object FlavorBle {
     fun DashboardScanCard(container: AppContainer, modifier: Modifier = Modifier) {
     }
 
+    /** Standard build: no CGM, so meter readings never calibrate anything. */
+    fun addMeterCalibration(container: AppContainer, meterMgDl: Double) {
+    }
+
     /** Research builds add controls under the dashboard cards; the standard build shows nothing. */
     @Composable
     fun DashboardExtra(container: AppContainer) {
