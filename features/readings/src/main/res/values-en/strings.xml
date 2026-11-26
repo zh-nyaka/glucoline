@@ -78,4 +78,6 @@
     <string name="segment_none">—</string>
     <string name="segment_count">(%1$d)</string>
     <string name="recent_7">Last 7 days: %1$s</string>
+    <string name="peak_at">peak</string>
+    <string name="until">until</string>
 </resources>

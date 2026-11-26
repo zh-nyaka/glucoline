@@ -79,4 +79,6 @@
     <string name="segment_none">—</string>
     <string name="segment_count">(%1$d)</string>
     <string name="recent_7">За 7 дней: %1$s</string>
+    <string name="peak_at">пик</string>
+    <string name="until">до</string>
 </resources>

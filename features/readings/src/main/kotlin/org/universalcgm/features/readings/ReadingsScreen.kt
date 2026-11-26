@@ -170,10 +170,10 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                         }
                     }
                 }
-                1 -> InsulinTab(state.doses) { dose ->
+                1 -> InsulinTab(state.doses, onEdit = { dose ->
                     insulinEditorFor = dose
                     insulinEditorOpen = true
-                }
+                })
                 2 -> MealsTab(state.meals) { meal ->
                     mealEditorFor = meal
                     mealEditorOpen = true

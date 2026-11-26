@@ -97,11 +97,16 @@ internal fun CgmTab(
     }
 }
 
-/** Insulin injections as a list, newest first; tap to edit. */
+/**
+ * Insulin injections as a list, newest first; tap to edit. Each dose shows its
+ * PEAK and END times — green while still active, grey when finished
+ * (owner request 2026-11-26).
+ */
 @Composable
 internal fun InsulinTab(
     doses: List<InsulinDose>,
     onEdit: (InsulinDose) -> Unit,
+    now: java.time.Instant = java.time.Instant.now(),
 ) {
     if (doses.isEmpty()) {
         EmptyHint(R.string.tab_insulin_empty)
@@ -110,6 +115,14 @@ internal fun InsulinTab(
     LazyColumn {
         items(doses, key = { it.id.toString() }) { dose ->
             val profile = InsulinCatalog.byId(dose.profileId)
+            val peakAt = dose.injectedAt.plusSeconds(((profile?.delayMinutes ?: 0) + (profile?.peakMinutes ?: 0)) * 60L)
+            val endAt = dose.injectedAt.plusSeconds(((profile?.delayMinutes ?: 0) + (profile?.durationMinutes ?: 0)) * 60L)
+            val stillActive = endAt > now
+            val timingColor = if (stillActive) {
+                androidx.compose.ui.graphics.Color(0xFF2E7D32) // green
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -120,6 +133,12 @@ internal fun InsulinTab(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(TimeFormat.dateTime(dose.injectedAt), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${stringResource(R.string.peak_at)} ${TimeFormat.time(peakAt)} · ${stringResource(R.string.until)} ${TimeFormat.time(endAt)}" +
+                            (if (stillActive) "" else " ✓"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = timingColor,
+                    )
                 }
                 OutlinedButton(onClick = { onEdit(dose) }) { Text(stringResource(R.string.editor_edit)) }
             }

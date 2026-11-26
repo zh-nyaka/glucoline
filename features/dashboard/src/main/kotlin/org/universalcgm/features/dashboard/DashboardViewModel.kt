@@ -74,6 +74,8 @@ class DashboardViewModel(
     private val insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
     /** The last workout for the advice engine (TD1 system 05). */
     private val workouts: org.universalcgm.core.database.WorkoutStore? = null,
+    /** True when the app language is English — the advice text follows it. */
+    private val englishAdvice: Boolean = false,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
@@ -317,6 +319,7 @@ class DashboardViewModel(
                     bolusPeaked = bolusPeaked,
                     displayMmolL = i.unit == GlucoseUnit.MMOL_L,
                     lastWorkout = workouts?.last(),
+                    english = englishAdvice,
                 )
             },
             hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(

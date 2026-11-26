@@ -20,13 +20,19 @@ class MainActivity : ComponentActivity() {
      */
     override fun attachBaseContext(base: Context) {
         // attachBaseContext runs before `application` is attached — read the prefs
-        // directly from the base context.
+        // directly from the base context. Only override when the stored choice differs
+        // from the base configuration (Robolectric's qualifiers stay intact otherwise).
         val tag = org.universalcgm.core.database.currentLanguage(base)
-        val locale = Locale.forLanguageTag(tag)
-        Locale.setDefault(locale)
-        val config = android.content.res.Configuration(base.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(base.createConfigurationContext(config))
+        val baseLang = base.resources.configuration.locales[0]?.language ?: ""
+        if (tag != baseLang) {
+            val locale = Locale.forLanguageTag(tag)
+            Locale.setDefault(locale)
+            val config = android.content.res.Configuration(base.resources.configuration)
+            config.setLocale(locale)
+            super.attachBaseContext(base.createConfigurationContext(config))
+        } else {
+            super.attachBaseContext(base)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
