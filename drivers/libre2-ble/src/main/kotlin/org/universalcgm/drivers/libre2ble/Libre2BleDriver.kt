@@ -540,9 +540,9 @@ class Libre2BleDriver(
         // provisional numbers are never fed to the alarm engine.
         val estimate = calibration.estimate(current.rawAdc, frame.sensorMinute)
         if (!estimate.plausible) {
-            // Physically impossible as glucose (broken calibration or corrupt raw): never
-            // displayed, stored or alarmed on. The frame is still counted, the raw still
-            // visible — only the glucose interpretation is refused (owner report 2026-11-26).
+            // Outside the meter range 1.1–33.3 mmol/L (owner 2026-11-27): never shown or
+            // alarmed on. The old 40 floor hid a genuine 30-minute hypo (26–39 mg/dL,
+            // overnight log 2026-11-26) — now 20–600 mg/dL lets real severe hypos through.
             logEvent(
                 DiagnosticSeverity.WARNING, "ble.estimate_implausible",
                 mapOf("raw" to current.rawAdc.toString(), "value_mgdl" to estimate.mgDl.toInt().toString()),

@@ -160,6 +160,14 @@ fun DashboardScreen(
                 }
                 // Owner request 2026-11-26: food and workout side by side on one row.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.workout_add_button),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                     if (viewModel.carbsEnabled()) {
                         OutlinedButton(onClick = { carbDialog = true }, modifier = Modifier.weight(1f)) {
                             Text(
@@ -169,14 +177,6 @@ fun DashboardScreen(
                                 softWrap = false,
                             )
                         }
-                    }
-                    OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.workout_add_button),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
                 CurveLegend(s.overlayLegend)

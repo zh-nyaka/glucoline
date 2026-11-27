@@ -318,9 +318,9 @@ class Libre2BleDriverTest {
         val store = InMemorySensorProvisioningStore()
         store.save(provisionedSensor)
         val source = FakeSource()
-        // Placeholder scale: 6000 * 0.1 = 600 mg/dL — above Libre's reportable range.
+        // Placeholder scale: 7000 * 0.1 = 700 mg/dL — above the meter range (600 mg/dL).
         source.events = flowOf(
-            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1770)),
+            Libre2StreamEvent.Frame(frame(sensorMinute = 100, currentAdc = 0x1B58)),
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.setAlarmThresholds(lowMgDl = 500.0, highMgDl = null)
@@ -336,7 +336,7 @@ class Libre2BleDriverTest {
 
         // The frame itself is decoded; the glucose interpretation is refused.
         assertEquals(1, driver.streamStatus.value.framesDecoded)
-        assertEquals(6000, driver.streamStatus.value.currentRawAdc)
+        assertEquals(7000, driver.streamStatus.value.currentRawAdc)
         assertNull(driver.streamStatus.value.currentEstimateMgDl)
         assertTrue(received.isEmpty())
         assertTrue(alarms.isEmpty())

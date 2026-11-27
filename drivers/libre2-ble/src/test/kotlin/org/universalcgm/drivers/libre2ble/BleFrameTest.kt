@@ -132,14 +132,14 @@ class RawCalibrationTest {
     }
 
     @Test
-    fun `values outside the reportable range are flagged implausible`() {
-        // Libre itself cannot report outside 40–500 mg/dL; neither may this app.
-        assertTrue(RawCalibration().estimate(1860).plausible) // 186 mg/dL on the placeholder scale
-        assertFalse(RawCalibration().estimate(6000).plausible) // 600 mg/dL
-        assertFalse(RawCalibration().estimate(300).plausible) // 30 mg/dL
-        // A pathological single pair extrapolated below the floor.
-        val pair = RawCalibration().withPair(RawCalibration.CalibrationPair(8000, 160.0, 10))
-        assertFalse(pair.estimate(100).plausible)
+    fun `values outside the meter range are flagged implausible`() {
+        // Meter range: 1.1–33.3 mmol/L = 20–600 mg/dL (owner decision 2026-11-27).
+        assertTrue(RawCalibration().estimate(1860).plausible) // 186 mg/dL — in range
+        assertFalse(RawCalibration().estimate(6500).plausible) // 650 mg/dL — above
+        assertFalse(RawCalibration().estimate(150).plausible) // 15 mg/dL — below
+        // A genuine severe hypo at 26–39 mg/dL MUST pass through.
+        assertTrue(RawCalibration().estimate(300).plausible) // 30 mg/dL — hypo, in range
+        assertTrue(RawCalibration().estimate(250).plausible) // 25 mg/dL — deep hypo, in range
     }
 
     @Test

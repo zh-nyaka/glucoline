@@ -158,12 +158,12 @@ class RawCalibration(
         const val MIN_DRIFT_FACTOR = 0.5
 
         /**
-         * Libre's own reportable glucose range (40–500 mg/dL, what a Libre reader/reader app
-         * can itself display). Estimates outside it are physically impossible as glucose and
-         * must never be shown, stored or alarmed on — they signal a broken calibration or a
-         * corrupt raw value, not a real level (owner report 2026-11-26: −0.5 mmol/L shown).
+         * The meter range: 1.1–33.3 mmol/L = 20–600 mg/dL (owner decision 2026-11-27).
+         * The old 40 floor hid a real 30-minute hypo at 26–39 mg/dL (overnight log
+         * 2026-11-26); 20 lets genuine severe hypos through, and 600 matches what
+         * meters actually display at the top end.
          */
-        const val MIN_PLAUSIBLE_MG_DL = 40.0
-        const val MAX_PLAUSIBLE_MG_DL = 500.0
+        const val MIN_PLAUSIBLE_MG_DL = 20.0
+        const val MAX_PLAUSIBLE_MG_DL = 600.0
     }
 }
