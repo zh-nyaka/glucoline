@@ -57,8 +57,8 @@ import org.universalcgm.features.settings.SettingsViewModel
 private enum class Destination(val route: String, val label: Int, val icon: ImageVector) {
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Home),
     READINGS("readings", R.string.nav_readings, Icons.AutoMirrored.Filled.List),
-    SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings),
     HEALTH("health", R.string.nav_health, Icons.Filled.Favorite),
+    SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings),
 }
 
 @Composable
