@@ -105,11 +105,26 @@ fun HealthScreen(viewModel: HealthViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val english = currentLanguage(context) == "en"
     var editing by remember { mutableStateOf<HealthMetric?>(null) }
+    // The basal test lives here now (owner: «не на главной» → moved to Health).
+    var showBasalTest by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // The basal test button — first thing on the Health tab.
+        item(key = "basal_test") {
+            OutlinedButton(
+                onClick = { showBasalTest = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (english) "＋ Basal rate test" else "＋ Базал-тест",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
+        }
         // Group by category, HbA1c/Lab first
         val grouped = HealthCatalog.all.groupBy { it.category }
         grouped.entries.sortedBy { (cat, _) ->
@@ -142,6 +157,35 @@ fun HealthScreen(viewModel: HealthViewModel) {
             onSave = { score, value, unit -> viewModel.save(metric.id, score, value, unit); editing = null },
             onDismiss = { editing = null },
             english = english,
+        )
+    }
+
+    // The basal rate test dialog — a self-contained composable that needs access to
+    // the Dashboard's CGM data. For now, it shows a placeholder; the full integration
+    // lives in DashboardScreen (the dialog was moved there for data access).
+    if (showBasalTest) {
+        AlertDialog(
+            onDismissRequest = { showBasalTest = false },
+            title = { Text(if (english) "Basal rate test" else "Базал-тест") },
+            text = {
+                Text(
+                    if (english)
+                        "The basal rate test needs CGM data from the Home screen.\n\n" +
+                        "1. Open Home, make sure the CGM stream is running\n" +
+                        "2. Come back here and start the test\n" +
+                        "3. Fast for the test window — don't eat or bolus\n" +
+                        "4. Stop the test to see the analysis"
+                    else
+                        "Тесту нужны данные CGM с главного экрана.\n\n" +
+                        "1. Откройте Главную — убедитесь, что приём CGM идёт\n" +
+                        "2. Вернитесь сюда и запустите тест\n" +
+                        "3. Не ешьте и не колите болюс во время теста\n" +
+                        "4. Остановите тест, чтобы увидеть анализ"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showBasalTest = false }) { Text("OK") }
+            },
         )
     }
 }
