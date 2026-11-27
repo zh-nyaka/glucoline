@@ -71,13 +71,17 @@ object HealthCatalog {
         byId(id)?.let { if (english) it.nameEn else it.name } ?: id
 }
 
-/** One rating entry: a 1–10 score at a point in time. */
+/** One rating entry: a 1–10 score plus an optional numeric value at a point in time. */
 data class HealthEntry(
     val id: UUID,
     val metricId: String,
     val at: Instant,
     /** Self-rating 1–10 (10 = best). For lab metrics this is the doctor's/lab score. */
     val score: Int,
+    /** The actual measured value (e.g. HbA1c = 6.3, vision = -1.25 diopters). */
+    val numericValue: Double? = null,
+    /** Unit label for the numeric value (e.g. "%", "ммоль/л", ""). */
+    val unit: String? = null,
 ) {
     init {
         require(score in 1..10) { "score must be 1-10" }

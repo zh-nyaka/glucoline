@@ -60,7 +60,7 @@
     <string name="dialog_cancel">Cancel</string>
     <string name="editor_date">Date: %1$s</string>
     <string name="editor_time">Time: %1$s</string>
-    <string name="hba1c_card">HbA1c ≈ %1$.1f%%</string>
+    <string name="hba1c_card">HbA1c %1$.1f</string>
     <string name="profile_timing">peak: ~%1$d min · lasts: ~%2$d min</string>
     <string name="workout_add_button">＋ Workout</string>
     <string name="workout_cardio_label">Cardio (walk, run, bike, swim)</string>

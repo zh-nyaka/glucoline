@@ -1,5 +1,6 @@
 package org.universalcgm.features.health
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,7 +77,7 @@ class HealthViewModel(
         return monthsSince >= metric.checkIntervalMonths
     }
 
-    fun save(metricId: String, score: Int) {
+    fun save(metricId: String, score: Int, numericValue: Double? = null, unit: String? = null) {
         viewModelScope.launch {
             repository.save(
                 HealthEntry(
@@ -83,6 +85,8 @@ class HealthViewModel(
                     metricId = metricId,
                     at = clock.instant(),
                     score = score,
+                    numericValue = numericValue,
+                    unit = unit,
                 ),
             )
         }
@@ -136,7 +140,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
     editing?.let { metric ->
         RatingDialog(
             metric = metric,
-            onSave = { score -> viewModel.save(metric.id, score); editing = null },
+            onSave = { score, value, unit -> viewModel.save(metric.id, score, value, unit); editing = null },
             onDismiss = { editing = null },
             english = english,
         )
@@ -163,7 +167,7 @@ private fun HealthMetricCard(
                     Text(name, style = MaterialTheme.typography.titleSmall)
                     latest?.let {
                         Text(
-                            "${TimeFormat.date(it.at)} · ${it.score}/10",
+                            TimeFormat.date(it.at),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isDue) dueColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -173,13 +177,21 @@ private fun HealthMetricCard(
                         color = dueColor,
                     )
                 }
-                // The score as a large number
+                // The numeric value (e.g. 6.3 for HbA1c) — prominent
                 latest?.let {
-                    Text(
-                        "${it.score}",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = if (isDue) dueColor else MaterialTheme.colorScheme.primary,
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        it.numericValue?.let { v ->
+                            Text(
+                                if (v == v.toInt().toDouble()) "${v.toInt()}" else "%.1f".format(v),
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = if (isDue) dueColor else MaterialTheme.colorScheme.primary,
+                            )
+                            it.unit?.let { u -> Text(u, style = MaterialTheme.typography.labelSmall) }
+                        } ?: run {
+                            // No numeric value — show stars
+                            StarRow(it.score)
+                        }
+                    }
                 }
             }
 
@@ -220,12 +232,14 @@ private fun HealthMetricCard(
 @Composable
 private fun RatingDialog(
     metric: HealthMetric,
-    onSave: (Int) -> Unit,
+    onSave: (Int, Double?, String?) -> Unit,
     onDismiss: () -> Unit,
     english: Boolean,
 ) {
     var score by remember { mutableFloatStateOf(5f) }
+    var valueText by remember { mutableStateOf("") }
     val name = if (english) metric.nameEn else metric.name
+    val isLab = metric.isLabValue
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -239,15 +253,39 @@ private fun RatingDialog(
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isLab) {
+                    // Lab value: numeric input first
+                    OutlinedTextField(
+                        value = valueText,
+                        onValueChange = { valueText = it },
+                        label = {
+                            Text(if (english) "Value" else "Значение" + (if (metric.id == "hba1c") " (напр. 6.3)" else ""))
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Text(
                     if (english) "Rate 1–10 (10 = best)" else "Оцените 1–10 (10 = отлично)",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(
-                    "${score.toInt()}",
-                    style = MaterialTheme.typography.displayLarge,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
+                // Stars instead of a number
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(10) { i ->
+                        Text(
+                            if (i < score.toInt()) "★" else "☆",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = if (i < score.toInt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { score = (i + 1).toFloat() },
+                        )
+                    }
+                }
                 Slider(
                     value = score,
                     onValueChange = { score = it },
@@ -257,9 +295,32 @@ private fun RatingDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(score.toInt()) }) {
+            Button(onClick = {
+                val v = valueText.trim().replace(',', '.').toDoubleOrNull()
+                val unit = when {
+                    metric.id == "hba1c" -> null // no unit — just the number
+                    metric.id == "blood_pressure" -> "мм рт.ст."
+                    metric.id == "weight" -> "кг"
+                    else -> null
+                }
+                onSave(score.toInt(), v, unit)
+            }) {
                 Text(if (english) "Save" else "Сохранить")
             }
         },
     )
+}
+
+/** A row of 10 stars showing the score. */
+@Composable
+private fun StarRow(score: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        repeat(10) { i ->
+            Text(
+                if (i < score) "★" else "☆",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (i < score) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+    }
 }

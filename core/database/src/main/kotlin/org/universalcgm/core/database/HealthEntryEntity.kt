@@ -18,6 +18,8 @@ data class HealthEntryEntity(
     @ColumnInfo(name = "metric_id") val metricId: String,
     @ColumnInfo(name = "at_ms") val atMs: Long,
     @ColumnInfo(name = "score") val score: Int,
+    @ColumnInfo(name = "numeric_value") val numericValue: Double? = null,
+    @ColumnInfo(name = "unit") val unit: String? = null,
 )
 
 internal fun HealthEntry.toEntity() = HealthEntryEntity(
@@ -25,6 +27,8 @@ internal fun HealthEntry.toEntity() = HealthEntryEntity(
     metricId = metricId,
     atMs = at.toEpochMilli(),
     score = score,
+    numericValue = numericValue,
+    unit = unit,
 )
 
 internal fun HealthEntryEntity.toModel() = HealthEntry(
@@ -32,4 +36,6 @@ internal fun HealthEntryEntity.toModel() = HealthEntry(
     metricId = metricId,
     at = Instant.ofEpochMilli(atMs),
     score = score,
+    numericValue = numericValue,
+    unit = unit,
 )
