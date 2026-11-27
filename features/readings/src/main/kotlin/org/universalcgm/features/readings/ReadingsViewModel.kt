@@ -197,4 +197,48 @@ class ReadingsViewModel(
     private companion object {
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
     }
+
+    // ------------------------------------------------ Bolus calculator data
+
+    /** Latest carb ratio estimate, g/U (from CarbRatioEstimator or null). */
+    fun latestCarbRatio(): Double? {
+        val now = clock.instant()
+        val isfMg = effectiveIsfForCalc() ?: return null
+        val r = org.universalcgm.core.model.CarbRatioEstimator.estimate(
+            state.value.meals, state.value.doses, state.value.cgm, isfMg, now,
+        )
+        return r?.medianCarbRatio
+    }
+
+    /** Auto ISF (1800/TDD) when no custom value is set. */
+    fun autoIsf(): Double? {
+        val tdd = org.universalcgm.core.model.CarbRatioEstimator.tdd(state.value.doses, clock.instant())
+        return if (tdd > 0) 1800.0 / tdd else null
+    }
+
+    private fun effectiveIsfForCalc(): Double? {
+        val tdd = org.universalcgm.core.model.CarbRatioEstimator.tdd(state.value.doses, clock.instant())
+        return if (tdd > 0) 1800.0 / tdd else null
+    }
+
+    /** Latest CGM glucose, mg/dL. */
+    fun latestGlucoseMgDl(): Double? =
+        state.value.cgm.maxByOrNull { it.measuredAt }?.valueMgDl
+
+    /** Latest CGM trend (mg/dL/min) from the last two points 3-15 min apart. */
+    fun latestTrend(): Double? {
+        val sorted = state.value.cgm.sortedBy { it.measuredAt }
+        if (sorted.size < 2) return null
+        val latest = sorted.last()
+        val baseline = sorted.dropLast(1).lastOrNull {
+            val minutes = java.time.Duration.between(it.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+            minutes in 3.0..15.0
+        } ?: return null
+        val minutes = java.time.Duration.between(baseline.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+        return if (minutes >= 3.0) (latest.valueMgDl - baseline.valueMgDl) / minutes else null
+    }
+
+    /** Target range from settings (for the calculator's midpoint). */
+    fun targetLow(): Double = 70.0
+    fun targetHigh(): Double = 180.0
 }

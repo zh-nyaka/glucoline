@@ -130,6 +130,7 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                     R.string.tab_insulin,
                     R.string.tab_meals,
                     R.string.tab_ratio,
+                    R.string.tab_calc,
                 ).forEachIndexed { i, res ->
                     Tab(
                         selected = tab == i,
@@ -177,6 +178,20 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                 2 -> MealsTab(state.meals) { meal ->
                     mealEditorFor = meal
                     mealEditorOpen = true
+                }
+                4 -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val customIsf by viewModel.customIsf.collectAsStateWithLifecycle()
+                    BolusCalculatorTab(
+                        latestCarbRatio = viewModel.latestCarbRatio(),
+                        latestIsfMgDl = customIsf ?: viewModel.autoIsf(),
+                        currentGlucoseMgDl = viewModel.latestGlucoseMgDl(),
+                        trendMgDlPerMin = viewModel.latestTrend(),
+                        targetLowMgDl = viewModel.targetLow(),
+                        targetHighMgDl = viewModel.targetHigh(),
+                        unit = state.unit,
+                        onCarbRatioChange = { },
+                        onIsfChange = { viewModel.setCustomIsf(it) },
+                    )
                 }
                 else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                     val customIsf by viewModel.customIsf.collectAsStateWithLifecycle()

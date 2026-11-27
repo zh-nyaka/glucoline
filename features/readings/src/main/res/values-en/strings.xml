@@ -80,4 +80,12 @@
     <string name="recent_7">Last 7 days: %1$s</string>
     <string name="peak_at">peak</string>
     <string name="until">until</string>
+    <string name="calc_title">Insulin dose calculator</string>
+    <string name="calc_carb_ratio">Carb ratio (g/U)</string>
+    <string name="calc_isf">ISF (%1$s/U)</string>
+    <string name="calc_food_title">For food</string>
+    <string name="calc_food_breakdown">Food: %1$sU + correction: %2$sU</string>
+    <string name="calc_corr_title">Correction only</string>
+    <string name="calc_drop_label">Drop glucose by, %1$s</string>
+    <string name="tab_calc">Calculator</string>
 </resources>

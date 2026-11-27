@@ -81,4 +81,12 @@
     <string name="recent_7">За 7 дней: %1$s</string>
     <string name="peak_at">пик</string>
     <string name="until">до</string>
+    <string name="calc_title">Калькулятор дозы инсулина</string>
+    <string name="calc_carb_ratio">УК (г/ЕД)</string>
+    <string name="calc_isf">ФЧИ (%1$s/ЕД)</string>
+    <string name="calc_food_title">На еду</string>
+    <string name="calc_food_breakdown">Еда: %1$s ЕД + коррекция: %2$s ЕД</string>
+    <string name="calc_corr_title">Только коррекция</string>
+    <string name="calc_drop_label">Снизить глюкозу на, %1$s</string>
+    <string name="tab_calc">Калькулятор</string>
 </resources>
