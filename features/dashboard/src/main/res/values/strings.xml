@@ -76,4 +76,17 @@
     <string name="fpu_hint">Скрытые углеводы из белка/жира: ~%1$s г, подействуют через 2–5 ч</string>
     <string name="insulin_timing">пик ~%1$s · до %2$s (действует ~%3$d ч)</string>
     <string name="carbs_timing">пик ~%1$s · до %2$s (усвоится ~%3$d ч)</string>
+    <string name="basal_test_button">＋ Базал-тест</string>
+    <string name="basal_test_title">Тест базальной дозы</string>
+    <string name="basal_test_hint">Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу. CGM следит сам. Прервите при ниже 3,9 или выше 13,9 ммоль/л.</string>
+    <string name="basal_test_problems">Пока не готово:</string>
+    <string name="basal_test_ready">можно начинать</string>
+    <string name="basal_test_start_button">Начать</string>
+    <string name="basal_test_running">Тест идёт…</string>
+    <string name="basal_test_running_hint">Не ешьте, не колите. Остановите, когда закончитесь (или при низком/высоком).</string>
+    <string name="basal_test_stop_button">Остановить и разобрать</string>
+    <string name="basal_test_cancel_button">Отменить</string>
+    <string name="basal_test_result_title">Результат базал-теста</string>
+    <string name="basal_test_start">Начало:</string>
+    <string name="basal_test_end">Конец:</string>
 </resources>

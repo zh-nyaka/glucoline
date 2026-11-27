@@ -26,6 +26,7 @@ import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.drivers.demo.DemoGlucoseGenerator
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 
 data class DashboardUiState(
@@ -82,6 +83,9 @@ class DashboardViewModel(
 
     /** Owner request 2026-11-26: draw insulin/carb curves ON the glucose chart. */
     private val curvesOnGlucoseChart = MutableStateFlow(insulinSelection?.mergeCharts() ?: false)
+
+    /** Basal test: the start time of the active session (null = not running). */
+    val basalTest = MutableStateFlow<Instant?>(null)
 
     /**
      * Right edge of the chart; null = "now" (live). Horizontal chart dragging pans back in
@@ -386,6 +390,64 @@ class DashboardViewModel(
     /** Records a workout for the advice engine (TD1 system 05). */
     fun recordWorkout(type: org.universalcgm.core.model.WorkoutType) {
         workouts?.set(type, clock.instant())
+    }
+
+    // ---------------------------------------------------------------- basal rate test
+
+    /**
+     * Precondition check for starting a basal test (mySugr method). Returns a list of
+     * unmet conditions (empty = ready to start).
+     */
+    fun basalTestPreconditions(): List<String> {
+        val s: DashboardUiState = state.value ?: return listOf("нет данных")
+        val cgm = s.latestCgm ?: return listOf("нет свежих данных CGM")
+        val ageMin = Duration.between(cgm.measuredAt, clock.instant()).toMinutes()
+        if (ageMin > 15) return listOf("данные CGM старше 15 минут")
+        return org.universalcgm.core.model.BasalRateTest.checkPreconditions(
+            glucoseMgDl = cgm.valueMgDl,
+            trendMgDlPerMin = null,
+            lastBolusMinutesAgo = null, // the latest bolus is checked by the advice engine
+            lastMealMinutesAgo = null,  // same for meals
+        )
+    }
+
+    /** Starts the basal test (returns false if preconditions fail). */
+    fun startBasalTest(): Boolean {
+        if (basalTestPreconditions().isNotEmpty()) return false
+        basalTest.value = clock.instant()
+        return true
+    }
+
+    /** Stops the test and analyzes the result. */
+    fun stopBasalTest(): org.universalcgm.core.model.BasalRateTest.Result? {
+        val start = basalTest.value ?: return null
+        basalTest.value = null
+        // CGM data lives in the chart series — extract it for the analysis.
+        val chart = state.value?.chart ?: return null
+        val cgm = chart.series
+            .firstOrNull { it.source == MeasurementSource.CGM }
+            ?.segments.orEmpty()
+            .flatten()
+            .map { p ->
+                Measurement(
+                    id = java.util.UUID.randomUUID(),
+                    measuredAt = p.at,
+                    measuredAtOffset = null,
+                    receivedAt = p.at,
+                    valueMgDl = p.valueMgDl,
+                    sourceType = MeasurementSource.CGM,
+                    sourceDriverId = "",
+                    sessionRef = null,
+                    qualityStatus = org.universalcgm.core.model.QualityStatus.UNVERIFIED,
+                    trend = null,
+                    note = null,
+                )
+            }
+        return org.universalcgm.core.model.BasalRateTest.analyze(cgm, start, clock.instant())
+    }
+
+    fun cancelBasalTest() {
+        basalTest.value = null
     }
 
     /** Records a meal; [eatenAt] defaults to now when null. */

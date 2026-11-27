@@ -74,4 +74,17 @@
     <string name="fpu_hint">Hidden carbs from protein/fat: ~%1$s g, hitting 2–5 h later</string>
     <string name="insulin_timing">peak ~%1$s · until %2$s (lasts ~%3$d h)</string>
     <string name="carbs_timing">peak ~%1$s · until %2$s (absorbs ~%3$d h)</string>
+    <string name="basal_test_button">＋ Basal test</string>
+    <string name="basal_test_title">Basal rate test</string>
+    <string name="basal_test_hint">Fast during the test window — any glucose drift is your basal. The CGM tracks automatically. Abort if below 3.9 or above 13.9 mmol/L.</string>
+    <string name="basal_test_problems">Not ready yet:</string>
+    <string name="basal_test_ready">ready to start</string>
+    <string name="basal_test_start_button">Start</string>
+    <string name="basal_test_running">Test running…</string>
+    <string name="basal_test_running_hint">Don\'t eat, don\'t bolus. Stop when done (or if you go low/high).</string>
+    <string name="basal_test_stop_button">Stop &amp; analyze</string>
+    <string name="basal_test_cancel_button">Cancel</string>
+    <string name="basal_test_result_title">Basal test result</string>
+    <string name="basal_test_start">Start:</string>
+    <string name="basal_test_end">End:</string>
 </resources>

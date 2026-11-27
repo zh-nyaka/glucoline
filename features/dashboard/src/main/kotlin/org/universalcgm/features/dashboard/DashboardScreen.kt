@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.charts.TimeWindow
+import org.universalcgm.core.model.BasalRateTest
+import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.model.TrendDirection
 import org.universalcgm.core.ui.GlucoseFormat
@@ -83,6 +85,8 @@ fun DashboardScreen(
     var insulinDialog by remember { mutableStateOf<InsulinDialogRequest?>(null) }
     var carbDialog by remember { mutableStateOf(false) }
     var workoutDialog by remember { mutableStateOf(false) }
+    var basalTestDialog by remember { mutableStateOf(false) }
+    var basalTestResult by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
         Column(
@@ -158,7 +162,7 @@ fun DashboardScreen(
                         }
                     }
                 }
-                // Owner request 2026-11-26: food and workout side by side on one row.
+                // Owner request 2026-11-26: workout, food and basal test side by side.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { workoutDialog = true }, modifier = Modifier.weight(1f)) {
                         Text(
@@ -178,6 +182,14 @@ fun DashboardScreen(
                             )
                         }
                     }
+                    OutlinedButton(onClick = { basalTestDialog = true }, modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.basal_test_button),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 CurveLegend(s.overlayLegend)
             }
@@ -194,6 +206,43 @@ fun DashboardScreen(
                 insulinDialog = null
             },
             onDismiss = { insulinDialog = null },
+        )
+    }
+    if (basalTestDialog) {
+        BasalTestDialog(
+            viewModel = viewModel,
+            onResult = { result -> basalTestResult = result },
+            onDismiss = { basalTestDialog = false },
+        )
+    }
+    basalTestResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { basalTestResult = null },
+            title = { Text(stringResource(R.string.basal_test_result_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        BasalRateTest.recommendation(result),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    val unit = state?.unit ?: GlucoseUnit.MMOL_L
+                    result.startMgDl?.let {
+                        Text(
+                            "${stringResource(R.string.basal_test_start)} ${GlucoseFormat.value(it, unit)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    result.endMgDl?.let {
+                        Text(
+                            "${stringResource(R.string.basal_test_end)} ${GlucoseFormat.value(it, unit)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { basalTestResult = null }) { Text("OK") }
+            },
         )
     }
     if (workoutDialog) {
@@ -880,4 +929,81 @@ private fun profileName(profile: org.universalcgm.core.model.InsulinProfile): St
 private fun kindLabel(kind: org.universalcgm.core.model.CarbKind): String {
     val context = androidx.compose.ui.platform.LocalContext.current
     return if (org.universalcgm.core.database.currentLanguage(context) == "en") kind.labelEn else kind.label
+}
+
+
+/**
+ * The basal rate test (mySugr method, owner request 2026-11-27): fast for a time window,
+ * the CGM tracks, the app analyzes the drift. Shows preconditions when not running,
+ * a live timer when running.
+ */
+@Composable
+private fun BasalTestDialog(
+    viewModel: DashboardViewModel,
+    onResult: (org.universalcgm.core.model.BasalRateTest.Result?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val testStart by viewModel.basalTest.collectAsStateWithLifecycle()
+    val running = testStart != null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.basal_test_title), modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dialog_close))
+                }
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!running) {
+                    Text(stringResource(R.string.basal_test_hint), style = MaterialTheme.typography.bodyMedium)
+                    val problems = viewModel.basalTestPreconditions()
+                    if (problems.isNotEmpty()) {
+                        Text(stringResource(R.string.basal_test_problems), style = MaterialTheme.typography.titleSmall)
+                        problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                        Button(onClick = { viewModel.startBasalTest() }, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.basal_test_start_button))
+                        }
+                    } else {
+                        Text("✓ ${stringResource(R.string.basal_test_ready)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        Button(
+                            onClick = {
+                                viewModel.startBasalTest()
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.basal_test_start_button))
+                        }
+                    }
+                } else {
+                    Text(stringResource(R.string.basal_test_running), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.basal_test_running_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                onResult(viewModel.stopBasalTest())
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.basal_test_stop_button))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.cancelBasalTest()
+                                onDismiss()
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.basal_test_cancel_button))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+    )
 }
