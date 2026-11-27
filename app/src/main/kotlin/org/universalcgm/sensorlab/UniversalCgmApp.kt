@@ -139,6 +139,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             doseRepo = container.insulinDoses,
                             mealRepo = container.carbMeals,
                             measureRepo = container.measurements,
+                            cycleStore = org.universalcgm.core.database.CycleStore(container.appContext),
                         )
                     },
                 )

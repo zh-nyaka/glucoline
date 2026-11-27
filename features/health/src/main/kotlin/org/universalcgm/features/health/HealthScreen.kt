@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -63,6 +64,7 @@ import org.universalcgm.core.model.HealthEntry
 import org.universalcgm.core.model.HealthMetric
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.model.TimeOfDaySegments
 import org.universalcgm.core.ui.TimeFormat
 import org.universalcgm.core.ui.unitLabel
 import java.time.Duration
@@ -82,6 +84,8 @@ class HealthViewModel(
     private val doseRepo: org.universalcgm.core.database.InsulinDoseRepository? = null,
     private val mealRepo: org.universalcgm.core.database.CarbMealRepository? = null,
     private val measureRepo: org.universalcgm.core.database.MeasurementRepository? = null,
+    /** The cycle-day source for the phase factors (owner request 2026-11-27). */
+    private val cycleStore: org.universalcgm.core.database.CycleStore? = null,
 ) : ViewModel() {
 
     // Observed data for the estimators and calculator.
@@ -156,6 +160,56 @@ class HealthViewModel(
         val isf = chartIsf ?: return@lazy null
         CarbRatioEstimator.estimate(meals, doses, cgm, isf, clock.instant())?.medianCarbRatio
     }
+
+    // ------------------------------------------------ Time of day / cycle / dawn (owner 2026-11-27)
+
+    /** ISF per 6-hour segment (correction-test medians; null median = no usable events). */
+    val isfBySegment: List<TimeOfDaySegments.SegmentMedian> by lazy {
+        val zone = java.time.ZoneId.systemDefault()
+        val events = InsulinSensitivityEstimator.estimate(doses, meals, cgm, clock.instant()).events
+        TimeOfDaySegments.medianBySegment(events, { it.dose.injectedAt }, { it.isfMgDl }, zone)
+    }
+
+    /** Carb ratio per 6-hour segment (meal-analysis medians). */
+    val carbRatioBySegment: List<TimeOfDaySegments.SegmentMedian> by lazy {
+        val zone = java.time.ZoneId.systemDefault()
+        val isf = chartIsf ?: return@lazy emptyList()
+        val events = CarbRatioEstimator.estimate(meals, doses, cgm, isf, clock.instant())?.events
+            ?: return@lazy emptyList()
+        TimeOfDaySegments.medianBySegment(events, { it.meal.eatenAt }, { it.carbRatio }, zone)
+    }
+
+    /** Dawn-phenomenon detection over the last 30 nights (fasted 03→08 rises). */
+    val dawn: org.universalcgm.core.model.DawnPhenomenon.Result by lazy {
+        org.universalcgm.core.model.DawnPhenomenon.detect(
+            cgm, meals, doses, java.time.ZoneId.systemDefault(), clock.instant(),
+        )
+    }
+
+    /** Current day-of-cycle (null = no start set); set via [setCycleStart]. */
+    private val _cycleDay = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    val cycleDay: kotlinx.coroutines.flow.StateFlow<Int?> = _cycleDay.asStateFlow()
+
+    init {
+        _cycleDay.value = cycleStore?.dayOfCycle(java.time.LocalDate.now(clock))
+    }
+
+    fun setCycleStart(date: java.time.LocalDate) {
+        cycleStore?.setLastStart(date)
+        _cycleDay.value = cycleStore?.dayOfCycle(java.time.LocalDate.now(clock))
+    }
+
+    /** ФЧИ множитель текущего дня цикла (1.0 without a set cycle). */
+    fun cycleIsfFactor(): Double =
+        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.isfFactor(it) } ?: 1.0
+
+    /** УК множитель текущего дня цикла. */
+    fun cycleCarbRatioFactor(): Double =
+        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.carbRatioFactor(it) } ?: 1.0
+
+    /** The current cycle phase, or null without a set cycle. */
+    fun cyclePhase(): org.universalcgm.core.model.MenstrualCycle.Phase? =
+        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.phase(it) }
 
     /** Latest CGM glucose, mg/dL. */
     val latestGlucoseMgDl: Double? =
@@ -509,6 +563,15 @@ private fun BmiCard(
 private fun CalculatorTab(viewModel: HealthViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val english = currentLanguage(context) == "en"
+    // Owner request 2026-11-27: coefficients differ by time of day — the segment
+    // starts on the CURRENT one and «Рассчитать по данным» fills ITS medians.
+    val segments = org.universalcgm.core.model.TimeOfDaySegments.SEGMENTS
+    var segmentIndex by remember {
+        val hour = java.time.LocalTime.now().hour
+        mutableStateOf(segments.indexOfFirst { hour >= it.startHour && hour < it.endHour }.coerceAtLeast(0))
+    }
+    val cycleDay by viewModel.cycleDay.collectAsStateWithLifecycle()
+    var showCyclePicker by remember { mutableStateOf(false) }
     var carbsText by remember { mutableStateOf("") }
     var dropText by remember { mutableStateOf("") }
     var proteinText by remember { mutableStateOf("") }
@@ -550,6 +613,22 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
     ) {
         Text(if (english) "Dose calculator" else "Калькулятор дозы", style = MaterialTheme.typography.titleMedium)
 
+        // The 6-hour segment chips (owner request 2026-11-27): current time preselected,
+        // the usable-event count per segment visible.
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            segments.forEachIndexed { i, seg ->
+                val isfCount = viewModel.isfBySegment.getOrNull(i)?.count ?: 0
+                val crCount = viewModel.carbRatioBySegment.getOrNull(i)?.count ?: 0
+                androidx.compose.material3.FilterChip(
+                    selected = segmentIndex == i,
+                    onClick = { segmentIndex = i },
+                    label = { Text("${seg.label} · ${maxOf(isfCount, crCount)}") },
+                )
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = ratioText,
@@ -582,8 +661,12 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
         )
         OutlinedButton(
             onClick = {
-                viewModel.chartCarbRatio?.let { ratioText = "%.1f".format(it) }
-                viewModel.chartIsf?.let { isfText = GlucoseFormat.value(it, GlucoseUnit.MMOL_L) }
+                // Owner request 2026-11-27: the SELECTED segment's medians (fallback:
+                // overall), then the current cycle-day factors on top.
+                val segIsf = viewModel.isfBySegment.getOrNull(segmentIndex)?.median ?: viewModel.chartIsf
+                val segCr = viewModel.carbRatioBySegment.getOrNull(segmentIndex)?.median ?: viewModel.chartCarbRatio
+                segCr?.let { ratioText = "%.1f".format(it * viewModel.cycleCarbRatioFactor()) }
+                segIsf?.let { isfText = GlucoseFormat.value(it * viewModel.cycleIsfFactor(), GlucoseUnit.MMOL_L) }
             },
             enabled = viewModel.chartCarbRatio != null || viewModel.chartIsf != null,
             modifier = Modifier.fillMaxWidth(),
@@ -596,6 +679,104 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else {
+            val segIsf = viewModel.isfBySegment.getOrNull(segmentIndex)?.median
+            val segCr = viewModel.carbRatioBySegment.getOrNull(segmentIndex)?.median
+            if (segIsf != null || segCr != null) {
+                Text(
+                    if (english) {
+                        "${segments[segmentIndex].label}: segment medians" +
+                            (if (viewModel.isfBySegment[segmentIndex].count < 3) " (few events)" else "")
+                    } else {
+                        "${segments[segmentIndex].label}: медианы сегмента" +
+                            (if (viewModel.isfBySegment[segmentIndex].count < 3) " (мало событий)" else "")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    if (english) "${segments[segmentIndex].label}: no events — overall estimates"
+                    else "${segments[segmentIndex].label}: событий нет — общие оценки",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Dawn phenomenon (owner request 2026-11-27): the data-driven 03→08 rise,
+        // plus the morning-sensitivity note while in the dawn window.
+        val dawn = viewModel.dawn
+        val hour = java.time.LocalTime.now().hour
+        if (dawn.medianRiseMgDl != null || org.universalcgm.core.model.DawnPhenomenon.inDawnWindow(hour)) {
+            Text(
+                buildString {
+                    if (english) {
+                        dawn.medianRiseMgDl?.let {
+                            val mmol = it / 18.0182
+                            append("Dawn phenomenon: 3→8 h rise +${"%.1f".format(mmol)} mmol/L")
+                            if (dawn.present) append(" — mornings are less sensitive")
+                            else append(" — mild")
+                            append(" (${dawn.nights.size} nights).")
+                        } ?: append("Dawn window (4–9 h): morning sensitivity is often lower.")
+                    } else {
+                        dawn.medianRiseMgDl?.let {
+                            val mmol = it / 18.0182
+                            append("Феномен рассвета: подъём 3→8 ч +${"%.1f".format(mmol)} ммоль/л")
+                            if (dawn.present) append(" — утром чувствительность ниже")
+                            else append(" — слабый")
+                            append(" (${dawn.nights.size} ночей).")
+                        } ?: append("Окно феномена рассвета (4–9 ч): утром чувствительность часто ниже.")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (dawn.present) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // Cycle day + phase (owner request 2026-11-27): the factors applied to the
+        // estimates come from here and are always shown, never silent.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (cycleDay == null) {
+                    OutlinedButton(onClick = { showCyclePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (english) "Set cycle start" else "Задать начало цикла")
+                    }
+                } else {
+                    val phase = viewModel.cyclePhase()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (english) "Cycle: day $cycleDay · ${phase?.labelEn ?: "?"}"
+                            else "Цикл: день $cycleDay · ${phase?.label ?: "?"}",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { showCyclePicker = true }) {
+                            Text(if (english) "change" else "изменить")
+                        }
+                    }
+                    val isfF = viewModel.cycleIsfFactor()
+                    val crF = viewModel.cycleCarbRatioFactor()
+                    if (isfF < 1.0 || crF < 1.0) {
+                        Text(
+                            if (english) {
+                                "This phase reads more resistant — the estimates above are ×${"%.2f".format(crF)} (CR) and ×${"%.2f".format(isfF)} (ISF)."
+                            } else {
+                                "В этой фазе чувствительность обычно ниже — оценки выше умножены: УК ×${"%.2f".format(crF)}, ФЧИ ×${"%.2f".format(isfF)}."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            if (english) "Follicular phase — no cycle adjustment."
+                            else "Фолликулярная фаза — без коррекции цикла.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         HorizontalDivider()
@@ -688,6 +869,39 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
             }
         }
     }
+
+    // The cycle-start picker (owner request 2026-11-27).
+    if (showCyclePicker) {
+        CycleDatePickerHost { date ->
+            viewModel.setCycleStart(date)
+            showCyclePicker = false
+        }
+    }
+}
+
+/** A compact M3 date picker limited to today and the past (cycle start). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CycleDatePickerHost(onPick: (java.time.LocalDate) -> Unit) {
+    val todayUtcMs = remember {
+        java.time.LocalDate.now().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+    val picker = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = todayUtcMs,
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtcMs
+        },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = { onPick(java.time.LocalDate.now()) },
+        confirmButton = {
+            TextButton(onClick = {
+                picker.selectedDateMillis?.let { ms ->
+                    onPick(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate())
+                } ?: onPick(java.time.LocalDate.now())
+            }) { Text("OK") }
+        },
+    ) { androidx.compose.material3.DatePicker(picker) }
 }
 
 // ================================================================ Basal test tab

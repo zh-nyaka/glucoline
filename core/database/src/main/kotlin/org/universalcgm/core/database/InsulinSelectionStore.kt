@@ -49,3 +49,21 @@ class WorkoutStore(context: Context) {
             .apply()
     }
 }
+
+/** The last menstrual-period start (owner request 2026-11-27): cycle-day factors. */
+class CycleStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+
+    fun lastStart(): java.time.LocalDate? =
+        prefs.getString("cycle_start", null)?.let(java.time.LocalDate::parse)
+
+    fun setLastStart(date: java.time.LocalDate) {
+        prefs.edit().putString("cycle_start", date.toString()).apply()
+    }
+
+    /** Current day-of-cycle, or null when the start was never set. */
+    fun dayOfCycle(today: java.time.LocalDate = java.time.LocalDate.now()): Int? {
+        val start = lastStart() ?: return null
+        return org.universalcgm.core.model.MenstrualCycle.dayOfCycle(start, today)
+    }
+}
