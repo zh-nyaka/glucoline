@@ -570,6 +570,16 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
                 modifier = Modifier.weight(1f),
             )
         }
+        // Owner request 2026-11-27: what УК and ФЧИ mean — a small note under the fields.
+        Text(
+            if (english) {
+                "CR = grams of carbs covered by 1 U. ISF = how far 1 U drops glucose."
+            } else {
+                "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько ммоль/л опускает 1 ЕД."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedButton(
             onClick = {
                 viewModel.chartCarbRatio?.let { ratioText = "%.1f".format(it) }

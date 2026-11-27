@@ -63,6 +63,7 @@
     <string name="insulin_add_button">＋ Insulin</string>
     <string name="carbs_add_button">＋ Food</string>
     <string name="carbs_grams_label">Carbs, g</string>
+    <string name="carbs_show_macros">Protein &amp; fat</string>
     <string name="carbs_protein_label">Protein, g</string>
     <string name="carbs_fat_label">Fat, g</string>
     <string name="carbs_grams_invalid">Enter a number from 1 to 500</string>

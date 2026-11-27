@@ -64,6 +64,7 @@
     <string name="insulin_add_button">＋ Инсулин</string>
     <string name="carbs_add_button">＋ Еда</string>
     <string name="carbs_grams_label">Углеводы, г</string>
+    <string name="carbs_show_macros">Белки и жиры</string>
     <string name="carbs_protein_label">Белки, г</string>
     <string name="carbs_fat_label">Жиры, г</string>
     <string name="carbs_grams_invalid">Введите число от 1 до 500</string>

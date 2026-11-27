@@ -152,20 +152,20 @@ object AlcoholAdvice {
             )
         }
 
-        // 2) Позже — алкогольный эффект.
+        // 2) Позже — алкогольный эффект: тормозит глюконеогенез (выработка глюкозы печенью).
         val hours = a.suppressionHours
         when (a.hypoRisk) {
             HypoRisk.NONE -> lines.add(
-                if (ru) "Позже: $alcohol г алкоголя — снижения не ждать." else "Later: $alcohol g alcohol — no drop to expect.",
+                if (ru) "Позже: $alcohol г алкоголя — глюконеогенез почти не затронут." else "Later: $alcohol g alcohol — gluconeogenesis barely affected.",
             )
             HypoRisk.LOW -> lines.add(
-                if (ru) "Позже: $alcohol г алкоголя — мягкое снижение через пару часов." else "Later: $alcohol g alcohol — a mild drop in a couple of hours.",
+                if (ru) "Позже: $alcohol г алкоголя тормозит глюконеогенез — мягкое снижение через пару часов." else "Later: $alcohol g alcohol slows gluconeogenesis — a mild drop in a couple of hours.",
             )
             HypoRisk.MODERATE -> lines.add(
-                if (ru) "Позже: $alcohol г алкоголя — риск позднего гипо до $hours ч." else "Later: $alcohol g alcohol — delayed hypo risk for up to $hours h.",
+                if (ru) "Позже: $alcohol г алкоголя тормозит глюконеогенез — риск позднего гипо до $hours ч." else "Later: $alcohol g alcohol slows gluconeogenesis — delayed hypo risk for up to $hours h.",
             )
             HypoRisk.HIGH -> lines.add(
-                if (ru) "Позже: $alcohol г алкоголя — высокий риск ночного гипо до $hours ч." else "Later: $alcohol g alcohol — high overnight hypo risk for up to $hours h.",
+                if (ru) "Позже: $alcohol г алкоголя сильно тормозит глюконеогенез — высокий риск ночного гипо до $hours ч." else "Later: $alcohol g alcohol strongly suppresses gluconeogenesis — high overnight hypo risk for up to $hours h.",
             )
         }
 

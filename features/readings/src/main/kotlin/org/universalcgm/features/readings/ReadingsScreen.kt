@@ -86,8 +86,6 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     // Owner request 2026-11-26: data tabs — glucose, CGM (Bluetooth), insulin, meals and
     // the carb-ratio calculator.
     var tab by rememberSaveable { mutableStateOf(0) }
-    // Owner request 2026-11-27: the Еда tab splits into meals + alcohol.
-    var foodSubTab by rememberSaveable { mutableStateOf(0) }
     var insulinEditorFor by remember { mutableStateOf<org.universalcgm.core.model.InsulinDose?>(null) }
     var insulinEditorOpen by remember { mutableStateOf(false) }
     var mealEditorFor by remember { mutableStateOf<org.universalcgm.core.model.CarbMeal?>(null) }
@@ -177,41 +175,9 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                     insulinEditorFor = dose
                     insulinEditorOpen = true
                 })
-                2 -> Column(Modifier.fillMaxSize()) {
-                    // Еда | Алкоголь (owner request 2026-11-27).
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        androidx.compose.material3.FilterChip(
-                            selected = foodSubTab == 0,
-                            onClick = { foodSubTab = 0 },
-                            label = { Text(stringResource(R.string.tab_meals)) },
-                        )
-                        androidx.compose.material3.FilterChip(
-                            selected = foodSubTab == 1,
-                            onClick = { foodSubTab = 1 },
-                            label = { Text(stringResource(R.string.tab_alcohol)) },
-                        )
-                    }
-                    if (foodSubTab == 0) {
-                        MealsTab(state.meals) { meal ->
-                            mealEditorFor = meal
-                            mealEditorOpen = true
-                        }
-                    } else {
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        AlcoholTab(
-                            carbRatio = viewModel.latestCarbRatio(),
-                            onRecord = { drink, carbs ->
-                                viewModel.saveCarbMeal(
-                                    null, carbs, drink.kind,
-                                    if (org.universalcgm.core.database.currentLanguage(context) == "en") drink.nameEn else drink.name,
-                                    Instant.now(),
-                                )
-                            },
-                        )
-                    }
+                2 -> MealsTab(state.meals) { meal ->
+                    mealEditorFor = meal
+                    mealEditorOpen = true
                 }
 
             }
@@ -251,11 +217,20 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
         )
     }
     if (mealEditorOpen) {
+        val editorContext = androidx.compose.ui.platform.LocalContext.current
         MealEditorDialog(
             existing = mealEditorFor,
             carbRatio = viewModel.latestCarbRatio(),
             onSave = { existingId, carbs, kind, foodName, at, protein, fat ->
                 viewModel.saveCarbMeal(existingId, carbs, kind, foodName, at, protein, fat)
+                mealEditorOpen = false
+            },
+            onRecordAlcohol = { drink, carbs ->
+                viewModel.saveCarbMeal(
+                    null, carbs, drink.kind,
+                    if (org.universalcgm.core.database.currentLanguage(editorContext) == "en") drink.nameEn else drink.name,
+                    Instant.now(),
+                )
                 mealEditorOpen = false
             },
             onDismiss = { mealEditorOpen = false },

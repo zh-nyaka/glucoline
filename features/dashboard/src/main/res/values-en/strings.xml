@@ -49,6 +49,9 @@
     <string name="carbs_grams_label">Carbs, g</string>
     <string name="carbs_protein_label">Protein, g</string>
     <string name="carbs_fat_label">Fat, g</string>
+    <string name="carbs_show_macros">Protein &amp; fat</string>
+    <string name="carbs_food_tab">Food</string>
+    <string name="carbs_alcohol_tab">Alcohol</string>
     <string name="carbs_grams_invalid">Enter a number from 1 to 500</string>
     <string name="carbs_speed_label">Absorption speed</string>
     <string name="carbs_food_hint">Or pick a food — the speed fills in:</string>

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -497,32 +498,40 @@ internal fun InsulinEditorDialog(
 }
 
 /** Editor for a carb meal: grams on top, speed + food below, date/time.
- *  Owner request 2026-11-27: protein & fat inputs with auto-fill from the selected
- *  product and the FPU dose note (how much extra insulin and after how long). */
+ *  Owner request 2026-11-27: Еда | Алкоголь tabs INSIDE the modal; the FPU note
+ *  always on top; protein & fat hidden by default (checkbox or a second-injection
+ *  food reveals them). */
 @Composable
 internal fun MealEditorDialog(
     existing: CarbMeal?,
     carbRatio: Double? = null,
     onSave: (existingId: java.util.UUID?, carbs: Double, kind: CarbKind, foodName: String?, at: Instant, protein: Double, fat: Double) -> Unit,
+    onRecordAlcohol: (drink: org.universalcgm.core.model.AlcoholicDrink, carbsGrams: Double) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onDelete: ((java.util.UUID) -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val english = org.universalcgm.core.database.currentLanguage(context) == "en"
+    var tab by remember { mutableStateOf(0) }
     var carbsText by remember { mutableStateOf(existing?.carbsGrams?.let { formatAmount(it) } ?: "") }
     var kind by remember { mutableStateOf(existing?.kind ?: CarbKind.MEDIUM) }
     var foodName by remember { mutableStateOf(existing?.foodName) }
     var proteinText by remember { mutableStateOf(existing?.proteinGrams?.takeIf { it > 0 }?.let { formatAmount(it) } ?: "") }
     var fatText by remember { mutableStateOf(existing?.fatGrams?.takeIf { it > 0 }?.let { formatAmount(it) } ?: "") }
+    var showMacros by remember {
+        mutableStateOf(existing != null && (existing.proteinGrams > 0 || existing.fatGrams > 0))
+    }
     var error by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
     var time by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalTime() ?: LocalTime.now().withSecond(0).withNano(0)) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
 
-    // Selecting a product scales its per-100 g protein/fat to the entered carbs.
+    // Selecting a product scales its per-100 g protein/fat to the entered carbs and
+    // reveals the fields when the food needs a second injection (owner 2026-11-27).
     fun autoFillMacros() {
         val food = FoodCatalog.byName(foodName ?: return) ?: return
+        if (FoodCatalog.isFatProteinFood(food)) showMacros = true
         val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull() ?: return
         if (food.carbsPer100g <= 0 || carbs <= 0) return
         val portion = carbs / food.carbsPer100g
@@ -548,6 +557,43 @@ internal fun MealEditorDialog(
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
+                // Owner request 2026-11-27: Еда | Алкоголь tabs live in the modal.
+                androidx.compose.material3.TabRow(selectedTabIndex = tab) {
+                    listOf(R.string.tab_meals, R.string.tab_alcohol).forEachIndexed { i, res ->
+                        androidx.compose.material3.Tab(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            text = { Text(stringResource(res), maxLines = 1) },
+                        )
+                    }
+                }
+                if (tab == 1) {
+                    org.universalcgm.core.ui.AlcoholPickerSection(
+                        english = english,
+                        carbRatio = carbRatio,
+                        onRecord = onRecordAlcohol,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    return@Column
+                }
+                // The FPU подсказка always on top (owner request 2026-11-27).
+                run {
+                    val proteinNow = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    val fatNow = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                    org.universalcgm.core.model.FatProteinInsulin.compute(proteinNow, fatNow, carbRatio)?.let { d ->
+                        val us = if (d.units == d.units.toInt().toDouble()) "${d.units.toInt()}" else "%.1f".format(d.units)
+                        Text(
+                            if (english) {
+                                "Protein & fat: +$us U after ${d.afterHours} h (≈${"%.0f".format(d.hiddenCarbsGrams)} g late carbs, extended over ${d.durationHours} h)"
+                            } else {
+                                "Белки и жиры: +$us ЕД через ${d.afterHours} ч (≈${"%.0f".format(d.hiddenCarbsGrams)} г поздних углеводов, продлённо за ${d.durationHours} ч)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = carbsText,
                     onValueChange = { carbsText = it; error = false },
@@ -561,41 +607,42 @@ internal fun MealEditorDialog(
                 if (error) {
                     Text(stringResource(R.string.carbs_grams_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                // Owner request 2026-11-27: protein & fat — the FPU formula inputs.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = proteinText,
-                        onValueChange = { proteinText = it },
-                        label = { Text(stringResource(R.string.carbs_protein_label)) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = fatText,
-                        onValueChange = { fatText = it },
-                        label = { Text(stringResource(R.string.carbs_fat_label)) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
-                    )
+                // Owner request 2026-11-27: protein & fat are HIDDEN by default; the
+                // checkbox (or a second-injection food) reveals them.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = showMacros,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { showMacros = it },
+                        ),
+                ) {
+                    androidx.compose.material3.Checkbox(checked = showMacros, onCheckedChange = null)
+                    Text(stringResource(R.string.carbs_show_macros), style = MaterialTheme.typography.bodyMedium)
                 }
-                // The FPU dose note: how much extra insulin and after how long.
-                val proteinNow = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
-                val fatNow = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
-                org.universalcgm.core.model.FatProteinInsulin.compute(proteinNow, fatNow, carbRatio)?.let { d ->
-                    val us = if (d.units == d.units.toInt().toDouble()) "${d.units.toInt()}" else "%.1f".format(d.units)
-                    Text(
-                        if (english) {
-                            "Protein & fat: +$us U after ${d.afterHours} h (≈${"%.0f".format(d.hiddenCarbsGrams)} g late carbs, extended over ${d.durationHours} h)"
-                        } else {
-                            "Белки и жиры: +$us ЕД через ${d.afterHours} ч (≈${"%.0f".format(d.hiddenCarbsGrams)} г поздних углеводов, продлённо за ${d.durationHours} ч)"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                if (showMacros) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = proteinText,
+                            onValueChange = { proteinText = it },
+                            label = { Text(stringResource(R.string.carbs_protein_label)) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = fatText,
+                            onValueChange = { fatText = it },
+                            label = { Text(stringResource(R.string.carbs_fat_label)) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 // Owner request 2026-11-26: date and time stacked one under another.
                 OutlinedButton(onClick = { showDate = true }, modifier = Modifier.fillMaxWidth()) {
