@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Health</string>
-    <string name="h_tab_metrics">Metrics</string>
-    <string name="h_tab_coeffs">Coefficients</string>
-    <string name="h_tab_calc">Calculator</string>
+    <string name="h_tab_metrics">Health metrics</string>
+    <string name="h_tab_calc">Insulin calculator</string>
     <string name="h_tab_basal">Basal test</string>
 </resources>

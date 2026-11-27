@@ -55,6 +55,7 @@ import org.universalcgm.core.database.HealthEntryRepository
 import org.universalcgm.core.database.currentLanguage
 import org.universalcgm.core.model.BolusCalculator
 import org.universalcgm.core.model.CarbRatioEstimator
+import org.universalcgm.core.model.InsulinSensitivityEstimator
 import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.HealthCatalog
@@ -69,9 +70,9 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The «Здоровье» tab (owner restructure 2026-11-27): four sub-tabs —
- * Показатели (complication ratings), Коэффициенты (UK/ФЧИ estimation),
- * Калькулятор (insulin dose), Базал-тест (fasting basal check).
+ * The «Здоровье» tab (owner restructure 2026-11-27): three sub-tabs with full names —
+ * Показатели здоровья (complication ratings + BMI), Калькулятор инсулина (dose + the
+ * УК/ФЧИ it consumes, manual or estimated from the curve), Базальный тест.
  *
  * Everything analysis-related lives here; «Данные» stays pure data entry.
  */
@@ -135,16 +136,25 @@ class HealthViewModel(
 
     // ------------------------------------------------ Coefficients & calculator
 
-    /** Latest carb ratio estimate, g/U. */
-    val carbRatio: Double? by lazy {
-        val isf = autoIsf ?: return@lazy null
-        CarbRatioEstimator.estimate(meals, doses, cgm, isf, clock.instant())?.medianCarbRatio
+    /**
+     * Data-driven ISF (mg/dL/U), owner request 2026-11-27: the correction-test median
+     * from the user's own curve when there is one, else the 1800/TDD rule.
+     */
+    val chartIsf: Double? by lazy {
+        InsulinSensitivityEstimator.estimate(doses, meals, cgm, clock.instant()).medianIsfMgDl
+            ?: autoIsf
     }
 
-    /** Auto ISF (1800/TDD). */
+    /** 1800/TDD rule, mg/dL/U. */
     val autoIsf: Double? by lazy {
         val tdd = CarbRatioEstimator.tdd(doses, clock.instant())
         if (tdd > 0) 1800.0 / tdd else null
+    }
+
+    /** Data-driven carb ratio (g/U) from the meal analysis, using [chartIsf]. */
+    val chartCarbRatio: Double? by lazy {
+        val isf = chartIsf ?: return@lazy null
+        CarbRatioEstimator.estimate(meals, doses, cgm, isf, clock.instant())?.medianCarbRatio
     }
 
     /** Latest CGM glucose, mg/dL. */
@@ -163,18 +173,6 @@ class HealthViewModel(
         val minutes = Duration.between(baseline.measuredAt, latest.measuredAt).toMillis() / 60_000.0
         if (minutes >= 3.0) (latest.valueMgDl - baseline.valueMgDl) / minutes else null
     }
-
-    /** User's custom ISF override (null = auto). */
-    var customIsf: Double? = null
-        private set
-
-    fun setCustomIsf(mgDl: Double?) {
-        customIsf = mgDl
-    }
-
-    /** Effective ISF: custom or auto. */
-    val effectiveIsf: Double?
-        get() = customIsf ?: autoIsf
 
     // ------------------------------------------------ Basal test
 
@@ -224,7 +222,6 @@ fun HealthScreen(viewModel: HealthViewModel) {
         TabRow(selectedTabIndex = tab) {
             listOf(
                 R.string.h_tab_metrics,
-                R.string.h_tab_coeffs,
                 R.string.h_tab_calc,
                 R.string.h_tab_basal,
             ).forEachIndexed { i, res ->
@@ -237,8 +234,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
         }
         when (tab) {
             0 -> MetricsTab(viewModel, english)
-            1 -> CoefficientsTab(viewModel, english)
-            2 -> CalculatorTab(viewModel)
+            1 -> CalculatorTab(viewModel)
             else -> BasalTestTab(viewModel)
         }
     }
@@ -249,11 +245,15 @@ fun HealthScreen(viewModel: HealthViewModel) {
 @Composable
 private fun MetricsTab(viewModel: HealthViewModel, english: Boolean) {
     var editing by remember { mutableStateOf<HealthMetric?>(null) }
+    var heightCm by remember { mutableStateOf("") }
+    var weightKg by remember { mutableStateOf("") }
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Height & weight → BMI (owner request 2026-11-27: lives with the metrics now).
+        item(key = "h_bmi") { BmiCard(heightCm, weightKg, english, onHeight = { heightCm = it }, onWeight = { weightKg = it }) }
         val grouped = HealthCatalog.all.groupBy { it.category }
         grouped.entries.sortedBy { (cat, _) ->
             if (cat == org.universalcgm.core.model.HealthCategory.LAB) 0 else 1
@@ -444,83 +444,58 @@ private fun autoStars(metricId: String, value: Double): Int? = when (metricId) {
     else -> null
 }
 
-// ================================================================ Coefficients tab
+// ================================================================ BMI (in Показатели)
 
+/** Height & weight inputs with the live BMI value + star row (owner 2026-11-27). */
 @Composable
-private fun CoefficientsTab(viewModel: HealthViewModel, english: Boolean) {
-    var heightCm by remember { mutableStateOf("") }
-    var weightKg by remember { mutableStateOf("") }
-
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            if (english) "Carb ratio & insulin sensitivity" else "УК и фактор чувствительности",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                viewModel.carbRatio?.let {
-                    Text(
-                        "${if (english) "CR" else "УК"}: ${"%.1f".format(it)} ${if (english) "g/U" else "г/ЕД"}",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                } ?: Text("${if (english) "CR: no data" else "УК: нет данных"}", style = MaterialTheme.typography.bodyMedium)
-                viewModel.effectiveIsf?.let {
-                    Text(
-                        "${if (english) "ISF" else "ФЧИ"}: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)} ${if (english) "mmol/L/U" else "ммоль/л/ЕД"}",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                } ?: Text("${if (english) "ISF: no data" else "ФЧИ: нет данных"}", style = MaterialTheme.typography.bodyMedium)
-                // Explanation tooltips
-                Text(
-                    if (english) "CR = grams of carbs 1 unit covers. ISF = how far 1 unit drops glucose." else
-                    "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько ммоль/л опускает 1 ЕД.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun BmiCard(
+    heightCm: String,
+    weightKg: String,
+    english: Boolean,
+    onHeight: (String) -> Unit,
+    onWeight: (String) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (english) "Height & weight (BMI)" else "Рост и вес (ИМТ)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = heightCm,
+                    onValueChange = onHeight,
+                    label = { Text(if (english) "Height, cm" else "Рост, см") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = weightKg,
+                    onValueChange = onWeight,
+                    label = { Text(if (english) "Weight, kg" else "Вес, кг") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-
-        HorizontalDivider()
-
-        // Height & weight → BMI
-        Text(if (english) "Height & weight (BMI)" else "Рост и вес (ИМТ)", style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = heightCm,
-                onValueChange = { heightCm = it },
-                label = { Text(if (english) "Height, cm" else "Рост, см") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = weightKg,
-                onValueChange = { weightKg = it },
-                label = { Text(if (english) "Weight, kg" else "Вес, кг") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        val h = heightCm.replace(',', '.').toDoubleOrNull()
-        val w = weightKg.replace(',', '.').toDoubleOrNull()
-        if (h != null && h > 0 && w != null && w > 0) {
-            val bmi = w / ((h / 100) * (h / 100))
-            val bmiStars = when {
-                bmi in 18.5..25.0 -> 10
-                bmi in 25.0..30.0 -> 7
-                bmi in 30.0..35.0 -> 4
-                bmi < 18.5 -> 3
-                else -> 2
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("BMI: ${"%.1f".format(bmi)}", style = MaterialTheme.typography.headlineLarge)
+            val h = heightCm.replace(',', '.').toDoubleOrNull()
+            val w = weightKg.replace(',', '.').toDoubleOrNull()
+            if (h != null && h > 0 && w != null && w > 0) {
+                val bmi = w / ((h / 100) * (h / 100))
+                val bmiStars = when {
+                    bmi in 18.5..25.0 -> 10
+                    bmi in 25.0..30.0 -> 7
+                    bmi in 30.0..35.0 -> 4
+                    bmi < 18.5 -> 3
+                    else -> 2
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("BMI: ${"%.1f".format(bmi)}", style = MaterialTheme.typography.headlineLarge)
+                    }
                     StarRow(bmiStars)
                 }
             }
@@ -536,11 +511,16 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
     val english = currentLanguage(context) == "en"
     var carbsText by remember { mutableStateOf("") }
     var dropText by remember { mutableStateOf("") }
-    var ratioText by remember { mutableStateOf(viewModel.carbRatio?.let { "%.1f".format(it) } ?: "") }
-    var isfText by remember { mutableStateOf(viewModel.effectiveIsf?.let { GlucoseFormat.value(it, GlucoseUnit.MMOL_L) } ?: "") }
+    var ratioText by remember { mutableStateOf(viewModel.chartCarbRatio?.let { "%.1f".format(it) } ?: "") }
+    var isfText by remember { mutableStateOf(viewModel.chartIsf?.let { GlucoseFormat.value(it, GlucoseUnit.MMOL_L) } ?: "") }
 
-    val carbRatio = ratioText.replace(',', '.').toDoubleOrNull() ?: viewModel.carbRatio ?: 0.0
-    val isfMgDl = viewModel.effectiveIsf ?: 0.0
+    // The fields are the coefficients (owner request 2026-11-27): manual entry wins;
+    // «Рассчитать по данным» refills them from the curve estimates.
+    val carbRatio = ratioText.replace(',', '.').toDoubleOrNull() ?: viewModel.chartCarbRatio ?: 0.0
+    // The ФЧИ field is mmol/L/U — convert to the mg/dL/U the calculator consumes.
+    // (Bug fix: the field used to be ignored in favour of the estimate.)
+    val isfMgDl = isfText.replace(',', '.').toDoubleOrNull()?.let { it * 18.0182 }
+        ?: viewModel.chartIsf ?: 0.0
 
     val foodResult = remember(carbsText, carbRatio, isfMgDl) {
         val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull()
@@ -586,6 +566,23 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                viewModel.chartCarbRatio?.let { ratioText = "%.1f".format(it) }
+                viewModel.chartIsf?.let { isfText = GlucoseFormat.value(it, GlucoseUnit.MMOL_L) }
+            },
+            enabled = viewModel.chartCarbRatio != null || viewModel.chartIsf != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (english) "Estimate from my data" else "Рассчитать по данным")
+        }
+        if (viewModel.chartCarbRatio == null && viewModel.chartIsf == null) {
+            Text(
+                if (english) "no data yet — enter by hand" else "данных пока нет — введите вручную",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
