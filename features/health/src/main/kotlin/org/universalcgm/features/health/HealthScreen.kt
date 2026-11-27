@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -219,7 +220,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
     val english = currentLanguage(context) == "en"
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         TabRow(selectedTabIndex = tab) {
             listOf(
                 R.string.h_tab_metrics,
