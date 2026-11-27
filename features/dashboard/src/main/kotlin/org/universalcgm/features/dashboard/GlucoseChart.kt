@@ -206,17 +206,21 @@ fun GlucoseChart(
             // Merged mode (owner checkbox 2026-11-26): action curves drawn right on the
             // glucose plot, scaled to its height, semi-transparent so glucose stays legible.
             if (curvesOnGlucoseChart && overlay != null) {
-                val maxActivity = overlay.curves.maxOfOrNull { c -> c.points.maxOf { it.second } } ?: return@Canvas
-                if (maxActivity > 0) {
+                // Same fix as the lane: each family scales to its own max (owner 2026-11-27).
+                val maxInsulin = overlay.insulin.maxOfOrNull { c -> c.points.maxOf { it.second } } ?: 0.0
+                val maxCarbs = overlay.carbs.maxOfOrNull { c -> c.points.maxOf { it.second } } ?: 0.0
+                if (maxInsulin > 0 || maxCarbs > 0) {
                     clipRect(left, top, left + plot.width, top + plot.height) {
                         overlay.curves.forEach { curve ->
                             val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) carbColors else insulinColors
                             val color = palette[curve.colorIndex % palette.size]
+                            val maxY = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) maxCarbs else maxInsulin
+                            if (maxY <= 0) return@forEach
                             val path = Path()
                             var started = false
                             for ((at, value) in curve.points) {
                                 val px = x(at)
-                                val py = top + plot.height * (1 - (value / maxActivity).toFloat()) * 0.55f + plot.height * 0.45f
+                                val py = top + plot.height * (1 - (value / maxY).toFloat()) * 0.55f + plot.height * 0.45f
                                 if (px < left - 20) continue
                                 if (!started) {
                                     path.moveTo(px, py)
@@ -275,8 +279,16 @@ private fun ActivityLane(
         val domainEnd = chartEnd.toEpochMilli()
         val spanMs = (domainEnd - domainStart).toFloat().coerceAtLeast(1f)
         fun x(at: java.time.Instant) = left + (at.toEpochMilli() - domainStart) / spanMs * plot.width
-        val maxY = overlay.curves.maxOf { c -> c.points.maxOf { it.second } }.coerceAtLeast(0.1)
-        fun y(value: Double) = (top + plot.height * (1 - value / maxY).toFloat())
+        // Owner request 2026-11-27: insulin (units/hour) and carbs (g/hour) have very
+        // different magnitudes — a shared Y-axis squashed insulin into a line. Each
+        // FAMILY now scales to its own max, so both fill the lane height and the
+        // timing overlap is clearly visible.
+        val maxInsulin = overlay.insulin.maxOfOrNull { c -> c.points.maxOf { it.second } }?.coerceAtLeast(0.01) ?: 0.01
+        val maxCarbs = overlay.carbs.maxOfOrNull { c -> c.points.maxOf { it.second } }?.coerceAtLeast(0.01) ?: 0.01
+        fun yFor(curve: org.universalcgm.core.charts.ActivityCurve, value: Double): Float {
+            val maxY = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) maxCarbs else maxInsulin
+            return (top + plot.height * (1 - value / maxY).toFloat())
+        }
 
         // Baseline
         drawLine(grid, Offset(left, top + plot.height), Offset(left + plot.width, top + plot.height), 1f)
@@ -288,7 +300,7 @@ private fun ActivityLane(
             var started = false
             for ((at, value) in curve.points) {
                 val px = x(at)
-                val py = y(value)
+                val py = yFor(curve, value)
                 if (!started) {
                     path.moveTo(px, py)
                     started = true
@@ -304,7 +316,7 @@ private fun ActivityLane(
                 val peakPoint = curve.points.minByOrNull {
                     kotlin.math.abs(it.first.toEpochMilli() - curve.peakAt.toEpochMilli())
                 }
-                peakPoint?.let { drawCircle(color, 3.5.dp.toPx(), Offset(x(it.first), y(it.second))) }
+                peakPoint?.let { drawCircle(color, 3.5.dp.toPx(), Offset(x(it.first), yFor(curve, it.second))) }
             }
         }
     }
