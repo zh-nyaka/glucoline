@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
@@ -60,7 +61,7 @@ data class DashboardUiState(
 )
 
 class DashboardViewModel(
-    repository: MeasurementRepository,
+    private val repository: MeasurementRepository,
     settings: SettingsRepository,
     private val demo: DemoGlucoseGenerator,
     private val clock: Clock,
@@ -448,6 +449,34 @@ class DashboardViewModel(
 
     fun cancelBasalTest() {
         basalTest.value = null
+    }
+
+    /**
+     * Carb-ratio estimate for the meal dialog's protein/fat note (owner request
+     * 2026-11-27): the correction-test median when the data has one, else 1800/TDD,
+     * then the meal-analysis ratio through it. One-shot read, like HealthViewModel.
+     */
+    fun carbRatioEstimate(): Double? {
+        val doses: List<org.universalcgm.core.model.InsulinDose> = insulinDoses?.let { repo ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(500) { repo.observeAll().firstOrNull() }
+            } ?: emptyList()
+        } ?: emptyList()
+        val meals: List<org.universalcgm.core.model.CarbMeal> = carbMeals?.let { repo ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(500) { repo.observeAll().firstOrNull() }
+            } ?: emptyList()
+        } ?: emptyList()
+        val cgm: List<org.universalcgm.core.model.Measurement> = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(500) { repository.observeAll().firstOrNull() }
+        } ?: emptyList()
+        val isf = org.universalcgm.core.model.InsulinSensitivityEstimator
+            .estimate(doses, meals, cgm, clock.instant()).medianIsfMgDl
+            ?: org.universalcgm.core.model.CarbRatioEstimator.tdd(doses, clock.instant())
+                .takeIf { it > 0 }?.let { 1800.0 / it }
+            ?: return null
+        return org.universalcgm.core.model.CarbRatioEstimator
+            .estimate(meals, doses, cgm, isf, clock.instant())?.medianCarbRatio
     }
 
     /** Records a meal; [eatenAt] defaults to now when null. */

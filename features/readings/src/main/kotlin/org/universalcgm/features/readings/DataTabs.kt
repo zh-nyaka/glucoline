@@ -496,22 +496,39 @@ internal fun InsulinEditorDialog(
     }
 }
 
-/** Editor for a carb meal: grams on top, speed + food below, date/time. */
+/** Editor for a carb meal: grams on top, speed + food below, date/time.
+ *  Owner request 2026-11-27: protein & fat inputs with auto-fill from the selected
+ *  product and the FPU dose note (how much extra insulin and after how long). */
 @Composable
 internal fun MealEditorDialog(
     existing: CarbMeal?,
-    onSave: (existingId: java.util.UUID?, carbs: Double, kind: CarbKind, foodName: String?, at: Instant) -> Unit,
+    carbRatio: Double? = null,
+    onSave: (existingId: java.util.UUID?, carbs: Double, kind: CarbKind, foodName: String?, at: Instant, protein: Double, fat: Double) -> Unit,
     onDismiss: () -> Unit,
     onDelete: ((java.util.UUID) -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val english = org.universalcgm.core.database.currentLanguage(context) == "en"
     var carbsText by remember { mutableStateOf(existing?.carbsGrams?.let { formatAmount(it) } ?: "") }
     var kind by remember { mutableStateOf(existing?.kind ?: CarbKind.MEDIUM) }
     var foodName by remember { mutableStateOf(existing?.foodName) }
+    var proteinText by remember { mutableStateOf(existing?.proteinGrams?.takeIf { it > 0 }?.let { formatAmount(it) } ?: "") }
+    var fatText by remember { mutableStateOf(existing?.fatGrams?.takeIf { it > 0 }?.let { formatAmount(it) } ?: "") }
     var error by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
     var time by remember { mutableStateOf(existing?.eatenAt?.atZone(ZoneId.systemDefault())?.toLocalTime() ?: LocalTime.now().withSecond(0).withNano(0)) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
+
+    // Selecting a product scales its per-100 g protein/fat to the entered carbs.
+    fun autoFillMacros() {
+        val food = FoodCatalog.byName(foodName ?: return) ?: return
+        val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull() ?: return
+        if (food.carbsPer100g <= 0 || carbs <= 0) return
+        val portion = carbs / food.carbsPer100g
+        if (food.proteinPer100g > 0) proteinText = formatAmount(portion * food.proteinPer100g)
+        if (food.fatPer100g > 0) fatText = formatAmount(portion * food.fatPer100g)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -544,6 +561,42 @@ internal fun MealEditorDialog(
                 if (error) {
                     Text(stringResource(R.string.carbs_grams_invalid), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+                // Owner request 2026-11-27: protein & fat — the FPU formula inputs.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text(stringResource(R.string.carbs_protein_label)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text(stringResource(R.string.carbs_fat_label)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // The FPU dose note: how much extra insulin and after how long.
+                val proteinNow = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                val fatNow = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                org.universalcgm.core.model.FatProteinInsulin.compute(proteinNow, fatNow, carbRatio)?.let { d ->
+                    val us = if (d.units == d.units.toInt().toDouble()) "${d.units.toInt()}" else "%.1f".format(d.units)
+                    Text(
+                        if (english) {
+                            "Protein & fat: +$us U after ${d.afterHours} h (≈${"%.0f".format(d.hiddenCarbsGrams)} g late carbs, extended over ${d.durationHours} h)"
+                        } else {
+                            "Белки и жиры: +$us ЕД через ${d.afterHours} ч (≈${"%.0f".format(d.hiddenCarbsGrams)} г поздних углеводов, продлённо за ${d.durationHours} ч)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 // Owner request 2026-11-26: date and time stacked one under another.
                 OutlinedButton(onClick = { showDate = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.editor_date, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))))
@@ -570,15 +623,32 @@ internal fun MealEditorDialog(
                 )
                 Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                     FoodCatalog.all.forEach { food ->
-                        Text(
-                            food.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
+                        val marked = FoodCatalog.isFatProteinFood(food)
+                        Row(
+                            Modifier
                                 .fillMaxWidth()
-                                .selectable(selected = foodName == food.name, role = Role.Button, onClick = { kind = food.kind; foodName = food.name })
+                                .selectable(
+                                    selected = foodName == food.name,
+                                    role = Role.Button,
+                                    onClick = { kind = food.kind; foodName = food.name; autoFillMacros() },
+                                )
                                 .padding(vertical = 4.dp),
-                            color = if (foodName == food.name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (english) food.nameEn else food.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                color = if (foodName == food.name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (marked) {
+                                Text(
+                                    if (english) "P+F" else "БЖ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -590,7 +660,9 @@ internal fun MealEditorDialog(
                     if (carbs == null || carbs !in 1.0..500.0) {
                         error = true
                     } else {
-                        onSave(existing?.id, carbs, kind, foodName, date.atTime(time).atZone(ZoneId.systemDefault()).toInstant())
+                        val protein = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                        val fat = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                        onSave(existing?.id, carbs, kind, foodName, date.atTime(time).atZone(ZoneId.systemDefault()).toInstant(), protein, fat)
                     }
                 }) { Text(stringResource(R.string.editor_save)) }
                 existing?.let { e ->

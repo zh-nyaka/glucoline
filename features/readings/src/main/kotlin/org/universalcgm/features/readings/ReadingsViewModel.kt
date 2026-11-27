@@ -151,7 +151,15 @@ class ReadingsViewModel(
         viewModelScope.launch { repo.delete(id) }
     }
 
-    fun saveCarbMeal(existing: java.util.UUID?, carbs: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant) {
+    fun saveCarbMeal(
+        existing: java.util.UUID?,
+        carbs: Double,
+        kind: org.universalcgm.core.model.CarbKind,
+        foodName: String?,
+        at: java.time.Instant,
+        protein: Double = 0.0,
+        fat: Double = 0.0,
+    ) {
         val repo = carbMeals ?: return
         viewModelScope.launch {
             repo.save(
@@ -161,6 +169,8 @@ class ReadingsViewModel(
                     carbsGrams = carbs,
                     kind = kind,
                     foodName = foodName,
+                    proteinGrams = protein,
+                    fatGrams = fat,
                 ),
             )
         }

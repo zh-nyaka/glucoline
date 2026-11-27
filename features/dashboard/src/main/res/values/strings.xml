@@ -49,6 +49,8 @@
     <string name="carbs_add_button">＋ Еда</string>
     <string name="carbs_unit">г</string>
     <string name="carbs_grams_label">Углеводы, г</string>
+    <string name="carbs_protein_label">Белки, г</string>
+    <string name="carbs_fat_label">Жиры, г</string>
     <string name="carbs_grams_invalid">Введите число от 1 до 500</string>
     <string name="carbs_speed_label">Скорость усвоения</string>
     <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>

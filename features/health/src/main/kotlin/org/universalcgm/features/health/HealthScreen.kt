@@ -511,6 +511,8 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
     val english = currentLanguage(context) == "en"
     var carbsText by remember { mutableStateOf("") }
     var dropText by remember { mutableStateOf("") }
+    var proteinText by remember { mutableStateOf("") }
+    var fatText by remember { mutableStateOf("") }
     var ratioText by remember { mutableStateOf(viewModel.chartCarbRatio?.let { "%.1f".format(it) } ?: "") }
     var isfText by remember { mutableStateOf(viewModel.chartIsf?.let { GlucoseFormat.value(it, GlucoseUnit.MMOL_L) } ?: "") }
 
@@ -625,6 +627,53 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
                 Column(Modifier.padding(16.dp)) {
                     val doseStr = if (units == units.toInt().toDouble()) "${units.toInt()}" else "$units"
                     Text("$doseStr ${if (english) "U" else "ЕД"}", style = MaterialTheme.typography.headlineLarge)
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        // Owner request 2026-11-27: the FPU formula — insulin for protein & fat.
+        Text(
+            if (english) "Protein & fat (FPU)" else "Белки и жиры (FPU)",
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = proteinText,
+                onValueChange = { proteinText = it },
+                label = { Text(if (english) "Protein, g" else "Белки, г") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = fatText,
+                onValueChange = { fatText = it },
+                label = { Text(if (english) "Fat, g" else "Жиры, г") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val proteinNow = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val fatNow = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+        org.universalcgm.core.model.FatProteinInsulin.compute(proteinNow, fatNow, carbRatio)?.let { d ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val us = if (d.units == d.units.toInt().toDouble()) "${d.units.toInt()}" else "%.1f".format(d.units)
+                    Text(
+                        "+$us ${if (english) "U" else "ЕД"} ${if (english) "after ${d.afterHours} h" else "через ${d.afterHours} ч"}",
+                        style = MaterialTheme.typography.headlineLarge,
+                    )
+                    Text(
+                        "≈${"%.0f".format(d.hiddenCarbsGrams)} ${if (english) "g late carbs" else "г поздних углеводов"} · " +
+                            "${if (english) "extended over ${d.durationHours} h (FPU ${"%.1f".format(d.fpu)})" else "продлённо за ${d.durationHours} ч (FPU ${"%.1f".format(d.fpu)})"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

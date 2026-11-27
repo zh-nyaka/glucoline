@@ -66,30 +66,147 @@ data class CarbMeal(
 }
 
 /**
- * Common foods with their typical absorption speed (GI categories; a helper for the
- * picker, the user can always choose a class manually).
+ * Common foods with their per-100-g composition (owner request 2026-11-27): carbs
+ * drive the meal dose; protein and fat add a DELAYED dose (see [FatProteinInsulin]).
+ * A helper for the picker — the user can always choose a speed class manually.
  */
 object FoodCatalog {
-    data class Food(val name: String, val kind: CarbKind)
-
-    val all: List<Food> = listOf(
-        Food("Сок, сахар, мёд, конфеты", CarbKind.FAST),
-        Food("Белый хлеб, булка, батон", CarbKind.FAST),
-        Food("Банан, арбуз, дыня, виноград", CarbKind.FAST),
-        Food("Картофель (пюре, печёный)", CarbKind.FAST),
-        Food("Каша овсяная быстрого приготовления", CarbKind.MEDIUM),
-        Food("Рис белый", CarbKind.MEDIUM),
-        Food("Гречка", CarbKind.MEDIUM),
-        Food("Хлеб ржаной, цельнозерновой", CarbKind.MEDIUM),
-        Food("Макароны из твёрдых сортов", CarbKind.SLOW),
-        Food("Яблоко, груша, цитрусовые", CarbKind.MEDIUM),
-        Food("Молоко, кефир, йогурт без сахара", CarbKind.SLOW),
-        Food("Бобовые (фасоль, чечевица, горох)", CarbKind.SLOW),
-        Food("Пицца, фастфуд", CarbKind.MEDIUM),
+    data class Food(
+        val name: String,
+        /** Display name in en (owner request 2026-11-27). */
+        val nameEn: String = name,
+        val kind: CarbKind,
+        /** Углеводы на 100 г продукта, г. */
+        val carbsPer100g: Double = 0.0,
+        /** Белки на 100 г, г. */
+        val proteinPer100g: Double = 0.0,
+        /** Жиры на 100 г, г. */
+        val fatPer100g: Double = 0.0,
     )
 
-    fun kindFor(name: String): CarbKind? =
-        all.firstOrNull { it.name.equals(name, ignoreCase = true) }?.kind
+    val all: List<Food> = listOf(
+        // --- Быстрые углеводы
+        Food("Сахар", "Sugar", CarbKind.FAST, 99.0, 0.0, 0.0),
+        Food("Мёд", "Honey", CarbKind.FAST, 82.0, 0.3, 0.0),
+        Food("Джем, варенье", "Jam", CarbKind.FAST, 65.0, 0.3, 0.0),
+        Food("Конфеты", "Candy", CarbKind.FAST, 60.0, 2.0, 10.0),
+        Food("Кола, лимонад", "Cola, soda", CarbKind.FAST, 11.0, 0.0, 0.0),
+        Food("Сок апельсиновый", "Orange juice", CarbKind.FAST, 10.0, 0.7, 0.2),
+        Food("Квас", "Kvass", CarbKind.FAST, 5.0, 0.2, 0.0),
+        Food("Белый хлеб", "White bread", CarbKind.FAST, 49.0, 8.0, 1.0),
+        Food("Батон, булка", "Baguette, bun", CarbKind.FAST, 52.0, 8.0, 2.0),
+        Food("Сушки, сухари", "Rusks", CarbKind.FAST, 70.0, 10.0, 2.0),
+        Food("Печенье", "Cookies", CarbKind.FAST, 70.0, 6.0, 15.0),
+        Food("Торт, пирожное", "Cake, pastry", CarbKind.FAST, 60.0, 5.0, 20.0),
+        Food("Мороженое", "Ice cream", CarbKind.FAST, 25.0, 3.5, 11.0),
+        Food("Шоколад молочный", "Milk chocolate", CarbKind.FAST, 55.0, 5.0, 30.0),
+        Food("Шоколад тёмный 70%", "Dark chocolate 70%", CarbKind.FAST, 37.0, 9.0, 42.0),
+        Food("Чипсы", "Chips", CarbKind.FAST, 50.0, 5.0, 30.0),
+        Food("Банан", "Banana", CarbKind.FAST, 21.0, 1.1, 0.3),
+        Food("Арбуз", "Watermelon", CarbKind.FAST, 7.5, 0.6, 0.2),
+        Food("Виноград", "Grapes", CarbKind.FAST, 16.0, 0.6, 0.2),
+        Food("Хурма", "Persimmon", CarbKind.FAST, 17.0, 0.5, 0.3),
+        Food("Картофель печёный, пюре", "Baked/mashed potato", CarbKind.FAST, 17.0, 2.0, 0.5),
+        Food("Картофель фри", "French fries", CarbKind.FAST, 30.0, 3.0, 15.0),
+        Food("Кукурузные хлопья", "Corn flakes", CarbKind.FAST, 84.0, 7.0, 0.5),
+        Food("Йогурт сладкий", "Sweet yogurt", CarbKind.FAST, 12.0, 3.0, 2.5),
+        // --- Средние
+        Food("Хлеб ржаной, цельнозерновой", "Rye/wholegrain bread", CarbKind.MEDIUM, 44.0, 7.0, 1.2),
+        Food("Каша овсяная", "Oatmeal", CarbKind.MEDIUM, 12.0, 2.5, 1.5),
+        Food("Рис отварной", "Cooked rice", CarbKind.MEDIUM, 25.0, 2.5, 0.5),
+        Food("Гречка отварная", "Cooked buckwheat", CarbKind.MEDIUM, 20.0, 3.5, 1.0),
+        Food("Плов", "Pilaf", CarbKind.MEDIUM, 25.0, 6.0, 6.0),
+        Food("Пельмени, вареники", "Pelmeni, vareniki", CarbKind.MEDIUM, 20.0, 8.0, 6.0),
+        Food("Пицца", "Pizza", CarbKind.MEDIUM, 26.0, 11.0, 10.0),
+        Food("Бургер", "Burger", CarbKind.MEDIUM, 25.0, 13.0, 12.0),
+        Food("Суши, роллы", "Sushi rolls", CarbKind.MEDIUM, 25.0, 6.0, 3.0),
+        // --- Медленные
+        Food("Макароны отварные", "Cooked pasta", CarbKind.SLOW, 25.0, 3.0, 1.0),
+        Food("Яблоко", "Apple", CarbKind.SLOW, 10.5, 0.4, 0.4),
+        Food("Груша", "Pear", CarbKind.SLOW, 10.0, 0.4, 0.4),
+        Food("Апельсин", "Orange", CarbKind.SLOW, 8.0, 0.9, 0.2),
+        Food("Ягоды", "Berries", CarbKind.SLOW, 7.0, 0.7, 0.3),
+        Food("Фасоль отварная", "Cooked beans", CarbKind.SLOW, 8.0, 7.0, 0.5),
+        Food("Чечевица отварная", "Cooked lentils", CarbKind.SLOW, 9.0, 8.0, 0.5),
+        Food("Молоко", "Milk", CarbKind.SLOW, 4.7, 3.0, 3.5),
+        Food("Кефир", "Kefir", CarbKind.SLOW, 4.0, 3.0, 1.0),
+        Food("Творог 5%", "Cottage cheese 5%", CarbKind.SLOW, 3.0, 17.0, 5.0),
+        Food("Орехи", "Nuts", CarbKind.SLOW, 10.0, 15.0, 65.0),
+    )
+
+    fun byName(name: String): Food? =
+        all.firstOrNull { it.name.equals(name, ignoreCase = true) || it.nameEn.equals(name, ignoreCase = true) }
+
+    fun kindFor(name: String): CarbKind? = byName(name)?.kind
+
+    /** The "БЖ" marker: the food's protein+fat per 100 г reach one FPU. */
+    fun isFatProteinFood(food: Food): Boolean {
+        val fpu = (food.proteinPer100g * 4 + food.fatPer100g * 9) / 100.0
+        return fpu >= 1.0
+    }
+}
+
+/**
+ * Insulin for protein & fat — the FPU method (owner request 2026-11-27).
+ *
+ * Source: Evert AB, "Factors Beyond Carbohydrate to Consider When Determining
+ * Mealtime Insulin Doses", Diabetes Spectr 2020;33:149–155 (PMC7228813), Table 1 —
+ * the Pankowska equation:
+ *  - FPU = (protein×4 + fat×9) ÷ 100  (1 FPU = 100 kcal from protein & fat);
+ *  - 1 unit of insulin per FPU, given as an extended/dual bolus;
+ *  - duration: 3 h at 1 FPU, 4 h at 2, 5 h at 3, 8 h beyond 3 FPUs;
+ *  - MDI: the additional dose 60–90+ min after the meal (later is safer — Campbell:
+ *    3 h post-meal caused no hypoglycemia vs 60% at meal start).
+ *
+ * Personalization: with the user's carb ratio the dose is scaled through the late
+ * "hidden carbs" (FPU × 9 g, the same model [CarbMeal.hiddenCarbsGrams] uses);
+ * without a ratio it falls back to the canonical 1 U per FPU. Below 1 FPU the
+ * effect is negligible (Paterson: ≥12.5 g protein in a mixed meal).
+ */
+object FatProteinInsulin {
+    data class Dosing(
+        val proteinGrams: Double,
+        val fatGrams: Double,
+        /** (protein×4 + fat×9) ÷ 100. */
+        val fpu: Double,
+        /** Поздние «скрытые» углеводы, г (FPU × 9). */
+        val hiddenCarbsGrams: Double,
+        /** ЕД инсулина на них (через УК; без УК — 1 ЕД на FPU по Панковской). */
+        val units: Double,
+        /** Через сколько часов после еды подколоть (ручка). */
+        val afterHours: Int,
+        /** На сколько часов растянуть продлённый болюс (помпа). */
+        val durationHours: Double,
+    )
+
+    /** Ниже 1 FPU (100 ккал из белков и жиров) эффект незначим → null. */
+    fun compute(proteinGrams: Double, fatGrams: Double, carbRatioGPerUnit: Double? = null): Dosing? {
+        val fpu = (proteinGrams * 4 + fatGrams * 9) / 100.0
+        if (fpu < 1.0) return null
+        val hidden = fpu * 9.0
+        val units = if (carbRatioGPerUnit != null && carbRatioGPerUnit > 0) {
+            hidden / carbRatioGPerUnit
+        } else {
+            fpu
+        }
+        // The article's own example: 302 kcal = "3 FPU over 5 h" — the ladder uses the
+        // whole FPU count (floor), 8 h starting from the 4th.
+        val whole = kotlin.math.floor(fpu).toInt()
+        return Dosing(
+            proteinGrams = proteinGrams,
+            fatGrams = fatGrams,
+            fpu = fpu,
+            hiddenCarbsGrams = hidden,
+            units = units,
+            afterHours = if (whole >= 3) 3 else 2,
+            durationHours = when {
+                whole >= 4 -> 8.0
+                whole == 3 -> 5.0
+                whole == 2 -> 4.0
+                else -> 3.0
+            },
+        )
+    }
 }
 
 /**

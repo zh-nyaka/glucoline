@@ -240,6 +240,7 @@ fun DashboardScreen(
     }
     if (carbDialog) {
         CarbDialog(
+            carbRatio = viewModel.carbRatioEstimate(),
             onSave = { carbs, kind, foodName, at, protein, fat ->
                 viewModel.addCarbMeal(carbs, kind, foodName, at, protein, fat)
                 carbDialog = false
@@ -660,12 +661,17 @@ private fun InsulinDialog(
 /**
  * Records a meal: carbs on top (fixed), the speed selection below (owner 2026-11-26 —
  * fast/medium/slow radio + the common-foods hints).
+ * Owner request 2026-11-27: protein & fat inputs with auto-fill from the selected
+ * product and the FPU dose note — how much extra to inject and after how long.
  */
 @Composable
 private fun CarbDialog(
+    carbRatio: Double?,
     onSave: (carbsGrams: Double, kind: org.universalcgm.core.model.CarbKind, foodName: String?, at: java.time.Instant?, protein: Double, fat: Double) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val english = org.universalcgm.core.database.currentLanguage(context) == "en"
     var carbsText by remember { mutableStateOf("") }
     var proteinText by remember { mutableStateOf("") }
     var fatText by remember { mutableStateOf("") }
@@ -677,6 +683,17 @@ private fun CarbDialog(
     var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+
+    // Selecting a product scales its per-100 g protein/fat to the entered carbs
+    // (portion = carbs ÷ carbs/100 g) and fills the fields — editable afterwards.
+    fun autoFillMacros() {
+        val food = org.universalcgm.core.model.FoodCatalog.byName(foodName ?: return) ?: return
+        val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull() ?: return
+        if (food.carbsPer100g <= 0 || carbs <= 0) return
+        val portion = carbs / food.carbsPer100g
+        if (food.proteinPer100g > 0) proteinText = "%.1f".format(portion * food.proteinPer100g)
+        if (food.fatPer100g > 0) fatText = "%.1f".format(portion * food.fatPer100g)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -728,6 +745,46 @@ private fun CarbDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // Owner request 2026-11-27: protein & fat — the FPU formula inputs.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text(stringResource(R.string.carbs_protein_label)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text(stringResource(R.string.carbs_fat_label)) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // The FPU dose note (owner request 2026-11-27): how much extra and when.
+                val protein = proteinText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                val fat = fatText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+                org.universalcgm.core.model.FatProteinInsulin.compute(protein, fat, carbRatio)?.let { d ->
+                    val us = if (d.units == d.units.toInt().toDouble()) "${d.units.toInt()}" else "%.1f".format(d.units)
+                    Text(
+                        if (english) {
+                            "Protein & fat: +$us U after ${d.afterHours} h (≈${"%.0f".format(d.hiddenCarbsGrams)} g late carbs, extended over ${d.durationHours} h)"
+                        } else {
+                            "Белки и жиры: +$us ЕД через ${d.afterHours} ч (≈${"%.0f".format(d.hiddenCarbsGrams)} г поздних углеводов, продлённо за ${d.durationHours} ч)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
@@ -775,22 +832,36 @@ private fun CarbDialog(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     org.universalcgm.core.model.FoodCatalog.all.forEach { food ->
-                        Text(
-                            food.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
+                        val marked = org.universalcgm.core.model.FoodCatalog.isFatProteinFood(food)
+                        Row(
+                            Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     kind = food.kind
                                     foodName = food.name
+                                    autoFillMacros()
                                 }
                                 .padding(vertical = 4.dp),
-                            color = if (foodName == food.name) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (english) food.nameEn else food.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                color = if (foodName == food.name) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            if (marked) {
+                                Text(
+                                    if (english) "P+F" else "БЖ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                        }
                     }
                 }
             }

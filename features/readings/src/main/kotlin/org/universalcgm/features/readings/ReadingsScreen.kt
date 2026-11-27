@@ -253,8 +253,9 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     if (mealEditorOpen) {
         MealEditorDialog(
             existing = mealEditorFor,
-            onSave = { existingId, carbs, kind, foodName, at ->
-                viewModel.saveCarbMeal(existingId, carbs, kind, foodName, at)
+            carbRatio = viewModel.latestCarbRatio(),
+            onSave = { existingId, carbs, kind, foodName, at, protein, fat ->
+                viewModel.saveCarbMeal(existingId, carbs, kind, foodName, at, protein, fat)
                 mealEditorOpen = false
             },
             onDismiss = { mealEditorOpen = false },
