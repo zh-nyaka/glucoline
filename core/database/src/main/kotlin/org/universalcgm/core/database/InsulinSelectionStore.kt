@@ -54,6 +54,14 @@ class WorkoutStore(context: Context) {
 class CycleStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
+    /** Owner request 2026-11-27 (evening): cycle accounting is opt-in via a checkbox;
+     *  off = only the time-of-day segments apply. */
+    fun cycleEnabled(): Boolean = prefs.getBoolean("cycle_enabled", true)
+
+    fun setCycleEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("cycle_enabled", enabled).apply()
+    }
+
     fun lastStart(): java.time.LocalDate? =
         prefs.getString("cycle_start", null)?.let(java.time.LocalDate::parse)
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -190,7 +192,12 @@ class HealthViewModel(
     private val _cycleDay = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
     val cycleDay: kotlinx.coroutines.flow.StateFlow<Int?> = _cycleDay.asStateFlow()
 
+    /** Cycle accounting on/off (owner request 2026-11-27 evening): off = time-of-day only. */
+    private val _cycleEnabled = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val cycleEnabled: kotlinx.coroutines.flow.StateFlow<Boolean> = _cycleEnabled.asStateFlow()
+
     init {
+        _cycleEnabled.value = cycleStore?.cycleEnabled() ?: true
         _cycleDay.value = cycleStore?.dayOfCycle(java.time.LocalDate.now(clock))
     }
 
@@ -199,17 +206,28 @@ class HealthViewModel(
         _cycleDay.value = cycleStore?.dayOfCycle(java.time.LocalDate.now(clock))
     }
 
-    /** ФЧИ множитель текущего дня цикла (1.0 without a set cycle). */
+    fun setCycleEnabled(enabled: Boolean) {
+        cycleStore?.setCycleEnabled(enabled)
+        _cycleEnabled.value = enabled
+    }
+
+    /** ФЧИ множитель текущего дня цикла (1.0 when off or unset). */
     fun cycleIsfFactor(): Double =
-        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.isfFactor(it) } ?: 1.0
+        if (_cycleEnabled.value) {
+            _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.isfFactor(it) } ?: 1.0
+        } else 1.0
 
     /** УК множитель текущего дня цикла. */
     fun cycleCarbRatioFactor(): Double =
-        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.carbRatioFactor(it) } ?: 1.0
+        if (_cycleEnabled.value) {
+            _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.carbRatioFactor(it) } ?: 1.0
+        } else 1.0
 
-    /** The current cycle phase, or null without a set cycle. */
+    /** The current cycle phase, or null when off/unset. */
     fun cyclePhase(): org.universalcgm.core.model.MenstrualCycle.Phase? =
-        _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.phase(it) }
+        if (_cycleEnabled.value) {
+            _cycleDay.value?.let { org.universalcgm.core.model.MenstrualCycle.phase(it) }
+        } else null
 
     /** Latest CGM glucose, mg/dL. */
     val latestGlucoseMgDl: Double? =
@@ -571,6 +589,7 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
         mutableStateOf(segments.indexOfFirst { hour >= it.startHour && hour < it.endHour }.coerceAtLeast(0))
     }
     val cycleDay by viewModel.cycleDay.collectAsStateWithLifecycle()
+    val cycleEnabled by viewModel.cycleEnabled.collectAsStateWithLifecycle()
     var showCyclePicker by remember { mutableStateOf(false) }
     var carbsText by remember { mutableStateOf("") }
     var dropText by remember { mutableStateOf("") }
@@ -736,44 +755,64 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
 
         // Cycle day + phase (owner request 2026-11-27): the factors applied to the
         // estimates come from here and are always shown, never silent.
+        // Owner request (evening): a checkbox ENABLES cycle accounting — without it
+        // only the time-of-day segments apply.
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (cycleDay == null) {
-                    OutlinedButton(onClick = { showCyclePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (english) "Set cycle start" else "Задать начало цикла")
-                    }
-                } else {
-                    val phase = viewModel.cyclePhase()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (english) "Cycle: day $cycleDay · ${phase?.labelEn ?: "?"}"
-                            else "Цикл: день $cycleDay · ${phase?.label ?: "?"}",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { showCyclePicker = true }) {
-                            Text(if (english) "change" else "изменить")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = cycleEnabled,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { viewModel.setCycleEnabled(it) },
+                        ),
+                ) {
+                    Checkbox(checked = cycleEnabled, onCheckedChange = null)
+                    Text(
+                        if (english) "Account for the cycle" else "Учитывать цикл",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (cycleEnabled) {
+                    if (cycleDay == null) {
+                        OutlinedButton(onClick = { showCyclePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (english) "Set cycle start" else "Задать начало цикла")
                         }
-                    }
-                    val isfF = viewModel.cycleIsfFactor()
-                    val crF = viewModel.cycleCarbRatioFactor()
-                    if (isfF < 1.0 || crF < 1.0) {
-                        Text(
-                            if (english) {
-                                "This phase reads more resistant — the estimates above are ×${"%.2f".format(crF)} (CR) and ×${"%.2f".format(isfF)} (ISF)."
-                            } else {
-                                "В этой фазе чувствительность обычно ниже — оценки выше умножены: УК ×${"%.2f".format(crF)}, ФЧИ ×${"%.2f".format(isfF)}."
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     } else {
-                        Text(
-                            if (english) "Follicular phase — no cycle adjustment."
-                            else "Фолликулярная фаза — без коррекции цикла.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        val phase = viewModel.cyclePhase()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (english) "Cycle: day $cycleDay · ${phase?.labelEn ?: "?"}"
+                                else "Цикл: день $cycleDay · ${phase?.label ?: "?"}",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { showCyclePicker = true }) {
+                                Text(if (english) "change" else "изменить")
+                            }
+                        }
+                        val isfF = viewModel.cycleIsfFactor()
+                        val crF = viewModel.cycleCarbRatioFactor()
+                        if (isfF < 1.0 || crF < 1.0) {
+                            Text(
+                                if (english) {
+                                    "This phase reads more resistant — the estimates above are ×${"%.2f".format(crF)} (CR) and ×${"%.2f".format(isfF)} (ISF)."
+                                } else {
+                                    "В этой фазе чувствительность обычно ниже — оценки выше умножены: УК ×${"%.2f".format(crF)}, ФЧИ ×${"%.2f".format(isfF)}."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text(
+                                if (english) "Follicular phase — no cycle adjustment."
+                                else "Фолликулярная фаза — без коррекции цикла.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
