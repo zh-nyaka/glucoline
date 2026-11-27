@@ -48,10 +48,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         container.nfc.onResume(this)
+        // Ottai research NFC reader (research builds; no-op in standard).
+        FlavorBle.onNfcResume(this)
     }
 
     override fun onPause() {
         // NFC reader mode must be released before the activity leaves the foreground.
+        FlavorBle.onNfcPause(this)
         container.nfc.onPause(this)
         super.onPause()
     }

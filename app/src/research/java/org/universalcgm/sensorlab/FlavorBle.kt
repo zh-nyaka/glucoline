@@ -268,6 +268,17 @@ object FlavorBle {
     @Composable
     fun SettingsSectionDiabetes(container: AppContainer) {
         org.universalcgm.sensorlab.Libre2SettingsSection(container)
+        // Ottai/any-vendor sensor probe (owner request 2026-11-27): read-only NDEF/BLE/GATT.
+        org.universalcgm.sensorlab.OttaiResearchSection(container)
+    }
+
+    /** Ottai research NFC reader-mode lifecycle (owner request 2026-11-27). */
+    fun onNfcResume(activity: android.app.Activity) {
+        org.universalcgm.sensorlab.OttaiResearch.onNfcResume(activity)
+    }
+
+    fun onNfcPause(activity: android.app.Activity) {
+        org.universalcgm.sensorlab.OttaiResearch.onNfcPause(activity)
     }
 
     /** Research-only phone-setup checklist on the «Телефон» tab of Настройки. */

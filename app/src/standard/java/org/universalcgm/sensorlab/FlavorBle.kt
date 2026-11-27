@@ -39,6 +39,11 @@ object FlavorBle {
     fun SettingsSectionDiabetes(container: AppContainer) {
     }
 
+    /** Ottai research NFC lifecycle hooks; the standard build has no second NFC consumer. */
+    fun onNfcResume(activity: android.app.Activity) {}
+
+    fun onNfcPause(activity: android.app.Activity) {}
+
     /** Research builds add the phone checklist; the standard build shows nothing. */
     @Composable
     fun SettingsSectionPhone() {

@@ -164,6 +164,30 @@ require a **spare** sensor and assume it may be destroyed by the experiment.
 Unknowns: exact model name/number, transport (BLE only? NFC for start-up?), whether the official
 app uses bonding/encryption, data cadence, warm-up, regional variants.
 
+Known from vendor manuals (Syai/Ottai share one stack, 2026-11-27 research):
+the embedded firmware exposes two ports — **Port 1** GATT service/characteristics for glucose,
+**Port 2** NFC NDEF carrying the transmitter MAC to the app at setup. Activation as described
+for the M8: register an account → apply the sensor → scan the QR (sensor ID) → tap the phone
+to the sensor (NFC, beep/vibration) → 30–60 min warm-up. Chinese-market sensors only activate
+through the Chinese app (requires a +86 phone number); the international app rejects them
+(community-reported error 103102).
+
+**Probe tool (research builds, 2026-11-27):** Настройки → Диабет → «Ottai — проба датчика».
+Read-only, three steps that mirror the READ halves of the vendor flow — no vendor app, no
+account, no writes:
+1. «Прочитать NFC-метку» — dumps the tag techs/UID and every NDEF record (type, hex, text);
+   a MAC-looking payload auto-fills the field below.
+2. «Сканировать BLE» — 15 s scan, optionally filtered by that MAC; dumps raw advertisement
+   payloads (hex + service UUIDs).
+3. «Дамп GATT» — connects, dumps the full service/characteristic table with property flags
+   and the value of every readable characteristic.
+
+Everything lands in the diagnostics log under `ottai.*` codes (dumps are `sensitiveKeys`:
+present in reports only when pseudonyms are included — that is what to send for analysis).
+If the GATT table shows a glucose-like characteristic, the next step is a notification
+subscription test; if reads are blocked with insufficient-authentication, the vendor app's
+handshake must first be captured via an HCI snoop log.
+
 First passive steps (no pairing):
 1. Record the exact model from packaging/app "About".
 2. With the official Ottai app working, run a 20-s SensorLab BLE scan and note whether any
