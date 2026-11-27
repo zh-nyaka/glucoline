@@ -173,6 +173,10 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
             }
         },
         modifier = modifier,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32),
+            contentColor = androidx.compose.ui.graphics.Color.White,
+        ),
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(10.dp),

@@ -448,6 +448,9 @@ private fun autoStars(metricId: String, value: Double): Int? = when (metricId) {
 
 @Composable
 private fun CoefficientsTab(viewModel: HealthViewModel, english: Boolean) {
+    var heightCm by remember { mutableStateOf("") }
+    var weightKg by remember { mutableStateOf("") }
+
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -456,17 +459,70 @@ private fun CoefficientsTab(viewModel: HealthViewModel, english: Boolean) {
             if (english) "Carb ratio & insulin sensitivity" else "УК и фактор чувствительности",
             style = MaterialTheme.typography.titleMedium,
         )
-        // Placeholder — the full RatioTab is still in the readings module.
-        // For now show a summary with the latest estimates.
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 viewModel.carbRatio?.let {
-                    Text("УК: ${"%.1f".format(it)} г/ЕД", style = MaterialTheme.typography.headlineMedium)
-                } ?: Text("УК: нет данных", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${if (english) "CR" else "УК"}: ${"%.1f".format(it)} ${if (english) "g/U" else "г/ЕД"}",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                } ?: Text("${if (english) "CR: no data" else "УК: нет данных"}", style = MaterialTheme.typography.bodyMedium)
                 viewModel.effectiveIsf?.let {
-                    Text("ФЧИ: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)} ммоль/л/ЕД",
-                        style = MaterialTheme.typography.headlineMedium)
-                } ?: Text("ФЧИ: нет данных", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${if (english) "ISF" else "ФЧИ"}: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)} ${if (english) "mmol/L/U" else "ммоль/л/ЕД"}",
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                } ?: Text("${if (english) "ISF: no data" else "ФЧИ: нет данных"}", style = MaterialTheme.typography.bodyMedium)
+                // Explanation tooltips
+                Text(
+                    if (english) "CR = grams of carbs 1 unit covers. ISF = how far 1 unit drops glucose." else
+                    "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько ммоль/л опускает 1 ЕД.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        HorizontalDivider()
+
+        // Height & weight → BMI
+        Text(if (english) "Height & weight (BMI)" else "Рост и вес (ИМТ)", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = heightCm,
+                onValueChange = { heightCm = it },
+                label = { Text(if (english) "Height, cm" else "Рост, см") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = weightKg,
+                onValueChange = { weightKg = it },
+                label = { Text(if (english) "Weight, kg" else "Вес, кг") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val h = heightCm.replace(',', '.').toDoubleOrNull()
+        val w = weightKg.replace(',', '.').toDoubleOrNull()
+        if (h != null && h > 0 && w != null && w > 0) {
+            val bmi = w / ((h / 100) * (h / 100))
+            val bmiStars = when {
+                bmi in 18.5..25.0 -> 10
+                bmi in 25.0..30.0 -> 7
+                bmi in 30.0..35.0 -> 4
+                bmi < 18.5 -> 3
+                else -> 2
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("BMI: ${"%.1f".format(bmi)}", style = MaterialTheme.typography.headlineLarge)
+                    StarRow(bmiStars)
+                }
             }
         }
     }
@@ -476,6 +532,8 @@ private fun CoefficientsTab(viewModel: HealthViewModel, english: Boolean) {
 
 @Composable
 private fun CalculatorTab(viewModel: HealthViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val english = currentLanguage(context) == "en"
     var carbsText by remember { mutableStateOf("") }
     var dropText by remember { mutableStateOf("") }
     var ratioText by remember { mutableStateOf(viewModel.carbRatio?.let { "%.1f".format(it) } ?: "") }
@@ -508,13 +566,13 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Калькулятор дозы", style = MaterialTheme.typography.titleMedium)
+        Text(if (english) "Dose calculator" else "Калькулятор дозы", style = MaterialTheme.typography.titleMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = ratioText,
                 onValueChange = { ratioText = it },
-                label = { Text("УК (г/ЕД)") },
+                label = { Text(if (english) "Carb ratio (g/U)" else "УК (г/ЕД)") },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -523,7 +581,7 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
             OutlinedTextField(
                 value = isfText,
                 onValueChange = { isfText = it },
-                label = { Text("ФЧИ (ммоль/л/ЕД)") },
+                label = { Text(if (english) "ISF (mmol/L/U)" else "ФЧИ (ммоль/л/ЕД)") },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -533,11 +591,11 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
 
         HorizontalDivider()
 
-        Text("На еду", style = MaterialTheme.typography.titleSmall)
+        Text(if (english) "For food" else "На еду", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = carbsText,
             onValueChange = { carbsText = it },
-            label = { Text("Углеводы, г") },
+            label = { Text(if (english) "Carbs, g" else "Углеводы, г") },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -547,7 +605,7 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val doseStr = if (r.units == r.units.toInt().toDouble()) "${r.units.toInt()}" else "${r.units}"
-                    Text("$doseStr ЕД", style = MaterialTheme.typography.displayLarge)
+                    Text("$doseStr ${if (english) "U" else "ЕД"}", style = MaterialTheme.typography.headlineLarge)
                     Text(r.adviceText, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -555,11 +613,11 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
 
         HorizontalDivider()
 
-        Text("Коррекция", style = MaterialTheme.typography.titleSmall)
+        Text(if (english) "Correction" else "Коррекция", style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
             value = dropText,
             onValueChange = { dropText = it },
-            label = { Text("Снизить на, ммоль/л") },
+            label = { Text(if (english) "Drop by, mmol/L" else "Снизить на, ммоль/л") },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -569,7 +627,7 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     val doseStr = if (units == units.toInt().toDouble()) "${units.toInt()}" else "$units"
-                    Text("$doseStr ЕД", style = MaterialTheme.typography.displayLarge)
+                    Text("$doseStr ${if (english) "U" else "ЕД"}", style = MaterialTheme.typography.headlineLarge)
                 }
             }
         }
@@ -580,6 +638,8 @@ private fun CalculatorTab(viewModel: HealthViewModel) {
 
 @Composable
 private fun BasalTestTab(viewModel: HealthViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val english = currentLanguage(context) == "en"
     val running = viewModel.basalTestStart != null
     var result by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
 
@@ -587,43 +647,43 @@ private fun BasalTestTab(viewModel: HealthViewModel) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Тест базальной дозы", style = MaterialTheme.typography.titleMedium)
+        Text(if (english) "Basal rate test" else "Тест базальной дозы", style = MaterialTheme.typography.titleMedium)
 
         if (!running && result == null) {
             Text(
-                "Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу.",
+                if (english) "Fast during the test — any glucose drift is your basal. No food, no bolus." else "Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             val problems = viewModel.basalTestPreconditions()
             if (problems.isNotEmpty()) {
-                Text("Условия:", style = MaterialTheme.typography.titleSmall)
+                Text(if (english) "Not ready:" else "Условия:", style = MaterialTheme.typography.titleSmall)
                 problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                    Text("Начать")
+                    Text(if (english) "Start" else "Начать")
                 }
             } else {
-                Text("✓ Можно начинать", style = MaterialTheme.typography.bodyMedium,
+                Text("✓ ${if (english) "Ready to start" else "Можно начинать"}", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary)
                 Button(
                     onClick = { viewModel.startBasalTest() },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Начать") }
+                ) { Text(if (english) "Start" else "Начать") }
             }
         }
 
         if (running) {
-            Text("Тест идёт…", style = MaterialTheme.typography.headlineMedium)
-            Text("Не ешьте, не колите болюс.", style = MaterialTheme.typography.bodySmall,
+            Text(if (english) "Test running…" else "Тест идёт…", style = MaterialTheme.typography.headlineMedium)
+            Text(if (english) "No food, no bolus." else "Не ешьте, не колите болюс.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { result = viewModel.stopBasalTest() },
                     modifier = Modifier.weight(1f),
-                ) { Text("Остановить") }
+                ) { Text(if (english) "Stop" else "Остановить") }
                 OutlinedButton(
                     onClick = { viewModel.cancelBasalTest() },
                     modifier = Modifier.weight(1f),
-                ) { Text("Отменить") }
+                ) { Text(if (english) "Cancel" else "Отменить") }
             }
         }
 

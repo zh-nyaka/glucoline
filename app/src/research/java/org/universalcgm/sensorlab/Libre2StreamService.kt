@@ -142,6 +142,23 @@ class Libre2StreamService : Service() {
                 displayUnit = settings.unit
             }
         }
+        // Owner request 2026-11-27: the clock notification must show the LATEST value,
+        // whether it came from BLE, NFC or the meter. Manual entries go to the
+        // measurements repository — this collector catches them and refreshes the
+        // notification.
+        serviceScope.launch {
+            container.measurements.observeAll().collect { measurements ->
+                val latest = measurements
+                    .filter { it.measuredAt <= container.clock.instant() }
+                    .maxByOrNull { it.measuredAt }
+                if (latest != null && latest.sourceType == org.universalcgm.core.model.MeasurementSource.MANUAL_METER) {
+                    // A manual meter reading just arrived — update the notification.
+                    val title = GlucoseFormat.value(latest.valueMgDl, displayUnit) + " " + unitSuffix()
+                    val manager = getSystemService(NotificationManager::class.java)
+                    manager.notify(NOTIFICATION_ID, buildNotification(title, iconText(latest.valueMgDl), title))
+                }
+            }
+        }
         statusJob = serviceScope.launch {
             driver.streamStatus.collect { status ->
                 acquireShortWakeLock()
