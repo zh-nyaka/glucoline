@@ -244,12 +244,14 @@ class DashboardViewModel(
             chartStart = chart.start,
             chartEnd = chartEnd,
             now = i.now,
+            english = englishAdvice,
         )
         val carbCurves = org.universalcgm.core.charts.ActivityOverlayBuilder.buildCarbs(
             meals = i.carbMeals,
             chartStart = chart.start,
             chartEnd = chartEnd,
             now = i.now,
+            english = englishAdvice,
         )
         val overlay = org.universalcgm.core.charts.ActivityOverlayBuilder.combine(
             insulinCurves, carbCurves, chartEnd, i.now,

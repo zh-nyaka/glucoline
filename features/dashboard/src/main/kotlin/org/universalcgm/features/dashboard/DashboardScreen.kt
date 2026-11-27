@@ -444,7 +444,7 @@ private fun CurveLegend(curves: List<org.universalcgm.core.charts.ActivityCurve>
             val palette = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) CarbCurveColors else InsulinCurveColors
             val color = palette[curve.colorIndex % palette.size]
             val label = if (curve.family == org.universalcgm.core.charts.CurveFamily.CARBS) {
-                stringResource(R.string.legend_carbs, org.universalcgm.core.model.CarbKind.entries[curve.colorIndex].labelEn)
+                stringResource(R.string.legend_carbs, kindLabel(org.universalcgm.core.model.CarbKind.entries[curve.colorIndex]))
             } else {
                 curve.name
             }
@@ -588,7 +588,7 @@ private fun InsulinDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         RadioButton(selected = false, onClick = null)
-                                        Text(profile.nameEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                                        Text(profileName(profile), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }
                             }
@@ -865,4 +865,19 @@ private fun WorkoutDialog(
         },
         confirmButton = {},
     )
+}
+
+
+/** Profile display name in the current app language (ru → name, en → nameEn). */
+@Composable
+private fun profileName(profile: org.universalcgm.core.model.InsulinProfile): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (org.universalcgm.core.database.currentLanguage(context) == "en") profile.nameEn else profile.name
+}
+
+/** Carb kind label in the current app language. */
+@Composable
+private fun kindLabel(kind: org.universalcgm.core.model.CarbKind): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (org.universalcgm.core.database.currentLanguage(context) == "en") kind.labelEn else kind.label
 }

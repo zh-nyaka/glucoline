@@ -61,6 +61,7 @@ object ActivityOverlayBuilder {
         chartStart: Instant,
         chartEnd: Instant,
         now: Instant,
+        english: Boolean = false,
     ): List<ActivityCurve> = doses
         .mapNotNull { dose ->
             val profile = InsulinCatalog.byId(dose.profileId) ?: return@mapNotNull null
@@ -69,7 +70,7 @@ object ActivityOverlayBuilder {
             curve(
                 entryId = dose.id,
                 family = CurveFamily.INSULIN,
-                name = profile.nameEn,
+                name = if (english) profile.nameEn else profile.name,
                 colorIndex = InsulinCatalog.colorIndex(profile.id),
                 amount = dose.units,
                 at = dose.injectedAt,
@@ -87,6 +88,7 @@ object ActivityOverlayBuilder {
         chartStart: Instant,
         chartEnd: Instant,
         now: Instant,
+        english: Boolean = false,
     ): List<ActivityCurve> = meals
         .mapNotNull { meal ->
             val end = meal.eatenAt + Duration.ofMinutes(meal.kind.durationMinutes.toLong())
@@ -94,7 +96,7 @@ object ActivityOverlayBuilder {
             curve(
                 entryId = meal.id,
                 family = CurveFamily.CARBS,
-                name = meal.foodName ?: "Углеводы",
+                name = meal.foodName ?: (if (english) "Carbs" else "Углеводы"),
                 colorIndex = CarbKind.entries.indexOf(meal.kind),
                 amount = meal.carbsGrams,
                 at = meal.eatenAt,

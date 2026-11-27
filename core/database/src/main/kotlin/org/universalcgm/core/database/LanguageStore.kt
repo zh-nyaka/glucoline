@@ -27,3 +27,6 @@ class LanguageStore(context: Context) {
 /** Static reader for MainActivity.attachBaseContext (no instance, no Application). */
 fun currentLanguage(context: Context): String =
     context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).getString("language", "ru") ?: "ru"
+
+/** True when the app language is English — call from composables/ViewModels. */
+fun isEnglish(context: android.content.Context): Boolean = currentLanguage(context) == "en"

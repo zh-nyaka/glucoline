@@ -129,7 +129,7 @@ internal fun InsulinTab(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${profile?.nameEn ?: dose.profileId}",
+                        "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · ${profile?.let { profileDisplayName(it) } ?: dose.profileId}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(TimeFormat.dateTime(dose.injectedAt), style = MaterialTheme.typography.bodySmall)
@@ -165,7 +165,7 @@ internal fun MealsTab(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${meal.kind.labelEn}",
+                        "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${kindDisplayLabel(meal.kind)}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
@@ -463,7 +463,7 @@ internal fun InsulinEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = selectedId == profile.id, onClick = null)
-                            Text(profile.nameEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                            Text(profileDisplayName(profile), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -558,7 +558,7 @@ internal fun MealEditorDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = kind == k, onClick = null)
-                        Text(k.labelEn, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                        Text(kindDisplayLabel(k), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
                 Text(
@@ -641,4 +641,19 @@ private fun TimePickerHost(initial: LocalTime, onPick: (LocalTime) -> Unit) {
         },
         dismissButton = { TextButton(onClick = { onPick(initial) }) { Text(stringResource(R.string.editor_cancel)) } },
     )
+}
+
+
+/** Profile display name in the current app language (ru → name, en → nameEn). */
+@Composable
+internal fun profileDisplayName(profile: org.universalcgm.core.model.InsulinProfile): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (org.universalcgm.core.database.currentLanguage(context) == "en") profile.nameEn else profile.name
+}
+
+/** Carb kind label in the current app language. */
+@Composable
+internal fun kindDisplayLabel(kind: org.universalcgm.core.model.CarbKind): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return if (org.universalcgm.core.database.currentLanguage(context) == "en") kind.labelEn else kind.label
 }
