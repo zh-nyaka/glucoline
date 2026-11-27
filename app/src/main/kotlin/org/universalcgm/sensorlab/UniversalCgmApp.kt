@@ -134,8 +134,11 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                 org.universalcgm.features.health.HealthScreen(
                     viewModel {
                         org.universalcgm.features.health.HealthViewModel(
-                            container.healthEntries,
-                            container.clock,
+                            healthRepo = container.healthEntries,
+                            clock = container.clock,
+                            doseRepo = container.insulinDoses,
+                            mealRepo = container.carbMeals,
+                            measureRepo = container.measurements,
                         )
                     },
                 )

@@ -1,69 +1,112 @@
 package org.universalcgm.features.health
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runBlocking
+import org.universalcgm.core.database.HealthEntryRepository
+import org.universalcgm.core.database.currentLanguage
+import org.universalcgm.core.model.BolusCalculator
+import org.universalcgm.core.model.CarbRatioEstimator
+import org.universalcgm.core.ui.GlucoseFormat
+import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.HealthCatalog
 import org.universalcgm.core.model.HealthEntry
 import org.universalcgm.core.model.HealthMetric
-import org.universalcgm.core.ui.GlucoseFormat
+import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.ui.TimeFormat
-import org.universalcgm.core.database.HealthEntryRepository
-import org.universalcgm.core.database.currentLanguage
+import org.universalcgm.core.ui.unitLabel
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 /**
- * The «Здоровье» tab (owner request 2026-11-27): complication tracking by self-rating
- * 1–10 with recommended check intervals. HbA1c sits at the top (3-month lab value);
- * everything else is grouped by category. Each metric shows its latest score, the date,
- * and whether a check is due.
+ * The «Здоровье» tab (owner restructure 2026-11-27): four sub-tabs —
+ * Показатели (complication ratings), Коэффициенты (UK/ФЧИ estimation),
+ * Калькулятор (insulin dose), Базал-тест (fasting basal check).
+ *
+ * Everything analysis-related lives here; «Данные» stays pure data entry.
  */
 class HealthViewModel(
-    private val repository: HealthEntryRepository,
+    private val healthRepo: HealthEntryRepository,
     private val clock: java.time.Clock,
+    private val doseRepo: org.universalcgm.core.database.InsulinDoseRepository? = null,
+    private val mealRepo: org.universalcgm.core.database.CarbMealRepository? = null,
+    private val measureRepo: org.universalcgm.core.database.MeasurementRepository? = null,
 ) : ViewModel() {
-    val entries: StateFlow<List<HealthEntry>> = repository.observeAll()
+
+    // Observed data for the estimators and calculator.
+    val doses: List<org.universalcgm.core.model.InsulinDose> by lazy {
+        doseRepo?.let { repo ->
+            // Read once at ViewModel creation — sufficient for the calculator.
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(1000) { repo.observeAll().firstOrNull() }
+            } ?: emptyList()
+        } ?: emptyList()
+    }
+    val meals: List<org.universalcgm.core.model.CarbMeal> by lazy {
+        mealRepo?.let { repo ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(1000) { repo.observeAll().firstOrNull() }
+            } ?: emptyList()
+        } ?: emptyList()
+    }
+    val cgm: List<Measurement> by lazy {
+        measureRepo?.let { repo ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(1000) { repo.observeAll().firstOrNull() }
+            } ?: emptyList()
+        } ?: emptyList()
+    }
+
+    val entries: StateFlow<List<HealthEntry>> = healthRepo.observeAll()
         .map { it.sortedByDescending { e -> e.at } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -78,54 +121,138 @@ class HealthViewModel(
 
     fun save(metricId: String, score: Int, numericValue: Double? = null, unit: String? = null) {
         viewModelScope.launch {
-            repository.save(
-                HealthEntry(
-                    id = UUID.randomUUID(),
-                    metricId = metricId,
-                    at = clock.instant(),
-                    score = score,
-                    numericValue = numericValue,
-                    unit = unit,
-                ),
-            )
+            healthRepo.save(HealthEntry(UUID.randomUUID(), metricId, clock.instant(), score, numericValue, unit))
         }
     }
 
     fun delete(id: UUID) {
-        viewModelScope.launch { repository.delete(id) }
+        viewModelScope.launch { healthRepo.delete(id) }
     }
 
     fun entriesFor(metricId: String): List<HealthEntry> =
         entries.value.filter { it.metricId == metricId }.sortedByDescending { it.at }
+
+    // ------------------------------------------------ Coefficients & calculator
+
+    /** Latest carb ratio estimate, g/U. */
+    val carbRatio: Double? by lazy {
+        val isf = autoIsf ?: return@lazy null
+        CarbRatioEstimator.estimate(meals, doses, cgm, isf, clock.instant())?.medianCarbRatio
+    }
+
+    /** Auto ISF (1800/TDD). */
+    val autoIsf: Double? by lazy {
+        val tdd = CarbRatioEstimator.tdd(doses, clock.instant())
+        if (tdd > 0) 1800.0 / tdd else null
+    }
+
+    /** Latest CGM glucose, mg/dL. */
+    val latestGlucoseMgDl: Double? =
+        cgm.filter { it.sourceType == MeasurementSource.CGM }.maxByOrNull { it.measuredAt }?.valueMgDl
+
+    /** CGM trend from the last two points 3-15 min apart. */
+    val latestTrend: Double? by lazy {
+        val sorted = cgm.filter { it.sourceType == MeasurementSource.CGM }.sortedBy { it.measuredAt }
+        if (sorted.size < 2) return@lazy null
+        val latest = sorted.last()
+        val baseline = sorted.dropLast(1).lastOrNull {
+            val minutes = Duration.between(it.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+            minutes in 3.0..15.0
+        } ?: return@lazy null
+        val minutes = Duration.between(baseline.measuredAt, latest.measuredAt).toMillis() / 60_000.0
+        if (minutes >= 3.0) (latest.valueMgDl - baseline.valueMgDl) / minutes else null
+    }
+
+    /** User's custom ISF override (null = auto). */
+    var customIsf: Double? = null
+        private set
+
+    fun setCustomIsf(mgDl: Double?) {
+        customIsf = mgDl
+    }
+
+    /** Effective ISF: custom or auto. */
+    val effectiveIsf: Double?
+        get() = customIsf ?: autoIsf
+
+    // ------------------------------------------------ Basal test
+
+    var basalTestStart: Instant? = null
+        private set
+
+    fun basalTestPreconditions(): List<String> {
+        val glucose = latestGlucoseMgDl ?: return listOf("нет данных CGM")
+        val bolusAgo = doses
+            .filter { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId)?.kind?.bolus == true }
+            .maxByOrNull { it.injectedAt }
+            ?.let { Duration.between(it.injectedAt, clock.instant()).toMinutes() }
+        val mealAgo = meals.maxByOrNull { it.eatenAt }
+            ?.let { Duration.between(it.eatenAt, clock.instant()).toMinutes() }
+        return org.universalcgm.core.model.BasalRateTest.checkPreconditions(
+            glucoseMgDl = glucose,
+            trendMgDlPerMin = latestTrend,
+            lastBolusMinutesAgo = bolusAgo,
+            lastMealMinutesAgo = mealAgo,
+        )
+    }
+
+    fun startBasalTest(): Boolean {
+        if (basalTestPreconditions().isNotEmpty()) return false
+        basalTestStart = clock.instant()
+        return true
+    }
+
+    fun stopBasalTest(): org.universalcgm.core.model.BasalRateTest.Result? {
+        val start = basalTestStart ?: return null
+        basalTestStart = null
+        return org.universalcgm.core.model.BasalRateTest.analyze(cgm, start, clock.instant())
+    }
+
+    fun cancelBasalTest() {
+        basalTestStart = null
+    }
 }
 
 @Composable
 fun HealthScreen(viewModel: HealthViewModel) {
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val english = currentLanguage(context) == "en"
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+
+    Column(Modifier.fillMaxWidth()) {
+        TabRow(selectedTabIndex = tab) {
+            listOf(
+                R.string.h_tab_metrics,
+                R.string.h_tab_coeffs,
+                R.string.h_tab_calc,
+                R.string.h_tab_basal,
+            ).forEachIndexed { i, res ->
+                Tab(
+                    selected = tab == i,
+                    onClick = { tab = i },
+                    text = { Text(stringResource(res), maxLines = 1) },
+                )
+            }
+        }
+        when (tab) {
+            0 -> MetricsTab(viewModel, english)
+            1 -> CoefficientsTab(viewModel, english)
+            2 -> CalculatorTab(viewModel)
+            else -> BasalTestTab(viewModel)
+        }
+    }
+}
+
+// ================================================================ Metrics tab
+
+@Composable
+private fun MetricsTab(viewModel: HealthViewModel, english: Boolean) {
     var editing by remember { mutableStateOf<HealthMetric?>(null) }
-    // The basal test lives here now (owner: «не на главной» → moved to Health).
-    var showBasalTest by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // The basal test button — first thing on the Health tab.
-        item(key = "basal_test") {
-            OutlinedButton(
-                onClick = { showBasalTest = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    if (english) "＋ Basal rate test" else "＋ Базал-тест",
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            }
-        }
-        // Group by category, HbA1c/Lab first
         val grouped = HealthCatalog.all.groupBy { it.category }
         grouped.entries.sortedBy { (cat, _) ->
             if (cat == org.universalcgm.core.model.HealthCategory.LAB) 0 else 1
@@ -144,7 +271,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
                     isDue = viewModel.isDue(metric),
                     history = viewModel.entriesFor(metric.id),
                     onRate = { editing = metric },
-                    onDelete = { id -> viewModel.delete(id) },
+                    onDelete = { viewModel.delete(it) },
                     english = english,
                 )
             }
@@ -157,35 +284,6 @@ fun HealthScreen(viewModel: HealthViewModel) {
             onSave = { score, value, unit -> viewModel.save(metric.id, score, value, unit); editing = null },
             onDismiss = { editing = null },
             english = english,
-        )
-    }
-
-    // The basal rate test dialog — a self-contained composable that needs access to
-    // the Dashboard's CGM data. For now, it shows a placeholder; the full integration
-    // lives in DashboardScreen (the dialog was moved there for data access).
-    if (showBasalTest) {
-        AlertDialog(
-            onDismissRequest = { showBasalTest = false },
-            title = { Text(if (english) "Basal rate test" else "Базал-тест") },
-            text = {
-                Text(
-                    if (english)
-                        "The basal rate test needs CGM data from the Home screen.\n\n" +
-                        "1. Open Home, make sure the CGM stream is running\n" +
-                        "2. Come back here and start the test\n" +
-                        "3. Fast for the test window — don't eat or bolus\n" +
-                        "4. Stop the test to see the analysis"
-                    else
-                        "Тесту нужны данные CGM с главного экрана.\n\n" +
-                        "1. Откройте Главную — убедитесь, что приём CGM идёт\n" +
-                        "2. Вернитесь сюда и запустите тест\n" +
-                        "3. Не ешьте и не колите болюс во время теста\n" +
-                        "4. Остановите тест, чтобы увидеть анализ"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showBasalTest = false }) { Text("OK") }
-            },
         )
     }
 }
@@ -209,18 +307,10 @@ private fun HealthMetricCard(
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleSmall)
                     latest?.let {
-                        Text(
-                            TimeFormat.date(it.at),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isDue) dueColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } ?: Text(
-                        "—",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = dueColor,
-                    )
+                        Text(TimeFormat.date(it.at), style = MaterialTheme.typography.bodySmall,
+                            color = if (isDue) dueColor else MaterialTheme.colorScheme.onSurfaceVariant)
+                    } ?: Text("—", style = MaterialTheme.typography.bodySmall, color = dueColor)
                 }
-                // The numeric value (e.g. 6.3 for HbA1c) — prominent
                 latest?.let {
                     Column(horizontalAlignment = Alignment.End) {
                         it.numericValue?.let { v ->
@@ -230,40 +320,26 @@ private fun HealthMetricCard(
                                 color = if (isDue) dueColor else MaterialTheme.colorScheme.primary,
                             )
                             it.unit?.let { u -> Text(u, style = MaterialTheme.typography.labelSmall) }
-                        } ?: run {
-                            // No numeric value — show stars
-                            StarRow(it.score)
-                        }
+                        } ?: StarRow(it.score)
                     }
                 }
             }
-
-            // Due indicator
             if (isDue) {
                 Text(
                     if (english) "check due (${metric.checkIntervalMonths} mo)" else "пора проверить (${metric.checkIntervalMonths} мес)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = dueColor,
+                    style = MaterialTheme.typography.labelSmall, color = dueColor,
                 )
             }
-
-            // Rate button
             OutlinedButton(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
                 Text(if (english) "Rate" else "Оценить")
             }
-
-            // History (last 5)
             if (history.size > 1) {
                 history.take(5).forEach { entry ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(
-                            TimeFormat.date(entry.at),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Text(TimeFormat.date(entry.at), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         Text("${entry.score}/10", style = MaterialTheme.typography.labelSmall)
-                        IconButton(onClick = { onDelete(entry.id) }, modifier = Modifier.padding(0.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = "delete", modifier = Modifier.padding(0.dp).width(16.dp))
+                        IconButton(onClick = { onDelete(entry.id) }) {
+                            Icon(Icons.Filled.Close, contentDescription = "delete", modifier = Modifier.padding(0.dp))
                         }
                     }
                 }
@@ -281,18 +357,13 @@ private fun RatingDialog(
 ) {
     var score by remember { mutableFloatStateOf(5f) }
     var valueText by remember { mutableStateOf("") }
-    var starsTouched by remember { mutableStateOf(false) } // user overrode the auto-stars?
+    var starsTouched by remember { mutableStateOf(false) }
     val name = if (english) metric.nameEn else metric.name
-    val isLab = metric.isLabValue
 
-    // Auto-derive stars from the numeric value (owner request 2026-11-27): entering
-    // 6.3 for HbA1c automatically sets ~8 stars; 9.5 → ~2 stars, etc.
     val numericValue = valueText.trim().replace(',', '.').toDoubleOrNull()
-    if (isLab && numericValue != null && !starsTouched) {
+    if (metric.isLabValue && numericValue != null && !starsTouched) {
         val autoScore = autoStars(metric.id, numericValue)
-        if (autoScore != null && autoScore != score.toInt()) {
-            score = autoScore.toFloat()
-        }
+        if (autoScore != null && autoScore != score.toInt()) score = autoScore.toFloat()
     }
 
     AlertDialog(
@@ -300,54 +371,31 @@ private fun RatingDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, modifier = Modifier.weight(1f))
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "close")
-                }
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "close") }
             }
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isLab) {
+                if (metric.isLabValue) {
                     OutlinedTextField(
                         value = valueText,
-                        onValueChange = {
-                            valueText = it
-                            starsTouched = false // typing resets the auto-stars
-                        },
-                        label = {
-                            Text(if (english) "Value" else "Значение" + (if (metric.id == "hba1c") " (напр. 6.3)" else ""))
-                        },
+                        onValueChange = { valueText = it; starsTouched = false },
+                        label = { Text(if (english) "Value" else "Значение") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
-                        ),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (numericValue != null) {
-                        Text(
-                            if (english) "Stars auto-set — tap to override" else "Звёздочки проставлены — можно поменять",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
-                Text(
-                    if (english) "Rate 1–10 (10 = best)" else "Оцените 1–10 (10 = отлично)",
-                    style = MaterialTheme.typography.bodySmall,
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(10) { i ->
                         Text(
                             if (i < score.toInt()) "★" else "☆",
                             style = MaterialTheme.typography.headlineMedium,
                             color = if (i < score.toInt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    score = (i + 1).toFloat()
-                                    starsTouched = true // manual override
-                                },
+                            modifier = Modifier.weight(1f).let { m ->
+                                m.then(Modifier.padding(0.dp))
+                            },
                         )
                     }
                 }
@@ -355,86 +403,12 @@ private fun RatingDialog(
         },
         confirmButton = {
             Button(onClick = {
-                val v = numericValue
-                val unit = when {
-                    metric.id == "hba1c" -> null
-                    metric.id == "blood_pressure" -> "мм рт.ст."
-                    metric.id == "weight" -> "кг"
-                    else -> null
-                }
-                onSave(score.toInt(), v, unit)
-            }) {
-                Text(if (english) "Save" else "Сохранить")
-            }
+                onSave(score.toInt(), numericValue, null)
+            }) { Text(if (english) "Save" else "Сохранить") }
         },
     )
 }
 
-/**
- * Auto-derives a 1–10 star rating from the numeric value (owner request 2026-11-27).
- * Better values → more stars. Each metric has its own good/bad range.
- */
-private fun autoStars(metricId: String, value: Double): Int? {
-    return when (metricId) {
-        // HbA1c: <5.0 → 10 stars (excellent), 5.0-5.5 → 9, 5.5-6.0 → 8, …, >10 → 1
-        "hba1c" -> {
-            when {
-                value < 5.0 -> 10
-                value < 5.5 -> 9
-                value < 6.0 -> 8
-                value < 6.5 -> 7
-                value < 7.0 -> 6
-                value < 7.5 -> 5
-                value < 8.0 -> 4
-                value < 8.5 -> 3
-                value < 9.0 -> 2
-                value < 10.0 -> 1
-                else -> 1
-            }
-        }
-        // Lipids (total cholesterol, mmol/L): <4.0 → 10, 4.0-5.0 → 8, …, >7.0 → 1
-        "lipids" -> {
-            when {
-                value < 4.0 -> 10
-                value < 5.0 -> 8
-                value < 6.0 -> 6
-                value < 7.0 -> 4
-                else -> 2
-            }
-        }
-        // Creatinine / eGFR (higher is better): >90 → 10, 60-90 → 7, 30-60 → 4, <30 → 1
-        "creatinine" -> {
-            when {
-                value > 90 -> 10
-                value > 60 -> 7
-                value > 30 -> 4
-                else -> 1
-            }
-        }
-        // Urine albumin ACR (mg/mmol, lower is better): <3 → 10, 3-30 → 6, >30 → 2
-        "urine_acr" -> {
-            when {
-                value < 3.0 -> 10
-                value < 30.0 -> 6
-                else -> 2
-            }
-        }
-        // Blood pressure (systolic): <120 → 10, 120-130 → 8, 130-140 → 6, >140 → 3
-        "blood_pressure" -> {
-            when {
-                value < 120 -> 10
-                value < 130 -> 8
-                value < 140 -> 6
-                else -> 3
-            }
-        }
-        // Weight (BMI range, kg — user judges): no auto
-        "weight" -> null
-        else -> null // non-lab metrics: no auto-stars
-    }
-}
-
-/** A row of 10 stars showing the score. */
 @Composable
 private fun StarRow(score: Int) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -444,6 +418,229 @@ private fun StarRow(score: Int) {
                 style = MaterialTheme.typography.titleMedium,
                 color = if (i < score) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
             )
+        }
+    }
+}
+
+private fun autoStars(metricId: String, value: Double): Int? = when (metricId) {
+    "hba1c" -> when {
+        value < 5.0 -> 10; value < 5.5 -> 9; value < 6.0 -> 8; value < 6.5 -> 7
+        value < 7.0 -> 6; value < 7.5 -> 5; value < 8.0 -> 4; value < 8.5 -> 3
+        value < 9.0 -> 2; else -> 1
+    }
+    "lipids" -> when {
+        value < 4.0 -> 10; value < 5.0 -> 8; value < 6.0 -> 6; value < 7.0 -> 4; else -> 2
+    }
+    "creatinine" -> when {
+        value > 90 -> 10; value > 60 -> 7; value > 30 -> 4; else -> 1
+    }
+    "urine_acr" -> when {
+        value < 3.0 -> 10; value < 30.0 -> 6; else -> 2
+    }
+    "blood_pressure" -> when {
+        value < 120 -> 10; value < 130 -> 8; value < 140 -> 6; else -> 3
+    }
+    else -> null
+}
+
+// ================================================================ Coefficients tab
+
+@Composable
+private fun CoefficientsTab(viewModel: HealthViewModel, english: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            if (english) "Carb ratio & insulin sensitivity" else "УК и фактор чувствительности",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        // Placeholder — the full RatioTab is still in the readings module.
+        // For now show a summary with the latest estimates.
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                viewModel.carbRatio?.let {
+                    Text("УК: ${"%.1f".format(it)} г/ЕД", style = MaterialTheme.typography.headlineMedium)
+                } ?: Text("УК: нет данных", style = MaterialTheme.typography.bodyMedium)
+                viewModel.effectiveIsf?.let {
+                    Text("ФЧИ: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)} ммоль/л/ЕД",
+                        style = MaterialTheme.typography.headlineMedium)
+                } ?: Text("ФЧИ: нет данных", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+// ================================================================ Calculator tab
+
+@Composable
+private fun CalculatorTab(viewModel: HealthViewModel) {
+    var carbsText by remember { mutableStateOf("") }
+    var dropText by remember { mutableStateOf("") }
+    var ratioText by remember { mutableStateOf(viewModel.carbRatio?.let { "%.1f".format(it) } ?: "") }
+    var isfText by remember { mutableStateOf(viewModel.effectiveIsf?.let { GlucoseFormat.value(it, GlucoseUnit.MMOL_L) } ?: "") }
+
+    val carbRatio = ratioText.replace(',', '.').toDoubleOrNull() ?: viewModel.carbRatio ?: 0.0
+    val isfMgDl = viewModel.effectiveIsf ?: 0.0
+
+    val foodResult = remember(carbsText, carbRatio, isfMgDl) {
+        val carbs = carbsText.trim().replace(',', '.').toDoubleOrNull()
+        if (carbs != null && carbs > 0 && carbRatio > 0) {
+            BolusCalculator.calculate(
+                carbsGrams = carbs,
+                glucoseMgDl = viewModel.latestGlucoseMgDl,
+                carbRatioGPerUnit = carbRatio,
+                isfMgDlPerUnit = isfMgDl,
+                trendMgDlPerMin = viewModel.latestTrend,
+            )
+        } else null
+    }
+
+    val corrResult = remember(dropText, isfMgDl) {
+        val drop = dropText.trim().replace(',', '.').toDoubleOrNull()
+        if (drop != null && drop > 0 && isfMgDl > 0) {
+            BolusCalculator.correctionUnits(drop, isfMgDl)
+        } else null
+    }
+
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Калькулятор дозы", style = MaterialTheme.typography.titleMedium)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = ratioText,
+                onValueChange = { ratioText = it },
+                label = { Text("УК (г/ЕД)") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = isfText,
+                onValueChange = { isfText = it },
+                label = { Text("ФЧИ (ммоль/л/ЕД)") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        HorizontalDivider()
+
+        Text("На еду", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = carbsText,
+            onValueChange = { carbsText = it },
+            label = { Text("Углеводы, г") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        foodResult?.let { r ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val doseStr = if (r.units == r.units.toInt().toDouble()) "${r.units.toInt()}" else "${r.units}"
+                    Text("$doseStr ЕД", style = MaterialTheme.typography.displayLarge)
+                    Text(r.adviceText, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        Text("Коррекция", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = dropText,
+            onValueChange = { dropText = it },
+            label = { Text("Снизить на, ммоль/л") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        corrResult?.let { units ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    val doseStr = if (units == units.toInt().toDouble()) "${units.toInt()}" else "$units"
+                    Text("$doseStr ЕД", style = MaterialTheme.typography.displayLarge)
+                }
+            }
+        }
+    }
+}
+
+// ================================================================ Basal test tab
+
+@Composable
+private fun BasalTestTab(viewModel: HealthViewModel) {
+    val running = viewModel.basalTestStart != null
+    var result by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
+
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Тест базальной дозы", style = MaterialTheme.typography.titleMedium)
+
+        if (!running && result == null) {
+            Text(
+                "Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val problems = viewModel.basalTestPreconditions()
+            if (problems.isNotEmpty()) {
+                Text("Условия:", style = MaterialTheme.typography.titleSmall)
+                problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+                    Text("Начать")
+                }
+            } else {
+                Text("✓ Можно начинать", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                Button(
+                    onClick = { viewModel.startBasalTest() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Начать") }
+            }
+        }
+
+        if (running) {
+            Text("Тест идёт…", style = MaterialTheme.typography.headlineMedium)
+            Text("Не ешьте, не колите болюс.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { result = viewModel.stopBasalTest() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Остановить") }
+                OutlinedButton(
+                    onClick = { viewModel.cancelBasalTest() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Отменить") }
+            }
+        }
+
+        result?.let { r ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        org.universalcgm.core.model.BasalRateTest.recommendation(r),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    r.startMgDl?.let {
+                        Text("Начало: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    r.endMgDl?.let {
+                        Text("Конец: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
     }
 }

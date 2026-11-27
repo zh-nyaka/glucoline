@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Здоровье</string>
+    <string name="h_tab_metrics">Показатели</string>
+    <string name="h_tab_coeffs">Коэффициенты</string>
+    <string name="h_tab_calc">Калькулятор</string>
+    <string name="h_tab_basal">Базал-тест</string>
 </resources>
