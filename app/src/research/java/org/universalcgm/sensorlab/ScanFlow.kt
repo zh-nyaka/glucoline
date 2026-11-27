@@ -174,8 +174,11 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
         },
         modifier = modifier,
         colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = androidx.compose.ui.graphics.Color(0xFF2E7D32),
-            contentColor = androidx.compose.ui.graphics.Color.White,
+            // Owner request 2026-11-27: the SAME green as the rest of the app —
+            // the theme primary (teal green) used by the glucose line and TIR ring,
+            // not a standalone dark-green shade.
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
         ),
     ) {
         Column(
