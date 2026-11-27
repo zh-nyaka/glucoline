@@ -134,6 +134,8 @@ fun DashboardScreen(
                 onPanMillis = viewModel::panChartBy,
                 overlay = s.overlay,
                 curvesOnGlucoseChart = s.curvesOnGlucoseChart,
+                targetLowMgDl = s.targetLowMgDl,
+                targetHighMgDl = s.targetHighMgDl,
             )
             // Insulin / carbs (owner 2026-11-26): basal LEFT, bolus RIGHT (owner request),
             // food on its OWN row below.
@@ -881,6 +883,21 @@ private fun CarbDialog(
                             Text(kindLabel(k), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
+                    // Owner request 2026-11-27 (owner's video): the per-speed carb advice —
+                    // fast carbs go with protein/fat/fiber or intense workouts, slow ones
+                    // are preferred for a flat curve.
+                    Text(
+                        stringResource(
+                            when (kind) {
+                                org.universalcgm.core.model.CarbKind.FAST -> R.string.carbs_hint_fast
+                                org.universalcgm.core.model.CarbKind.MEDIUM -> R.string.carbs_hint_medium
+                                org.universalcgm.core.model.CarbKind.SLOW -> R.string.carbs_hint_slow
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                     Text(
                         stringResource(R.string.carbs_food_hint),
                         style = MaterialTheme.typography.labelSmall,

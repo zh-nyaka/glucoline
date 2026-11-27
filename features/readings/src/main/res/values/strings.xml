@@ -35,6 +35,9 @@
     <string name="tab_insulin">Инсулин</string>
     <string name="tab_meals">Еда</string>
     <string name="tab_alcohol">Алкоголь</string>
+    <string name="carbs_hint_fast">Быстрые: сочетайте с белками, жирами или клетчаткой — замедлят скачок. Приберегите их для интенсивных тренировок.</string>
+    <string name="carbs_hint_medium">Средние: умеренно плавный подъём; сочетание с белками и жирами выровняет график ещё больше.</string>
+    <string name="carbs_hint_slow">Медленные: самый плавный подъём — предпочитайте их.</string>
     <string name="tab_ratio">Коэффициенты</string>
     <string name="tab_cgm_empty">Данных CGM пока нет — запустите приём на главной.</string>
     <string name="tab_insulin_empty">Инъекций нет. Кнопки «＋ Болюсный» / «＋ Базальный» — на главной, здесь — «Добавить».</string>

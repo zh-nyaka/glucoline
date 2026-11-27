@@ -662,6 +662,20 @@ internal fun MealEditorDialog(
                         Text(kindDisplayLabel(k), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
+                // Owner request 2026-11-27 (owner's video): per-speed carb advice —
+                // fast carbs go with protein/fat/fiber or intense workouts.
+                Text(
+                    stringResource(
+                        when (kind) {
+                            CarbKind.FAST -> R.string.carbs_hint_fast
+                            CarbKind.MEDIUM -> R.string.carbs_hint_medium
+                            CarbKind.SLOW -> R.string.carbs_hint_slow
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
                 Text(
                     stringResource(R.string.carbs_food_hint),
                     style = MaterialTheme.typography.labelSmall,

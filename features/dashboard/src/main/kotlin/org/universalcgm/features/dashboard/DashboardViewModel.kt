@@ -57,6 +57,9 @@ data class DashboardUiState(
     val curvesOnGlucoseChart: Boolean,
     /** Legend lines: every curve visible in the window (owner: "условные обозначения подписаны"). */
     val overlayLegend: List<org.universalcgm.core.charts.ActivityCurve>,
+    /** Target range for the chart band (owner request 2026-11-27), mg/dL. */
+    val targetLowMgDl: Double? = null,
+    val targetHighMgDl: Double? = null,
     val chart: ChartModel,
 )
 
@@ -267,6 +270,8 @@ class DashboardViewModel(
             window = i.window,
             selectedSources = i.selected,
             demoMode = i.demoMode,
+            targetLowMgDl = i.targetLow,
+            targetHighMgDl = i.targetHigh,
             latestManual = i.persisted.filter { it.sourceType == MeasurementSource.MANUAL_METER && it.measuredAt <= i.now }
                 .maxByOrNull { it.measuredAt },
             latestCgm = i.persisted.filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }

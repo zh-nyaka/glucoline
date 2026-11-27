@@ -81,6 +81,9 @@
     <string name="fpu_hint">Скрытые углеводы из белка/жира: ~%1$s г, подействуют через 2–5 ч</string>
     <string name="insulin_timing">пик ~%1$s · до %2$s (действует ~%3$d ч)</string>
     <string name="carbs_timing">пик ~%1$s · до %2$s (усвоится ~%3$d ч)</string>
+    <string name="carbs_hint_fast">Быстрые: сочетайте с белками, жирами или клетчаткой — замедлят скачок. Приберегите их для интенсивных тренировок.</string>
+    <string name="carbs_hint_medium">Средние: умеренно плавный подъём; сочетание с белками и жирами выровняет график ещё больше.</string>
+    <string name="carbs_hint_slow">Медленные: самый плавный подъём — предпочитайте их.</string>
     <string name="basal_test_button">＋ Базал-тест</string>
     <string name="basal_test_title">Тест базальной дозы</string>
     <string name="basal_test_hint">Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу. CGM следит сам. Прервите при ниже 3,9 или выше 13,9 ммоль/л.</string>

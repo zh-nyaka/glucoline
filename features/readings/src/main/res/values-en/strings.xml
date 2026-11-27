@@ -34,6 +34,9 @@
     <string name="tab_insulin">Insulin</string>
     <string name="tab_meals">Food</string>
     <string name="tab_alcohol">Alcohol</string>
+    <string name="carbs_hint_fast">Fast: combine with protein, fat or fiber — it blunts the spike. Save these for intense workouts.</string>
+    <string name="carbs_hint_medium">Medium: a fairly gradual rise; adding protein and fat flattens the curve further.</string>
+    <string name="carbs_hint_slow">Slow: the smoothest rise — prefer these.</string>
     <string name="tab_ratio">Coefficients</string>
     <string name="tab_cgm_empty">No CGM data yet — start reception on Home.</string>
     <string name="tab_insulin_empty">No injections. “＋ Bolus” / “＋ Basal” buttons are on Home; here — “Add”.</string>

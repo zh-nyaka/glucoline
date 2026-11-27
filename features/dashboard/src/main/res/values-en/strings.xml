@@ -79,6 +79,9 @@
     <string name="fpu_hint">Hidden carbs from protein/fat: ~%1$s g, hitting 2–5 h later</string>
     <string name="insulin_timing">peak ~%1$s · until %2$s (lasts ~%3$d h)</string>
     <string name="carbs_timing">peak ~%1$s · until %2$s (absorbs ~%3$d h)</string>
+    <string name="carbs_hint_fast">Fast: combine with protein, fat or fiber — it blunts the spike. Save these for intense workouts.</string>
+    <string name="carbs_hint_medium">Medium: a fairly gradual rise; adding protein and fat flattens the curve further.</string>
+    <string name="carbs_hint_slow">Slow: the smoothest rise — prefer these.</string>
     <string name="basal_test_button">＋ Basal test</string>
     <string name="basal_test_title">Basal rate test</string>
     <string name="basal_test_hint">Fast during the test window — any glucose drift is your basal. The CGM tracks automatically. Abort if below 3.9 or above 13.9 mmol/L.</string>

@@ -84,6 +84,9 @@ fun GlucoseChart(
     overlay: org.universalcgm.core.charts.ActivityOverlay? = null,
     /** True = curves drawn ON the glucose plot; false = lanes under it (owner checkbox). */
     curvesOnGlucoseChart: Boolean = false,
+    /** Target range band (owner request 2026-11-27): pale green behind the curve, mg/dL. */
+    targetLowMgDl: Double? = null,
+    targetHighMgDl: Double? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -91,6 +94,9 @@ fun GlucoseChart(
     val gapFill = MaterialTheme.colorScheme.surfaceVariant
     val gapHatch = MaterialTheme.colorScheme.outline
     val watermark = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f)
+    // Owner request 2026-11-27: the target range in the APP's green, semi-transparent —
+    // visible exactly when the curve leaves it.
+    val targetBand = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     val surface = MaterialTheme.colorScheme.surface
     val colors = MeasurementSource.entries.associateWith { seriesColor(it) }
     val zone = ZoneId.systemDefault()
@@ -153,6 +159,18 @@ fun GlucoseChart(
             }
 
             clipRect(left, top, left + plot.width, top + plot.height) {
+                // The target band FIRST, behind everything else in the plot.
+                if (targetLowMgDl != null && targetHighMgDl != null && targetHighMgDl > targetLowMgDl) {
+                    val bandTop = y(targetHighMgDl)
+                    val bandBottom = y(targetLowMgDl)
+                    if (bandBottom > bandTop) {
+                        drawRect(
+                            color = targetBand,
+                            topLeft = Offset(left, bandTop),
+                            size = Size(plot.width, bandBottom - bandTop),
+                        )
+                    }
+                }
                 for (gap in model.gaps) drawGap(x(gap.start), x(gap.end), top, plot.height, gapFill, gapHatch)
 
                 if (showDemoWatermark) {
