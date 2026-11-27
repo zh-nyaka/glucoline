@@ -20,7 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -238,8 +237,19 @@ private fun RatingDialog(
 ) {
     var score by remember { mutableFloatStateOf(5f) }
     var valueText by remember { mutableStateOf("") }
+    var starsTouched by remember { mutableStateOf(false) } // user overrode the auto-stars?
     val name = if (english) metric.nameEn else metric.name
     val isLab = metric.isLabValue
+
+    // Auto-derive stars from the numeric value (owner request 2026-11-27): entering
+    // 6.3 for HbA1c automatically sets ~8 stars; 9.5 → ~2 stars, etc.
+    val numericValue = valueText.trim().replace(',', '.').toDoubleOrNull()
+    if (isLab && numericValue != null && !starsTouched) {
+        val autoScore = autoStars(metric.id, numericValue)
+        if (autoScore != null && autoScore != score.toInt()) {
+            score = autoScore.toFloat()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -254,10 +264,12 @@ private fun RatingDialog(
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isLab) {
-                    // Lab value: numeric input first
                     OutlinedTextField(
                         value = valueText,
-                        onValueChange = { valueText = it },
+                        onValueChange = {
+                            valueText = it
+                            starsTouched = false // typing resets the auto-stars
+                        },
                         label = {
                             Text(if (english) "Value" else "Значение" + (if (metric.id == "hba1c") " (напр. 6.3)" else ""))
                         },
@@ -268,12 +280,18 @@ private fun RatingDialog(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (numericValue != null) {
+                        Text(
+                            if (english) "Stars auto-set — tap to override" else "Звёздочки проставлены — можно поменять",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Text(
                     if (english) "Rate 1–10 (10 = best)" else "Оцените 1–10 (10 = отлично)",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                // Stars instead of a number
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(10) { i ->
                         Text(
@@ -282,23 +300,20 @@ private fun RatingDialog(
                             color = if (i < score.toInt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { score = (i + 1).toFloat() },
+                                .clickable {
+                                    score = (i + 1).toFloat()
+                                    starsTouched = true // manual override
+                                },
                         )
                     }
                 }
-                Slider(
-                    value = score,
-                    onValueChange = { score = it },
-                    valueRange = 1f..10f,
-                    steps = 8,
-                )
             }
         },
         confirmButton = {
             Button(onClick = {
-                val v = valueText.trim().replace(',', '.').toDoubleOrNull()
+                val v = numericValue
                 val unit = when {
-                    metric.id == "hba1c" -> null // no unit — just the number
+                    metric.id == "hba1c" -> null
                     metric.id == "blood_pressure" -> "мм рт.ст."
                     metric.id == "weight" -> "кг"
                     else -> null
@@ -309,6 +324,70 @@ private fun RatingDialog(
             }
         },
     )
+}
+
+/**
+ * Auto-derives a 1–10 star rating from the numeric value (owner request 2026-11-27).
+ * Better values → more stars. Each metric has its own good/bad range.
+ */
+private fun autoStars(metricId: String, value: Double): Int? {
+    return when (metricId) {
+        // HbA1c: <5.0 → 10 stars (excellent), 5.0-5.5 → 9, 5.5-6.0 → 8, …, >10 → 1
+        "hba1c" -> {
+            when {
+                value < 5.0 -> 10
+                value < 5.5 -> 9
+                value < 6.0 -> 8
+                value < 6.5 -> 7
+                value < 7.0 -> 6
+                value < 7.5 -> 5
+                value < 8.0 -> 4
+                value < 8.5 -> 3
+                value < 9.0 -> 2
+                value < 10.0 -> 1
+                else -> 1
+            }
+        }
+        // Lipids (total cholesterol, mmol/L): <4.0 → 10, 4.0-5.0 → 8, …, >7.0 → 1
+        "lipids" -> {
+            when {
+                value < 4.0 -> 10
+                value < 5.0 -> 8
+                value < 6.0 -> 6
+                value < 7.0 -> 4
+                else -> 2
+            }
+        }
+        // Creatinine / eGFR (higher is better): >90 → 10, 60-90 → 7, 30-60 → 4, <30 → 1
+        "creatinine" -> {
+            when {
+                value > 90 -> 10
+                value > 60 -> 7
+                value > 30 -> 4
+                else -> 1
+            }
+        }
+        // Urine albumin ACR (mg/mmol, lower is better): <3 → 10, 3-30 → 6, >30 → 2
+        "urine_acr" -> {
+            when {
+                value < 3.0 -> 10
+                value < 30.0 -> 6
+                else -> 2
+            }
+        }
+        // Blood pressure (systolic): <120 → 10, 120-130 → 8, 130-140 → 6, >140 → 3
+        "blood_pressure" -> {
+            when {
+                value < 120 -> 10
+                value < 130 -> 8
+                value < 140 -> 6
+                else -> 3
+            }
+        }
+        // Weight (BMI range, kg — user judges): no auto
+        "weight" -> null
+        else -> null // non-lab metrics: no auto-stars
+    }
 }
 
 /** A row of 10 stars showing the score. */
