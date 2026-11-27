@@ -64,6 +64,10 @@ class AppContainer(app: Application) {
     /** The last workout for the advice engine (TD1 system 05). */
     val workouts = org.universalcgm.core.database.WorkoutStore(app)
 
+    /** Health complication ratings (owner request 2026-11-27). */
+    val healthEntries: org.universalcgm.core.database.HealthEntryRepository =
+        org.universalcgm.core.database.createHealthEntryRepository(app)
+
     val saltStore = InstallSaltStore(app)
     private val pseudonymizer = Pseudonymizer(saltStore::salt)
 

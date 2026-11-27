@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Info
@@ -57,6 +58,7 @@ private enum class Destination(val route: String, val label: Int, val icon: Imag
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Home),
     READINGS("readings", R.string.nav_readings, Icons.AutoMirrored.Filled.List),
     SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings),
+    HEALTH("health", R.string.nav_health, Icons.Filled.Favorite),
 }
 
 @Composable
@@ -124,6 +126,16 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             onMeterSaved = { value -> FlavorBle.addMeterCalibration(container, value) },
                             insulinDoses = container.insulinDoses,
                             carbMeals = container.carbMeals,
+                        )
+                    },
+                )
+            }
+            composable(Destination.HEALTH.route) {
+                org.universalcgm.features.health.HealthScreen(
+                    viewModel {
+                        org.universalcgm.features.health.HealthViewModel(
+                            container.healthEntries,
+                            container.clock,
                         )
                     },
                 )

@@ -85,7 +85,6 @@ fun DashboardScreen(
     var insulinDialog by remember { mutableStateOf<InsulinDialogRequest?>(null) }
     var carbDialog by remember { mutableStateOf(false) }
     var workoutDialog by remember { mutableStateOf(false) }
-    var basalTestDialog by remember { mutableStateOf(false) }
     var basalTestResult by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
@@ -182,14 +181,6 @@ fun DashboardScreen(
                             )
                         }
                     }
-                    OutlinedButton(onClick = { basalTestDialog = true }, modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.basal_test_button),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
                 }
                 CurveLegend(s.overlayLegend)
             }
@@ -206,13 +197,6 @@ fun DashboardScreen(
                 insulinDialog = null
             },
             onDismiss = { insulinDialog = null },
-        )
-    }
-    if (basalTestDialog) {
-        BasalTestDialog(
-            viewModel = viewModel,
-            onResult = { result -> basalTestResult = result },
-            onDismiss = { basalTestDialog = false },
         )
     }
     basalTestResult?.let { result ->

@@ -33,3 +33,4 @@ include(
     ":features:dashboard",
     ":features:settings",
 )
+include(":features:health")

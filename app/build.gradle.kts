@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":features:readings"))
     implementation(project(":features:sensorlab"))
     implementation(project(":features:settings"))
+    implementation(project(":features:health"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

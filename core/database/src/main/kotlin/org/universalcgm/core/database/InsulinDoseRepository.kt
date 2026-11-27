@@ -40,10 +40,11 @@ private fun createInsulinDb(context: android.content.Context): InsulinDoseDb =
  * A dedicated tiny database: the insulin/carb feature never touches the measurements
  * schema. Version 2 added the carb_meals table (owner request 2026-11-26).
  */
-@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class], version = 3, exportSchema = false)
+@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class, HealthEntryEntity::class], version = 4, exportSchema = false)
 abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
     abstract fun insulinDoses(): InsulinDoseDao
     abstract fun carbMeals(): CarbMealDao
+    abstract fun healthEntries(): HealthEntryDao
 
     companion object {
         val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
@@ -64,6 +65,18 @@ abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE `carb_meals` ADD COLUMN `protein_grams` REAL NOT NULL DEFAULT 0.0")
                     db.execSQL("ALTER TABLE `carb_meals` ADD COLUMN `fat_grams` REAL NOT NULL DEFAULT 0.0")
+                }
+            },
+            object : androidx.room.migration.Migration(3, 4) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `health_entries` (" +
+                            "`id` TEXT NOT NULL PRIMARY KEY, " +
+                            "`metric_id` TEXT NOT NULL, " +
+                            "`at_ms` INTEGER NOT NULL, " +
+                            "`score` INTEGER NOT NULL)",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_health_entries_metric_id` ON `health_entries` (`metric_id`)")
                 }
             },
         )
@@ -87,3 +100,24 @@ class RoomCarbMealRepository(private val dao: CarbMealDao) : CarbMealRepository 
 
     override suspend fun deleteAll() = dao.deleteAll()
 }
+
+interface HealthEntryRepository {
+    fun observeAll(): Flow<List<org.universalcgm.core.model.HealthEntry>>
+    suspend fun save(entry: org.universalcgm.core.model.HealthEntry)
+    suspend fun delete(id: java.util.UUID): Boolean
+    suspend fun deleteForMetric(metricId: String)
+}
+
+class RoomHealthEntryRepository(private val dao: HealthEntryDao) : HealthEntryRepository {
+    override fun observeAll(): Flow<List<org.universalcgm.core.model.HealthEntry>> =
+        dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override suspend fun save(entry: org.universalcgm.core.model.HealthEntry) = dao.upsert(entry.toEntity())
+
+    override suspend fun delete(id: java.util.UUID): Boolean = dao.delete(id.toString()) > 0
+
+    override suspend fun deleteForMetric(metricId: String) = dao.deleteForMetric(metricId)
+}
+
+fun createHealthEntryRepository(context: android.content.Context): HealthEntryRepository =
+    RoomHealthEntryRepository(createInsulinDb(context).healthEntries())
