@@ -45,4 +45,5 @@
     <string name="carbs_hint_medium">Средние: умеренно плавный подъём; сочетание с белками и жирами выровняет график ещё больше.</string>
     <string name="carbs_hint_slow">Медленные: самый плавный подъём — предпочитайте их.</string>
     <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>
+    <string name="hint_got_it">Понятно</string>
 </resources>

@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Здоровье</string>
-    <string name="h_tab_metrics">Показатели здоровья</string>
-    <string name="h_tab_calc">Калькулятор инсулина</string>
+    <string name="h_tab_metrics">Показатели</string>
     <string name="h_tab_basal">Базальный тест</string>
+    <!-- Ketones (moved from «Главная», owner request 2026-11-30) -->
+    <string name="h_tab_ketones">Кетоны</string>
+    <string name="ketones_add_button">＋ Кетоны</string>
+    <string name="ketones_value_label">Кетоны крови, ммоль/л</string>
+    <string name="ketones_value_invalid">Введите число от 0,1 до 8,0 (например, 1,2)</string>
+    <string name="ketones_hint">Норма: ниже 0,6 · 0,6–1,5 — немного повышены · 1,6–2,9 — риск кетоацидоза · 3,0 и выше — срочно к врачу</string>
+    <string name="ketones_other_time">другое время</string>
+    <string name="ketones_date">Дата: %1$s</string>
+    <string name="ketones_time">Время: %1$s</string>
+    <string name="ketones_save">Записать</string>
+    <string name="ketones_empty">Измерений кетонов пока нет.</string>
+    <string name="ketones_row">%1$s ммоль/л</string>
+    <string name="ketones_delete">Удалить</string>
+    <string name="health_hint">«Здоровье» — состояние организма во времени: «Показатели» — осмотры и анализы с напоминаниями, «Кетоны» — кетоны крови и предупреждение о кетоацидозе, «Базальный тест» — проверка базальной дозы. Дозу на еду и коррекцию считает страница «Калькулятор».</string>
 </resources>

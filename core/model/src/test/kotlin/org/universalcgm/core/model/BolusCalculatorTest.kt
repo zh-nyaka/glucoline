@@ -17,9 +17,9 @@ class BolusCalculatorTest {
         assertEquals(5.0, r.units, 1e-9)
         assertEquals(5.0, r.foodUnits, 1e-9)
         assertEquals(0.0, r.correctionUnits, 1e-9)
-        assertEquals(12, r.waitMinutes) // 120 → 12 min
+        assertEquals(15, r.waitMinutes) // 120 → 12 min by TD1, but never under 15
         assertTrue("Колю 5" in r.adviceText, r.adviceText)
-        assertTrue("12 мин" in r.adviceText, r.adviceText)
+        assertTrue("15 мин" in r.adviceText, r.adviceText)
     }
 
     @Test
@@ -38,15 +38,31 @@ class BolusCalculatorTest {
     }
 
     @Test
-    fun `low glucose says eat together`() {
+    fun `low glucose says treat the low first`() {
         val r = BolusCalculator.calculate(
             carbsGrams = 40.0,
             glucoseMgDl = 65.0,
             carbRatioGPerUnit = 8.0,
             isfMgDlPerUnit = 40.0,
         )
-        assertEquals(5.0, r.units, 1e-9) // no correction below target
-        assertTrue("сразу" in r.adviceText, r.adviceText)
+        assertTrue(r.treatLowFirst)
+        assertTrue("купируй" in r.adviceText, r.adviceText)
+    }
+
+    @Test
+    fun `insulin on board is subtracted from the correction only`() {
+        val r = BolusCalculator.calculate(
+            carbsGrams = 40.0,
+            glucoseMgDl = 200.0,
+            carbRatioGPerUnit = 8.0,
+            isfMgDlPerUnit = 40.0,
+            iobUnits = 1.5,
+        )
+        // 5 U food + (200-120)/40 = 2 U correction − 1.5 IOB = 5.5 U
+        assertEquals(5.5, r.units, 1e-9)
+        assertEquals(1.5, r.iobDeducted, 1e-9)
+        val big = BolusCalculator.calculate(40.0, 200.0, 8.0, 40.0, iobUnits = 9.0)
+        assertEquals(5.0, big.units, 1e-9) // IOB never eats into the food dose
     }
 
     @Test
@@ -58,8 +74,8 @@ class BolusCalculatorTest {
             isfMgDlPerUnit = 40.0,
             trendMgDlPerMin = -2.0,
         )
-        // 140 → 14 min, falling → ×0.6 = 8 min
-        assertEquals(8, r.waitMinutes)
+        // 140 → 14 min, falling → ×0.6 = 8 min → the 15-min minimum
+        assertEquals(15, r.waitMinutes)
         assertTrue("короче" in r.adviceText, r.adviceText)
     }
 
@@ -72,8 +88,8 @@ class BolusCalculatorTest {
             isfMgDlPerUnit = 40.0,
             english = true,
         )
-        assertTrue("Inject 5U" in r.adviceText, r.adviceText)
-        assertTrue("12 min" in r.adviceText, r.adviceText)
+        assertTrue("Inject 5 U" in r.adviceText, r.adviceText)
+        assertTrue("15 min" in r.adviceText, r.adviceText)
     }
 
     @Test
@@ -84,5 +100,17 @@ class BolusCalculatorTest {
         assertEquals(2.5, BolusCalculator.correctionUnits(5.0, 40.0), 1e-9)
         // Drop 2 mmol/L = 36 mg/dL; ISF 45 → 0.8U → rounded to 1.0U
         assertEquals(1.0, BolusCalculator.correctionUnits(2.0, 45.0), 1e-9)
+    }
+
+    @Test
+    fun `carb speed and insulin speed shift the wait`() {
+        fun wait(kind: CarbKind, insulinId: String) = BolusCalculator.calculate(
+            carbsGrams = 50.0, glucoseMgDl = 150.0, carbRatioGPerUnit = 10.0, isfMgDlPerUnit = 40.0,
+            carbKind = kind, insulin = InsulinCatalog.byId(insulinId),
+        )
+        assertEquals(25, wait(CarbKind.FAST, "aspart").waitMinutes)
+        assertEquals(15, wait(CarbKind.MEDIUM, "fiasp").waitMinutes)
+        val slow = wait(CarbKind.SLOW, "aspart")
+        assertEquals(15, slow.waitMinutes)
     }
 }

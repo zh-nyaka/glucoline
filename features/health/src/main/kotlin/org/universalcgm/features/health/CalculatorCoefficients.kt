@@ -1,70 +1,131 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.health
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.DawnPhenomenon
 import org.universalcgm.core.model.GlucoseConversion
 import org.universalcgm.core.model.TimeOfDaySegments
 import org.universalcgm.core.ui.DecimalField
+import org.universalcgm.core.ui.unitLabel
 import java.time.LocalTime
 
-/** Segment chips, the УК/ФЧИ fields and «Рассчитать по данным» (owner request 2026-11-27). */
+/**
+ * УК/ФЧИ in ONE line — «УК 10 г/ЕД · ФЧИ 2,0 ммоль/л/ЕД · по данным, утро» — with
+ * «Изменить» opening the editor: time-of-day chips, the fields, «Рассчитать по данным»,
+ * the dawn note and the cycle (owner request 2026-11-30: the calculator first, settings
+ * out of the way).
+ */
 @Composable
-internal fun CoefficientsSection(state: CalculatorState, vm: HealthViewModel, english: Boolean) {
+internal fun CoefficientsCard(
+    state: CalculatorState,
+    vm: CalculatorViewModel,
+    now: CalculatorNow,
+    est: CalculatorEstimates,
+    english: Boolean,
+) {
+    val unit = unitLabel(now.unit)
+    val segment = TimeOfDaySegments.SEGMENTS[state.segmentIndex].label
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        (if (english) "CR " else "УК ") + state.ratioText.ifBlank { "—" } + (if (english) " g/U · ISF " else " г/ЕД · ФЧИ ") +
+                            state.isfText.ifBlank { "—" } + " $unit/${if (english) "U" else "ЕД"}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    NoteText(
+                        if (state.fromData) {
+                            (if (english) "from your data · " else "по вашим данным · ") + segment
+                        } else {
+                            if (english) "entered by hand" else "введены вручную"
+                        },
+                    )
+                }
+                TextButton(onClick = { state.editingCoefficients = !state.editingCoefficients }) {
+                    Text(
+                        if (state.editingCoefficients) {
+                            if (english) "Done" else "Готово"
+                        } else {
+                            if (english) "Change" else "Изменить"
+                        },
+                    )
+                }
+            }
+            if (state.editingCoefficients) CoefficientsEditor(state, vm, now, est, english)
+        }
+    }
+}
+
+@Composable
+private fun CoefficientsEditor(
+    state: CalculatorState,
+    vm: CalculatorViewModel,
+    now: CalculatorNow,
+    est: CalculatorEstimates,
+    english: Boolean,
+) {
     // The 6-hour segment chips: current time preselected, the usable-event count visible.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TimeOfDaySegments.SEGMENTS.forEachIndexed { i, seg ->
-            val isfCount = vm.isfBySegment.getOrNull(i)?.count ?: 0
-            val crCount = vm.carbRatioBySegment.getOrNull(i)?.count ?: 0
+            val count = maxOf(est.isfBySegment.getOrNull(i)?.count ?: 0, est.carbRatioBySegment.getOrNull(i)?.count ?: 0)
             FilterChip(
                 selected = state.segmentIndex == i,
                 onClick = { state.segmentIndex = i },
-                label = { Text("${seg.label} · ${maxOf(isfCount, crCount)}") },
+                label = { Text("${seg.label} · $count") },
             )
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DecimalField(
             value = state.ratioText,
-            onValueChange = { state.ratioText = it },
-            label = if (english) "Carb ratio (g/U)" else "УК (г/ЕД)",
+            onValueChange = state::editRatio,
+            label = if (english) "CR (g/U)" else "УК (г/ЕД)",
             modifier = Modifier.weight(1f),
         )
         DecimalField(
             value = state.isfText,
-            onValueChange = { state.isfText = it },
-            label = if (english) "ISF (mmol/L/U)" else "ФЧИ (ммоль/л/ЕД)",
+            onValueChange = { state.editIsf(it, now.unit) },
+            label = (if (english) "ISF (" else "ФЧИ (") + unitLabel(now.unit) + (if (english) "/U)" else "/ЕД)"),
             modifier = Modifier.weight(1f),
         )
     }
-    // Owner request 2026-11-27: what УК and ФЧИ mean — a small note under the fields.
     NoteText(
         if (english) {
-            "CR = grams of carbs covered by 1 U. ISF = how far 1 U drops glucose."
+            "CR = grams of carbs covered by 1 U. ISF = how far 1 U drops glucose. Typed values are remembered."
         } else {
-            "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько ммоль/л опускает 1 ЕД."
+            "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько опускает 1 ЕД. Введённое вручную запоминается."
         },
     )
-    OutlinedButton(onClick = state::fillFromData, enabled = state.hasEstimates, modifier = Modifier.fillMaxWidth()) {
+    val hasEstimates = est.carbRatio != null || est.isfMgDl != null
+    OutlinedButton(onClick = { state.fillFromData(est, now.unit) }, enabled = hasEstimates, modifier = Modifier.fillMaxWidth()) {
         Text(if (english) "Estimate from my data" else "Рассчитать по данным")
     }
-    NoteText(segmentNote(state, english))
+    NoteText(segmentNote(state, est, hasEstimates, english))
+    est.dawn?.let { DawnNote(it, english) }
+    CycleCard(vm.cycle, english)
 }
 
-private fun segmentNote(state: CalculatorState, english: Boolean): String {
-    if (!state.hasEstimates) return if (english) "no data yet — enter by hand" else "данных пока нет — введите вручную"
+private fun segmentNote(state: CalculatorState, est: CalculatorEstimates, hasEstimates: Boolean, english: Boolean): String {
+    if (!hasEstimates) return if (english) "no data yet — enter by hand" else "данных пока нет — введите вручную"
     val label = TimeOfDaySegments.SEGMENTS[state.segmentIndex].label
-    val isf = state.segmentIsf
-    if (isf?.median == null && state.segmentCarbRatio?.median == null) {
+    val isf = est.isfBySegment.getOrNull(state.segmentIndex)
+    if (isf?.median == null && est.carbRatioBySegment.getOrNull(state.segmentIndex)?.median == null) {
         return if (english) "$label: no events — overall estimates" else "$label: событий нет — общие оценки"
     }
     val few = (isf?.count ?: 0) < 3

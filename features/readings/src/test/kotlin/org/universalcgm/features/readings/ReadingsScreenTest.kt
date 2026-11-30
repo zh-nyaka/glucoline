@@ -29,6 +29,7 @@ import java.util.TimeZone
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 internal class FakeMeasurementRepository : MeasurementRepository {
     val data = MutableStateFlow<List<Measurement>>(emptyList())
@@ -55,6 +56,7 @@ internal class FakeSettings(unit: GlucoseUnit = GlucoseUnit.MMOL_L) : SettingsRe
     override suspend fun setCsvDialect(name: String) { state.value = state.value.copy(csvDialect = name) }
     override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
     override suspend fun setChartHeight(heightDp: Int) { state.value = state.value.copy(chartHeightDp = heightDp) }
+    override suspend fun setChartTop(mgDl: Double?) { state.value = state.value.copy(chartTopMgDl = mgDl) }
 }
 
 /** Compose UI test running on the JVM via Robolectric. */
@@ -79,6 +81,7 @@ class ReadingsScreenTest {
     fun outOfRangeValueShowsErrorAndIsNotSaved() {
         setUp()
         compose.onNodeWithContentDescription("Добавить").performClick()
+        compose.onNodeWithText("Глюкометр").performClick() // «Все» asks which kind
         compose.onNodeWithTag("value_field").performTextInput("56")
         compose.onNodeWithText("Сохранить").performClick()
         compose.onNodeWithText("Значение вне допустимого диапазона").assertIsDisplayed()
@@ -89,6 +92,7 @@ class ReadingsScreenTest {
     fun validValueIsSavedAndListed() {
         setUp()
         compose.onNodeWithContentDescription("Добавить").performClick()
+        compose.onNodeWithText("Глюкометр").performClick() // «Все» asks which kind
         compose.onNodeWithTag("value_field").performTextInput("5,6")
         compose.onNodeWithText("Сохранить").performClick()
         compose.waitForIdle()
@@ -96,5 +100,24 @@ class ReadingsScreenTest {
         assertEquals(MeasurementSource.MANUAL_METER, repo.data.value.single().sourceType)
         // Row exposes one accessible label: value, unit, time, source.
         compose.onNodeWithContentDescription("5,6 ммоль/л, 12:30, Глюкометр").assertIsDisplayed()
+    }
+
+    @Test
+    fun allFeedLeavesCgmOutAndMixesKinds() {
+        val now = java.time.Instant.parse("2026-11-30T09:00:00Z")
+        fun m(min: Long, src: MeasurementSource) = Measurement(
+            id = UUID.randomUUID(), measuredAt = now.minusSeconds(min * 60), measuredAtOffset = null,
+            receivedAt = now, valueMgDl = 120.0, sourceType = src, sourceDriverId = "test",
+            qualityStatus = org.universalcgm.core.model.QualityStatus.VERIFIED,
+        )
+        val state = ReadingsUiState(
+            items = listOf(m(1, MeasurementSource.CGM), m(5, MeasurementSource.MANUAL_METER)),
+            manual = listOf(m(5, MeasurementSource.MANUAL_METER)),
+            doses = listOf(org.universalcgm.core.model.InsulinDose(java.util.UUID.randomUUID(), now, "aspart", 4.0)),
+        )
+        val all = Journal.entries(state, JournalFilter.ALL)
+        assertEquals(2, all.size)
+        assertTrue(all.first() is JournalEntry.Insulin) // newest first
+        assertEquals(2, Journal.entries(state, JournalFilter.GLUCOSE).size) // CGM lives here
     }
 }

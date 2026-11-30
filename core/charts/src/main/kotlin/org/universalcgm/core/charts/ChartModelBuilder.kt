@@ -34,6 +34,8 @@ object ChartModelBuilder {
          * the last glucose mark — the left edge stays anchored to the live window).
          */
         start: Instant = end.minus(window.duration),
+        /** User-chosen Y-axis top, mg/dL (owner 2026-11-30); null = automatic. */
+        topMgDl: Double? = null,
     ): ChartModel {
         val visible = measurements.filter {
             it.sourceType in sources &&
@@ -64,7 +66,7 @@ object ChartModelBuilder {
             }
         }
         val allValues = series.flatMap { s -> s.segments.flatten().flatMap { listOf(it.minMgDl, it.maxMgDl) } }
-        return ChartModel(start, end, unit, series, gaps, yAxis(allValues, unit))
+        return ChartModel(start, end, unit, series, gaps, yAxis(allValues, unit, topMgDl))
     }
 
     internal fun splitAtGaps(points: List<Measurement>, maxGap: Duration): List<List<Measurement>> {
@@ -121,16 +123,25 @@ object ChartModelBuilder {
             }
     }
 
-    internal fun yAxis(valuesMgDl: List<Double>, unit: GlucoseUnit): AxisRange {
+    /**
+     * The Y axis. A user [topMgDl] replaces the default top exactly (no rounding up to a
+     * tick), but readings above it still extend the axis — a high is never cut off.
+     */
+    internal fun yAxis(valuesMgDl: List<Double>, unit: GlucoseUnit, topMgDl: Double? = null): AxisRange {
         val (defaultMin, defaultMax, step) = when (unit) {
             GlucoseUnit.MMOL_L -> Triple(2.0, 14.0, 2.0)
             GlucoseUnit.MG_DL -> Triple(50.0, 250.0, 50.0)
         }
         val display = valuesMgDl.map { unit.fromMgDl(it) }
         val lo = minOf(defaultMin, display.minOrNull() ?: defaultMin)
-        val hi = maxOf(defaultMax, display.maxOrNull() ?: defaultMax)
         val min = (floor(lo / step) * step).coerceAtLeast(0.0)
-        val max = ceil(hi / step) * step
+        val dataMax = display.maxOrNull()
+        val max = if (topMgDl != null) {
+            val top = unit.fromMgDl(topMgDl)
+            if (dataMax != null && dataMax > top) ceil(dataMax / step) * step else top
+        } else {
+            ceil(maxOf(defaultMax, dataMax ?: defaultMax) / step) * step
+        }
         val ticks = generateSequence(min) { it + step }.takeWhile { it <= max + 1e-9 }.toList()
         return AxisRange(min, max, ticks)
     }

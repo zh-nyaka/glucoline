@@ -1,12 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-package org.universalcgm.features.dashboard
+package org.universalcgm.features.health
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -18,22 +14,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import org.universalcgm.core.model.parseDecimal
+import org.universalcgm.core.ui.CheckboxRow
 import org.universalcgm.core.ui.DatePickerHost
 import org.universalcgm.core.ui.TimePickerHost
 import org.universalcgm.core.ui.DialogTitle
 
-/** The blood-ketone dialog (owner request 2026-11-28). */
 /**
  * Records a blood-ketone measurement (owner request 2026-11-28): value in mmol/L plus
  * the usual «другое время» checkbox. Elevated values surface the ketoacidosis banner
- * above the chart.
+ * at the top of the «Кетоны» tab (moved from «Главная», owner request 2026-11-30).
  */
 @Composable
 internal fun KetoneDialog(
@@ -81,27 +74,17 @@ internal fun KetoneDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                 )
-                // Owner request 2026-11-28: the checkbox row matches the food modal's
-                // rows exactly — both full-width toggleable, one under the other.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = !useNow,
-                            role = androidx.compose.ui.semantics.Role.Checkbox,
-                            onValueChange = { useNow = !it },
-                        ),
-                ) {
-                    Checkbox(checked = !useNow, onCheckedChange = null)
-                    Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
-                }
+                CheckboxRow(
+                    checked = !useNow,
+                    label = stringResource(R.string.ketones_other_time),
+                    onCheckedChange = { useNow = !it },
+                )
                 if (!useNow) {
                     OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.editor_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
+                        Text(stringResource(R.string.ketones_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
                     }
                     OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
+                        Text(stringResource(R.string.ketones_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
                     }
                 }
             }
@@ -122,7 +105,7 @@ internal fun KetoneDialog(
                     }
                     onSave(value, at)
                 }
-            }) { Text(stringResource(R.string.insulin_save)) }
+            }) { Text(stringResource(R.string.ketones_save)) }
         },
     )
 
@@ -133,5 +116,3 @@ internal fun KetoneDialog(
         TimePickerHost(initial = timeState) { t -> timeState = t; showTimePicker = false }
     }
 }
-
-/** One line: [dot] «Кардио» [dot] «Силовая» — the workout band colors (owner 2026-11-28). */

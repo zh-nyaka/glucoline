@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Health</string>
-    <string name="h_tab_metrics">Health metrics</string>
-    <string name="h_tab_calc">Insulin calculator</string>
+    <string name="h_tab_metrics">Metrics</string>
     <string name="h_tab_basal">Basal test</string>
+    <!-- Ketones (moved from Home, owner request 2026-11-30) -->
+    <string name="h_tab_ketones">Ketones</string>
+    <string name="ketones_add_button">＋ Ketones</string>
+    <string name="ketones_value_label">Blood ketones, mmol/L</string>
+    <string name="ketones_value_invalid">Enter a number from 0.1 to 8.0 (e.g. 1.2)</string>
+    <string name="ketones_hint">Normal: below 0.6 · 0.6–1.5 slightly elevated · 1.6–2.9 ketoacidosis risk · 3.0+ see a doctor urgently</string>
+    <string name="ketones_other_time">other time</string>
+    <string name="ketones_date">Date: %1$s</string>
+    <string name="ketones_time">Time: %1$s</string>
+    <string name="ketones_save">Save</string>
+    <string name="ketones_empty">No ketone measurements yet.</string>
+    <string name="ketones_row">%1$s mmol/L</string>
+    <string name="ketones_delete">Delete</string>
+    <string name="health_hint">«Health» is your body over time: «Metrics» — check-ups and tests with reminders, «Ketones» — blood ketones and the ketoacidosis warning, «Basal test» — checking the basal dose. Meal and correction doses are on the «Calculator» page.</string>
 </resources>

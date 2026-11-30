@@ -22,7 +22,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import org.universalcgm.core.model.GlucoseTrend
 import org.universalcgm.core.model.CoefficientEstimates
 
 class ReadingsViewModel(
@@ -41,29 +40,31 @@ class ReadingsViewModel(
     private val insulinDoses: org.universalcgm.core.database.InsulinDoseRepository? = null,
     /** Carb meals for the Еда tab. */
     private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
+    /** Workouts for the Тренировки tab (owner request 2026-11-30: delete + change time). */
+    private val workouts: org.universalcgm.core.database.WorkoutRepository? = null,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val unit = settings.settings.map { it.unit }
 
-    /** User's ISF for the carb-ratio tab (mg/dL/U); null = auto (1800 rule). */
-    private val isf = MutableStateFlow<Double?>(null)
-    val customIsf: StateFlow<Double?> = isf
-    fun setCustomIsf(mgDl: Double?) {
-        isf.value = mgDl
-    }
+    private val entries = combine(
+        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        workouts?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+    ) { doses, meals, workoutList -> Triple(doses, meals, workoutList) }
 
     val state: StateFlow<ReadingsUiState> = combine(
         repository.observeAll(),
         query,
         unit,
-        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
-        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
-    ) { all, q, u, doses, meals ->
+        entries,
+    ) { all, q, u, (doses, meals, workoutList) ->
         ReadingsUiState(
             unit = u, query = q, items = all.filter { matches(it, q, u) }, totalCount = all.size,
             cgm = all.filter { it.sourceType == MeasurementSource.CGM },
+            manual = all.filter { it.sourceType != MeasurementSource.CGM },
             doses = doses.sortedByDescending { it.injectedAt },
             meals = meals.sortedByDescending { it.eatenAt },
+            workouts = workoutList.sortedByDescending { it.at },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingsUiState())
 
@@ -170,6 +171,17 @@ class ReadingsViewModel(
         viewModelScope.launch { repo.delete(id) }
     }
 
+    /** Upsert an edited workout (same id = the existing row is replaced). */
+    fun saveWorkout(workout: org.universalcgm.core.model.Workout) {
+        val repo = workouts ?: return
+        viewModelScope.launch { repo.save(workout) }
+    }
+
+    fun deleteWorkout(id: java.util.UUID) {
+        val repo = workouts ?: return
+        viewModelScope.launch { repo.delete(id) }
+    }
+
     fun cancelDelete() {
         _pendingDelete.value = null
     }
@@ -197,7 +209,7 @@ class ReadingsViewModel(
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
     }
 
-    // ------------------------------------------------ Bolus calculator data
+    // ------------------------------------------------ Meal editor: the FPU hint's carb ratio
 
     /** Latest carb ratio estimate, g/U (from CarbRatioEstimator or null). */
     fun latestCarbRatio(): Double? {
@@ -205,17 +217,6 @@ class ReadingsViewModel(
         return CoefficientEstimates.carbRatio(st.doses, st.meals, st.cgm, clock.instant(), autoIsf())
     }
 
-    /** Auto ISF (1800/TDD) when no custom value is set. */
-    fun autoIsf(): Double? = CoefficientEstimates.isf1800(state.value.doses, clock.instant())
-
-    /** Latest CGM glucose, mg/dL. */
-    fun latestGlucoseMgDl(): Double? =
-        state.value.cgm.maxByOrNull { it.measuredAt }?.valueMgDl
-
-    /** Latest CGM trend (mg/dL/min) from the last two points 3-15 min apart. */
-    fun latestTrend(): Double? = GlucoseTrend.rateOf(state.value.cgm.sortedBy { it.measuredAt })
-
-    /** Target range from settings (for the calculator's midpoint). */
-    fun targetLow(): Double = 70.0
-    fun targetHigh(): Double = 180.0
+    /** Auto ISF (1800/TDD). */
+    private fun autoIsf(): Double? = CoefficientEstimates.isf1800(state.value.doses, clock.instant())
 }

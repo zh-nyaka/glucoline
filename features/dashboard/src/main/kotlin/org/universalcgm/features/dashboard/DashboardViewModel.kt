@@ -18,7 +18,6 @@ import org.universalcgm.core.charts.TimeWindow
 import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.InsulinSelectionStore
-import org.universalcgm.core.database.KetoneRepository
 import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
 import org.universalcgm.core.database.WorkoutRepository
@@ -51,8 +50,6 @@ class DashboardViewModel(
     private val insulinSelection: InsulinSelectionStore? = null,
     /** The workout history for the chart bands + advice engine (TD1 system 05). */
     private val workouts: WorkoutRepository? = null,
-    /** Blood-ketone measurements (owner request 2026-11-28). */
-    private val ketones: KetoneRepository? = null,
     /** True when the app language is English — the advice text follows it. */
     private val englishAdvice: Boolean = false,
 ) : ViewModel() {
@@ -95,7 +92,6 @@ class DashboardViewModel(
         insulinDoses = insulinDoses,
         carbMeals = carbMeals,
         workouts = workouts,
-        ketones = ketones,
         insulinSelection = insulinSelection,
     )
 
@@ -103,9 +99,8 @@ class DashboardViewModel(
         insulinDoses?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.InsulinDose>()),
         carbMeals?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.CarbMeal>()),
         workouts?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.Workout>()),
-        ketones?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.KetoneMeasurement>()),
-    ) { doses, meals, workoutList, ketoneList ->
-        DashboardEntries(doses, meals, workoutList, ketoneList)
+    ) { doses, meals, workoutList ->
+        DashboardEntries(doses, meals, workoutList)
     }
 
     private data class WindowSel(
@@ -121,6 +116,7 @@ class DashboardViewModel(
         val targetLow: Double,
         val targetHigh: Double,
         val chartHeightDp: Int,
+        val chartTopMgDl: Double?,
     )
 
     private val inputs = combine(
@@ -128,7 +124,7 @@ class DashboardViewModel(
             repository.observeAll(),
             settings.settings,
         ) { all, s ->
-            SettingsSel(s.unit, s.demoMode, s.targetLowMgDl, s.targetHighMgDl, s.chartHeightDp) to all
+            SettingsSel(s.unit, s.demoMode, s.targetLowMgDl, s.targetHighMgDl, s.chartHeightDp, s.chartTopMgDl) to all
         },
         combine(window, selected, windowEnd, curvesOnGlucoseChart) { w, sel, wEnd, merged ->
             WindowSel(w, sel, wEnd, merged)
@@ -146,6 +142,8 @@ class DashboardViewModel(
             targetLow = settingsSel.targetLow,
             targetHigh = settingsSel.targetHigh,
             chartHeightDp = settingsSel.chartHeightDp,
+            chartTopMgDl = settingsSel.chartTopMgDl,
+            bolusInsulinId = insulinSelection?.bolusId(),
             now = stage2.first,
             sensorWear = stage2.second,
             entries = stage2.third,
@@ -184,8 +182,6 @@ class DashboardViewModel(
 
     fun carbsEnabled(): Boolean = carbMeals != null
 
-    fun ketonesEnabled(): Boolean = ketones != null
-
     /** Owner request 2026-11-26: insulin and glucose on ONE chart (checkbox in Настройки). */
     fun setCurvesOnGlucoseChart(merge: Boolean) {
         curvesOnGlucoseChart.value = merge
@@ -199,9 +195,6 @@ class DashboardViewModel(
 
     fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60) =
         recorder.recordWorkout(type, durationMinutes)
-
-    fun addKetoneMeasurement(valueMmolL: Double, at: Instant? = null) =
-        recorder.addKetoneMeasurement(valueMmolL, at)
 
     fun addCarbMeal(
         carbsGrams: Double,

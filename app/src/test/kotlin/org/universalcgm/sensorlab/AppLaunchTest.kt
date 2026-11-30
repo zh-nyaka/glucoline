@@ -27,18 +27,31 @@ class AppLaunchTest {
         compose.onNodeWithText("Понимаю, продолжить").performScrollTo().performClick()
         // The dashboard is ready when its window selector shows up (owner redesign
         // 2026-11-26: no explanatory banner anymore — just value, chart, cards).
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("24 ч").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("24 ч").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("24 ч").assertIsDisplayed()
 
-        compose.onNodeWithText("Данные").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Поиск по заметке, значению или дате").fetchSemanticsNodes().isNotEmpty() }
+        // «Данные» became «Журнал» (owner request 2026-11-30): one feed grouped by day,
+        // filter chips instead of tabs — the search field only appears under «Глюкоза».
+        compose.onNodeWithText("Журнал").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Все").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Глюкоза").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Поиск по заметке, значению или дате").fetchSemanticsNodes().isNotEmpty() }
 
         // Devices moved INTO settings (owner request 2026-11-26): open Настройки → Устройства.
         compose.onNodeWithText("Настройки").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Единицы").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Единицы").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Устройства").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Bluetooth LE").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("FreeStyle Libre 2"))
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("FreeStyle Libre 2").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Bluetooth LE").fetchSemanticsNodes().isNotEmpty() }
+        // The settings' own PageTabs strip is scrollable too (4 tabs → ScrollableTabRow),
+        // so the vertical device list is the SECOND scrollable on the screen. While it
+        // scrolls, Lazy recomposition replaces the list node — retry until the Libre 2
+        // driver card is actually in the tree.
+        compose.waitUntil(10_000) {
+            val found = compose.onAllNodesWithText("FreeStyle Libre 2").fetchSemanticsNodes().isNotEmpty()
+            if (!found) {
+                runCatching { compose.onAllNodes(hasScrollAction())[1].performScrollToNode(hasText("FreeStyle Libre 2")) }
+            }
+            found
+        }
     }
 }

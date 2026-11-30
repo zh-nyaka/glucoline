@@ -56,6 +56,7 @@ import org.universalcgm.features.settings.SettingsViewModel
 private enum class Destination(val route: String, val label: Int, val icon: ImageVector) {
     DASHBOARD("dashboard", R.string.nav_dashboard, Icons.Filled.Home),
     READINGS("readings", R.string.nav_readings, Icons.AutoMirrored.Filled.List),
+    CALCULATOR("calculator", R.string.nav_calculator, CalculatorIcon),
     HEALTH("health", R.string.nav_health, Icons.Filled.Favorite),
     SETTINGS("settings", R.string.nav_settings, Icons.Filled.Settings),
 }
@@ -88,7 +89,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             }
                         },
                         icon = { Icon(d.icon, contentDescription = null) },
-                        label = { Text(stringResource(d.label)) },
+                        label = { Text(stringResource(d.label), maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -108,7 +109,6 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             carbMeals = container.carbMeals,
                             insulinSelection = container.insulinSelection,
                             workouts = container.workouts,
-                            ketones = container.ketones,
                             englishAdvice = container.language.language() == "en",
                         )
                     },
@@ -126,6 +126,23 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             onMeterSaved = { value -> FlavorBle.addMeterCalibration(container, value) },
                             insulinDoses = container.insulinDoses,
                             carbMeals = container.carbMeals,
+                            workouts = container.workouts,
+                        )
+                    },
+                )
+            }
+            composable(Destination.CALCULATOR.route) {
+                org.universalcgm.features.health.CalculatorScreen(
+                    viewModel {
+                        org.universalcgm.features.health.CalculatorViewModel(
+                            doseRepo = container.insulinDoses,
+                            mealRepo = container.carbMeals,
+                            measureRepo = container.measurements,
+                            settings = container.settings,
+                            clock = container.clock,
+                            cycleStore = org.universalcgm.core.database.CycleStore(container.appContext),
+                            insulinSelection = container.insulinSelection,
+                            coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
                         )
                     },
                 )
@@ -139,7 +156,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             doseRepo = container.insulinDoses,
                             mealRepo = container.carbMeals,
                             measureRepo = container.measurements,
-                            cycleStore = org.universalcgm.core.database.CycleStore(container.appContext),
+                            ketoneRepo = container.ketones,
                         )
                     },
                 )

@@ -35,7 +35,6 @@ internal fun InsulinSection(selection: org.universalcgm.core.database.InsulinSel
     Section(stringResource(R.string.insulin_title))
     var bolusId by remember { mutableStateOf(selection.bolusId()) }
     var basalId by remember { mutableStateOf(selection.basalId()) }
-    var merge by remember { mutableStateOf(selection.mergeCharts()) }
     InsulinPickerRow(
         label = stringResource(R.string.insulin_bolus),
         profileId = bolusId,
@@ -54,6 +53,12 @@ internal fun InsulinSection(selection: org.universalcgm.core.database.InsulinSel
             selection.setBasalId(it)
         },
     )
+}
+
+/** Insulin/carb curves ON the glucose chart or in lanes below it — a «График» setting. */
+@Composable
+internal fun MergeChartsSwitch(selection: org.universalcgm.core.database.InsulinSelectionStore) {
+    var merge by remember { mutableStateOf(selection.mergeCharts()) }
     Row(
         Modifier.fillMaxWidth().toggleable(
             value = merge,
@@ -123,6 +128,7 @@ internal fun InsulinPickerRow(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = profileId == profile.id, onClick = null)
+                            org.universalcgm.core.ui.ColorDot(org.universalcgm.core.ui.TreatmentColors.insulin(profile), Modifier.padding(start = 8.dp))
                             Text(name(profile), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }

@@ -54,6 +54,8 @@ private val HH_MM = DateTimeFormatter.ofPattern("HH:mm")
 @Composable
 internal fun CarbDialog(
     carbRatio: Double?,
+    /** Bolus→meal wait per carb speed from the current advice (owner 2026-11-30). */
+    mealWaits: Map<CarbKind, Int>? = null,
     onSave: (carbsGrams: Double, kind: CarbKind, foodName: String?, at: Instant?, protein: Double, fat: Double) -> Unit,
     onRecordAlcohol: (drink: AlcoholicDrink, carbsGrams: Double) -> Unit,
     onDismiss: () -> Unit,
@@ -124,7 +126,7 @@ internal fun CarbDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    CarbKindSelector(form, english)
+                    CarbKindSelector(form, english, mealWaits.takeIf { useNow })
                     FoodCatalogPicker(form, english)
                 }
             }

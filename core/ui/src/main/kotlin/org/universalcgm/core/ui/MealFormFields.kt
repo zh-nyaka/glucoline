@@ -81,9 +81,13 @@ fun MacrosSection(state: MealFormState) {
     }
 }
 
-/** The absorption-speed radios plus the per-speed advice (owner's video, 2026-11-27). */
+/**
+ * The absorption-speed radios plus the per-speed advice (owner's video, 2026-11-27).
+ * [mealWaits] (owner 2026-11-30): minutes from the bolus to eating per speed — shown at
+ * the end of each row when the meal is happening now.
+ */
 @Composable
-fun CarbKindSelector(state: MealFormState, english: Boolean) {
+fun CarbKindSelector(state: MealFormState, english: Boolean, mealWaits: Map<CarbKind, Int>? = null) {
     CarbKind.entries.forEach { k ->
         Row(
             Modifier
@@ -92,11 +96,19 @@ fun CarbKindSelector(state: MealFormState, english: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(selected = state.kind == k, onClick = null)
+            ColorDot(TreatmentColors.carbs(k), Modifier.padding(start = 8.dp))
             Text(
                 if (english) k.labelEn else k.label,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = 8.dp).weight(1f),
             )
+            mealWaits?.get(k)?.let { w ->
+                Text(
+                    if (english) "bolus ~$w min before" else "укол за ~$w мин",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     Text(
@@ -113,7 +125,11 @@ fun CarbKindSelector(state: MealFormState, english: Boolean) {
     )
 }
 
-/** The common-foods list; picking one sets the speed and fills protein/fat. */
+/**
+ * The common-foods list; picking one sets the speed and fills protein/fat. Each food
+ * carries its speed dot (owner request 2026-11-30): amber fast, lime medium, olive slow —
+ * the same colors as the speed radios and the chart curves.
+ */
 @Composable
 fun FoodCatalogPicker(state: MealFormState, english: Boolean, modifier: Modifier = Modifier) {
     Text(
@@ -132,6 +148,7 @@ fun FoodCatalogPicker(state: MealFormState, english: Boolean, modifier: Modifier
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                ColorDot(TreatmentColors.carbs(food.kind), Modifier.padding(end = 8.dp), size = 8.dp)
                 Text(
                     if (english) food.nameEn else food.name,
                     style = MaterialTheme.typography.bodySmall,

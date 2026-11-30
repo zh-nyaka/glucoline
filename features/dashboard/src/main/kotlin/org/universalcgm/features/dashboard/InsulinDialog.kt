@@ -167,6 +167,7 @@ internal fun InsulinDialog(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         RadioButton(selected = false, onClick = null)
+                                        org.universalcgm.core.ui.ColorDot(org.universalcgm.core.ui.TreatmentColors.insulin(profile), Modifier.padding(start = 8.dp))
                                         Text(profileName(profile), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                                     }
                                 }

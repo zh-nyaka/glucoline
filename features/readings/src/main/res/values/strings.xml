@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="readings_title">Данные</string>
+    <string name="readings_title">Журнал</string>
     <string name="readings_add">Добавить</string>
     <string name="readings_search">Поиск по заметке, значению или дате</string>
     <string name="readings_empty">Измерений пока нет. Нажмите «Добавить», чтобы записать показание глюкометра.</string>
@@ -31,60 +31,37 @@
 
     <!-- Data tabs + carb ratio (owner 2026-11-26) -->
     <string name="tab_glucose">Глюкоза</string>
-    <string name="tab_cgm">CGM</string>
     <string name="tab_insulin">Инсулин</string>
     <string name="tab_meals">Еда</string>
+    <string name="tab_workouts">Тренировки</string>
+    <string name="tab_workouts_empty">Тренировок пока нет. «Добавить» — здесь или «＋ Тренировка» на «Главной».</string>
+    <string name="workout_row">%1$s · %2$d мин</string>
+    <string name="workout_edit_title">Изменить тренировку</string>
+    <string name="workout_minutes_label">Длительность, мин</string>
+    <string name="workout_minutes_invalid">Введите от 5 до 600 минут</string>
     <string name="tab_alcohol">Алкоголь</string>
-    <string name="tab_ratio">Коэффициенты</string>
-    <string name="tab_cgm_empty">Данных CGM пока нет — запустите приём на главной.</string>
-    <string name="tab_insulin_empty">Инъекций нет. Кнопки «＋ Болюсный» / «＋ Базальный» — на главной, здесь — «Добавить».</string>
-    <string name="tab_meals_empty">Приёмов пищи нет. Кнопка «＋ Еда» — на главной.</string>
+    <string name="tab_insulin_empty">Уколов пока нет. «Добавить» — здесь или кнопки на «Главной».</string>
+    <string name="tab_meals_empty">Еды пока нет. «Добавить» — здесь или «＋ Еда» на «Главной».</string>
     <string name="insulin_add_bolus_short">＋ Инсулин</string>
     <string name="insulin_edit_title">Изменить инъекцию</string>
     <string name="carbs_edit_title">Изменить приём пищи</string>
     <string name="insulin_unit_short">ЕД</string>
-    <string name="ratio_title">Углеводный коэффициент</string>
-    <string name="ratio_isf_label">Чувствительность, %1$s/ЕД</string>
-    <string name="ratio_isf_auto">авто (1800/ССДИ): %1$s %2$s/ЕД</string>
-    <string name="ratio_isf_need_tdd">авто появится, когда будут записи инсулина</string>
-    <string name="ratio_isf_invalid">Введите положительное число или оставьте пустым (авто)</string>
-    <string name="ratio_isf_apply">Применить</string>
-    <string name="ratio_result">≈ %1$s г/ЕД</string>
-    <string name="ratio_events_count">По %1$d приёмам пищи</string>
-    <string name="ratio_no_data">Пока нет подходящих приёмов (нужны еда, болюс и глюкоза до/через 4 ч)</string>
-    <string name="ratio_reference_500">Ориентир «правило 500»: %1$s г/ЕД</string>
-    <string name="ratio_tdd">Суточная доза инсулина (средняя): %1$s ЕД</string>
-    <string name="ratio_events_title">По приёмам</string>
-    <string name="ratio_event_cr">%1$s г/ЕД</string>
-    <string name="ratio_event_skip">пропущен</string>
-    <string name="editor_edit">Изменить</string>
     <string name="insulin_units_label">Доза, ЕД</string>
     <string name="insulin_units_invalid">Введите число от 0,1 до 100</string>
     <string name="insulin_pick_hint">Выберите инсулин</string>
-    <string name="insulin_add_button">＋ Инсулин</string>
     <string name="carbs_add_button">＋ Еда</string>
     <string name="carbs_grams_label">Углеводы, г</string>
     <string name="carbs_unit">г</string>
-    <string name="isf_title">Фактор чувствительности (ФЧИ)</string>
-    <string name="isf_result">≈ %1$s %2$s/ЕД</string>
-    <string name="isf_events_count">По %1$d коррекциям без еды</string>
-    <string name="isf_no_events">Нет подходящих коррекционных болюсов (нужен болюс без еды рядом и глюкоза до/через 4 ч)</string>
-    <string name="isf_use">Использовать расчётный</string>
-    <string name="isf_reference_1800">Ориентир «правило 1800»: %1$s %2$s/ЕД</string>
-    <string name="isf_event">%1$s/ЕД</string>
-    <string name="isf_drop">падение %1$s</string>
-    <string name="by_time_title">По времени суток</string>
-    <string name="segment_none">—</string>
-    <string name="segment_count">(%1$d)</string>
-    <string name="recent_7">За 7 дней: %1$s</string>
     <string name="peak_at">пик</string>
     <string name="until">до</string>
-    <string name="calc_title">Калькулятор дозы инсулина</string>
-    <string name="calc_carb_ratio">УК (г/ЕД)</string>
-    <string name="calc_isf">ФЧИ (%1$s/ЕД)</string>
-    <string name="calc_food_title">На еду</string>
-    <string name="calc_food_breakdown">Еда: %1$s ЕД + коррекция: %2$s ЕД</string>
-    <string name="calc_corr_title">Только коррекция</string>
-    <string name="calc_drop_label">Снизить глюкозу на, %1$s</string>
-    <string name="tab_calc">Калькулятор</string>
+    <!-- Журнал (owner request 2026-11-30) -->
+    <string name="filter_all">Все</string>
+    <string name="journal_active">действует</string>
+    <string name="journal_empty">Записей пока нет. Нажмите «Добавить» или используйте кнопки на «Главной».</string>
+    <string name="journal_hint">Здесь всё, что вы записали, по дням. Фильтры сверху показывают только один вид записей, цвет точки — что это: бирюзовый — глюкоза, красный — короткий инсулин, синий — длинный, жёлто-зелёные — углеводы (быстрые → медленные). Нажмите на запись, чтобы изменить или удалить её. Значения CGM — в фильтре «Глюкоза».</string>
+    <string name="add_meter">Глюкометр</string>
+    <string name="add_insulin">Инсулин</string>
+    <string name="add_meal">Еда</string>
+    <string name="add_workout">Тренировка</string>
+    <string name="workout_new_title">Новая тренировка</string>
 </resources>

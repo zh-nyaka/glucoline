@@ -13,19 +13,29 @@ class GlucoseAdviceTest {
 
     @Test
     fun `pre bolus wait is the first two digits of mg dl`() {
-        // 132 mg/dL → 13 min wait
+        // 132 mg/dL → 13 min by TD1 → the 15-min minimum
         val a = GlucoseAdvice.advise(132.0, trendMgDlPerMin = 0.0, minutesSinceGlucose = 1, bolusMinutesAgo = null, bolusPeaked = false)
         assertEquals(GlucoseAdvice.Kind.WAIT_TO_EAT, a.kind)
-        assertTrue("~13 мин" in a.text, a.text)
+        assertTrue("~15 мин" in a.text, a.text)
         // 187 mg/dL → 18 min wait
         val b = GlucoseAdvice.advise(187.0, 0.0, 1, null, false)
         assertTrue("~18 мин" in b.text, b.text)
     }
 
     @Test
-    fun `under 100 and flat means eat together`() {
+    fun `injection and meal are never together`() {
         val a = GlucoseAdvice.advise(92.0, 0.1, 1, null, false)
-        assertTrue("вместе с едой" in a.text, a.text)
+        assertTrue("вместе" !in a.text, a.text)
+        assertTrue(a.mealWaits!!.values.all { it >= 15 }, a.text)
+    }
+
+    @Test
+    fun `a low means treat it with glucose, no meal timing`() {
+        val a = GlucoseAdvice.advise(62.0, 0.0, 1, null, false)
+        assertEquals(GlucoseAdvice.Kind.TREAT_LOW, a.kind)
+        assertTrue("купируй" in a.text, a.text)
+        assertTrue("падает" !in a.text, a.text) // flat — no «falling 0.0»
+        assertEquals(null, a.mealWaits)
     }
 
     @Test
@@ -114,9 +124,9 @@ class GlucoseAdviceTest {
 
     @Test
     fun `falling arrow shortens and rising extends the wait`() {
-        // 132 falling 1.5/min: 13 → ~7 (×0.6); 132 rising 1.5/min: 13 → ~19 (×1.5).
+        // 132 falling 1.5/min: 13 → ~7 (×0.6) → 15 minimum; 132 rising 1.5/min: 13 → ~19 (×1.5).
         val shorter = GlucoseAdvice.advise(132.0, -1.5, 1, null, false)
-        assertTrue("~7 мин" in shorter.text, shorter.text)
+        assertTrue("~15 мин" in shorter.text, shorter.text)
         assertTrue("короче" in shorter.text, shorter.text)
         val longer = GlucoseAdvice.advise(132.0, 1.5, 1, null, false)
         assertTrue("~19 мин" in longer.text, longer.text)

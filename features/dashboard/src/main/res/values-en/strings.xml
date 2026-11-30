@@ -11,7 +11,6 @@
     <string name="window_7d">7 d</string>
     <string name="window_30d">1 mo</string>
     <string name="window_90d">3 mo</string>
-    <string name="chart_back_to_now">Now</string>
     <string name="chart_page_back">page back by dates</string>
     <string name="chart_page_forward">page forward by dates</string>
     <string name="chart_empty">No data in the selected period</string>
@@ -27,37 +26,25 @@
 
     <string name="insulin_add_bolus">＋ Bolus</string>
     <string name="insulin_add_basal">＋ Basal</string>
-    <string name="insulin_add_button">＋ Insulin</string>
-    <string name="insulin_dialog_title">Insulin injection</string>
     <string name="insulin_units_label">Dose, units</string>
     <string name="insulin_units_invalid">Enter a number from 0.1 to 100 (e.g. 6 or 6.5)</string>
-    <string name="insulin_unit">U</string>
     <string name="insulin_other_time">other time</string>
     <string name="insulin_pick_hint">Choose an insulin</string>
     <string name="insulin_save">Save</string>
-    <string name="insulin_cancel">Cancel</string>
-    <string name="insulin_delete">delete entry</string>
-    <string name="insulin_line">%1$s · %2$s U · peak %3$s · until %4$s</string>
     <string name="insulin_kind_rapid">Rapid analogs</string>
     <string name="insulin_kind_short">Short (human)</string>
     <string name="insulin_kind_intermediate">Intermediate (NPH)</string>
     <string name="insulin_kind_long">Long (basal)</string>
-    <string name="overlay_legend_line">%1$s · %2$s %3$s · peak %4$s · until %5$s</string>
 
     <string name="carbs_add_button">＋ Food</string>
     <string name="carbs_unit">g</string>
     <string name="carbs_food_tab">Food</string>
     <string name="carbs_alcohol_tab">Alcohol</string>
     <string name="carbs_speed_label">Absorption speed</string>
-    <string name="time_day_minus">−1 d</string>
-    <string name="time_day_plus">＋1 d</string>
-    <string name="time_minus_15">−15 m</string>
-    <string name="time_plus_15">＋15 m</string>
     <string name="legend_carbs">carbs %1$s</string>
     <string name="editor_date">Date: %1$s</string>
     <string name="editor_time">Time: %1$s</string>
     <string name="hba1c_card">HbA1c %1$.1f</string>
-    <string name="profile_timing">peak: ~%1$d min · lasts: ~%2$d min</string>
     <string name="workout_add_button">＋ Workout</string>
     <string name="workout_cardio_label">Cardio (walk, run, bike, swim)</string>
     <string name="workout_cardio_hint">Glucose will drop — cut insulin, watch IOB</string>
@@ -70,17 +57,8 @@
     <string name="workout_band_label">%1$s · %2$d min</string>
     <string name="chart_workouts_note">Workouts: %1$d.</string>
 
-    <!-- Ketones (owner request 2026-11-28) -->
-    <string name="ketones_add_button">＋ Ketones</string>
-    <string name="ketones_value_label">Blood ketones, mmol/L</string>
-    <string name="ketones_value_invalid">Enter a number from 0.1 to 8.0 (e.g. 1.2)</string>
-    <string name="ketones_hint">Normal: below 0.6 · 0.6–1.5 slightly elevated · 1.6–2.9 ketoacidosis risk · 3.0+ see a doctor urgently</string>
-    <string name="protein_label">Protein, g</string>
-    <string name="fat_label">Fat, g</string>
-    <string name="fpu_hint">Hidden carbs from protein/fat: ~%1$s g, hitting 2–5 h later</string>
     <string name="insulin_timing">peak ~%1$s · until %2$s (lasts ~%3$d h)</string>
     <string name="carbs_timing">peak ~%1$s · until %2$s (absorbs ~%3$d h)</string>
-    <string name="basal_test_button">＋ Basal test</string>
     <string name="basal_test_title">Basal rate test</string>
     <string name="basal_test_hint">Fast during the test window — any glucose drift is your basal. The CGM tracks automatically. Abort if below 3.9 or above 13.9 mmol/L.</string>
     <string name="basal_test_problems">Not ready yet:</string>
@@ -93,4 +71,7 @@
     <string name="basal_test_result_title">Basal test result</string>
     <string name="basal_test_start">Start:</string>
     <string name="basal_test_end">End:</string>
+    <!-- First-run hint (owner request 2026-11-30) -->
+    <string name="home_hint_title">How the app is organised</string>
+    <string name="home_hint">«Home» — what is happening now: glucose, the chart and a hint what to do. On the chart the teal line is glucose, the pale band is your target range, red curves are short insulin, blue — long, yellow-green — carbs (yellow fast → olive slow). At the bottom: «Journal» — everything recorded by day, «Calculator» — meal and correction doses, «Health» — metrics, ketones, basal test, «Settings» — units, insulins, chart look (with the color key).</string>
 </resources>

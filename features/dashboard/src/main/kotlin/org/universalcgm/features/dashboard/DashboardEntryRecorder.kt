@@ -5,15 +5,14 @@ import kotlinx.coroutines.launch
 import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.InsulinSelectionStore
-import org.universalcgm.core.database.KetoneRepository
 import org.universalcgm.core.database.WorkoutRepository
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
 /**
- * Records the dashboard's user entries — insulin injections, carb meals, workouts and blood
- * ketones — into their repositories, with the default-insulin and merged-charts settings
+ * Records the dashboard's user entries — insulin injections, carb meals, and workouts —
+ * into their repositories, with the default-insulin and merged-charts settings
  * riding along. Pure command side ([SRP]): the ViewModel only wires the repos and the
  * [scope]; nothing here reads state back.
  */
@@ -23,7 +22,6 @@ internal class DashboardEntryRecorder(
     private val insulinDoses: InsulinDoseRepository?,
     private val carbMeals: CarbMealRepository?,
     private val workouts: WorkoutRepository?,
-    private val ketones: KetoneRepository?,
     private val insulinSelection: InsulinSelectionStore?,
 ) {
     /** Default profile for a bolus/basal button: the matching Настройки choice (owner 2026-11-26). */
@@ -64,20 +62,6 @@ internal class DashboardEntryRecorder(
                     type = type,
                     at = clock.instant(),
                     durationMinutes = durationMinutes,
-                ),
-            )
-        }
-    }
-
-    /** Records a blood-ketone measurement (owner request 2026-11-28). */
-    fun addKetoneMeasurement(valueMmolL: Double, at: Instant? = null) {
-        val repo = ketones ?: return
-        scope.launch {
-            repo.save(
-                org.universalcgm.core.model.KetoneMeasurement(
-                    id = UUID.randomUUID(),
-                    at = at ?: clock.instant(),
-                    valueMmolL = valueMmolL,
                 ),
             )
         }

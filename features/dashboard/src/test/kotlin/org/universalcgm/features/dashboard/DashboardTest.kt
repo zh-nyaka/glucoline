@@ -64,6 +64,7 @@ private class Settings(demo: Boolean) : SettingsRepository {
     override suspend fun setCsvDialect(name: String) = Unit
     override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
     override suspend fun setChartHeight(heightDp: Int) = Unit
+    override suspend fun setChartTop(mgDl: Double?) = Unit
 }
 
 private fun manual(hoursAgo: Long, mgDl: Double) = Measurement(

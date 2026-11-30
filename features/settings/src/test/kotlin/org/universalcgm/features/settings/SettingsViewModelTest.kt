@@ -55,6 +55,7 @@ private class Settings : SettingsRepository {
     override suspend fun setCsvDialect(name: String) { state.value = state.value.copy(csvDialect = name) }
     override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
     override suspend fun setChartHeight(heightDp: Int) { state.value = state.value.copy(chartHeightDp = heightDp) }
+    override suspend fun setChartTop(mgDl: Double?) { state.value = state.value.copy(chartTopMgDl = mgDl) }
 }
 
 private fun manual(at: String) = Measurement(

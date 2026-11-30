@@ -118,4 +118,17 @@ class ChartModelBuilderTest {
         assertEquals(50.0, mg.yAxis.min)
         assertEquals(250.0, mg.yAxis.max)
     }
+
+    @Test
+    fun userTopReplacesDefaultButNeverHidesHighs() {
+        val top12 = ChartModelBuilder.build(emptyList(), TimeWindow.H3, now, GlucoseUnit.MMOL_L, all, topMgDl = GlucoseUnit.MMOL_L.toMgDl(12.0))
+        assertEquals(12.0, top12.yAxis.max, 1e-9)
+        val top15 = ChartModelBuilder.build(emptyList(), TimeWindow.H3, now, GlucoseUnit.MMOL_L, all, topMgDl = GlucoseUnit.MMOL_L.toMgDl(15.0))
+        assertEquals(15.0, top15.yAxis.max, 1e-9)
+        assertEquals(14.0, top15.yAxis.ticks.last(), 1e-9)
+        val high = ChartModelBuilder.build(listOf(m(5, 360.0, MeasurementSource.MANUAL_METER)), TimeWindow.H3, now, GlucoseUnit.MMOL_L, all, topMgDl = GlucoseUnit.MMOL_L.toMgDl(12.0))
+        assertEquals(20.0, high.yAxis.max)
+        val mg = ChartModelBuilder.build(emptyList(), TimeWindow.H3, now, GlucoseUnit.MG_DL, all, topMgDl = 300.0)
+        assertEquals(300.0, mg.yAxis.max)
+    }
 }

@@ -3,7 +3,8 @@
     <string name="app_name">GlucoLine</string>
 
     <string name="nav_dashboard">Home</string>
-    <string name="nav_readings">Data</string>
+    <string name="nav_readings">Journal</string>
+    <string name="nav_calculator">Calculator</string>
     <string name="nav_sensorlab">SensorLab</string>
     <string name="nav_devices">Devices</string>
     <string name="nav_settings">Settings</string>

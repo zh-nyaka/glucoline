@@ -23,6 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import org.universalcgm.core.model.displayLabel
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.BasalRateTest
@@ -48,7 +51,6 @@ fun DashboardScreen(
     val insulinDialog = remember { androidx.compose.runtime.mutableStateOf<InsulinDialogRequest?>(null) }
     val carbDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
     val workoutDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
-    val ketoneDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
     val basalTestResult = remember { androidx.compose.runtime.mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
@@ -56,6 +58,11 @@ fun DashboardScreen(
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            org.universalcgm.core.ui.FirstTimeHint(
+                "home",
+                stringResource(R.string.home_hint),
+                title = stringResource(R.string.home_hint_title),
+            )
             if (s.demoMode) {
                 StatusCard(
                     title = stringResource(R.string.demo_mode_title),
@@ -65,23 +72,7 @@ fun DashboardScreen(
             }
             // Owner request 2026-11-26: the meal-timing hint banner (rule of 15 / the
             // pre-bolus wait ladder) — one slim line, only with fresh CGM data.
-            // Owner request 2026-11-28: the ketoacidosis banner sits ABOVE it — ketones
-            // outrank meal timing.
-            s.ketoneAdvice?.let { ketone ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        ketone.text,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            // Ketones (banner + entry) live in «Здоровье» (owner request 2026-11-30).
             if (s.advice.kind != org.universalcgm.core.model.GlucoseAdvice.Kind.NO_DATA) {
                 Row(
                     Modifier
@@ -97,11 +88,7 @@ fun DashboardScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        s.advice.text,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f),
-                    )
+                    AdviceText(s.advice, Modifier.weight(1f))
                 }
             }
             LatestValueCard(s)
@@ -130,6 +117,7 @@ fun DashboardScreen(
                             onClick = { insulinDialog.value = InsulinDialogRequest(bolus = false) },
                             modifier = Modifier.weight(1f),
                         ) {
+                            ButtonDot(InsulinCurveColors.last())
                             Text(
                                 stringResource(R.string.insulin_add_basal),
                                 style = MaterialTheme.typography.labelLarge,
@@ -141,6 +129,7 @@ fun DashboardScreen(
                             onClick = { insulinDialog.value = InsulinDialogRequest(bolus = true) },
                             modifier = Modifier.weight(1f),
                         ) {
+                            ButtonDot(InsulinCurveColors.first())
                             Text(
                                 stringResource(R.string.insulin_add_bolus),
                                 style = MaterialTheme.typography.labelLarge,
@@ -162,6 +151,7 @@ fun DashboardScreen(
                     }
                     if (viewModel.carbsEnabled()) {
                         OutlinedButton(onClick = { carbDialog.value = true }, modifier = Modifier.weight(1f)) {
+                            ButtonDot(CarbCurveColors.first())
                             Text(
                                 stringResource(R.string.carbs_add_button),
                                 style = MaterialTheme.typography.labelLarge,
@@ -169,17 +159,6 @@ fun DashboardScreen(
                                 softWrap = false,
                             )
                         }
-                    }
-                }
-                // Owner request 2026-11-28: blood ketones — own row under the food row.
-                if (viewModel.ketonesEnabled()) {
-                    OutlinedButton(onClick = { ketoneDialog.value = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            stringResource(R.string.ketones_add_button),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
                 CurveLegend(s.overlayLegend)
@@ -192,9 +171,43 @@ fun DashboardScreen(
         viewModel,
         insulinDialog,
         workoutDialog,
-        ketoneDialog,
         carbDialog,
         basalTestResult,
         state,
     )
+}
+
+/** The color marker inside an entry button: same color as that entry's chart curve. */
+@Composable
+private fun ButtonDot(color: androidx.compose.ui.graphics.Color) {
+    org.universalcgm.core.ui.ColorDot(color, Modifier.padding(end = 6.dp))
+}
+
+/**
+ * The advice line. Meal advice (owner 2026-11-30) = the headline + one colored dot per
+ * carb speed with its own wait, so «быстрые / средние / медленные» read at a glance.
+ */
+@Composable
+private fun AdviceText(advice: org.universalcgm.core.model.GlucoseAdvice.Advice, modifier: Modifier) {
+    val waits = advice.mealWaits
+    val headline = advice.headline
+    if (waits == null || headline == null) {
+        Text(advice.text, style = MaterialTheme.typography.labelMedium, modifier = modifier)
+        return
+    }
+    val english = org.universalcgm.core.database.currentLanguage(androidx.compose.ui.platform.LocalContext.current) == "en"
+    Column(
+        modifier.clearAndSetSemantics { contentDescription = advice.text },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(headline, style = MaterialTheme.typography.labelMedium)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            waits.forEach { (kind, minutes) ->
+                org.universalcgm.core.ui.CarbKindChip(
+                    kind,
+                    "${kind.displayLabel(english)} ${org.universalcgm.core.model.MealTiming.format(minutes, english)}",
+                )
+            }
+        }
+    }
 }

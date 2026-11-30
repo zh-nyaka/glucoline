@@ -45,4 +45,5 @@
     <string name="carbs_hint_medium">Medium: a fairly gradual rise; adding protein and fat flattens the curve further.</string>
     <string name="carbs_hint_slow">Slow: the smoothest rise — prefer these.</string>
     <string name="carbs_food_hint">Or pick a food — the speed fills in:</string>
+    <string name="hint_got_it">Got it</string>
 </resources>

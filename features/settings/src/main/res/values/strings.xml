@@ -50,6 +50,10 @@
     <string name="chart_height_title">Высота графика</string>
     <string name="chart_height_value">Высота: %1$d dp</string>
     <string name="chart_height_hint">Высота графика глюкозы на «Главной». По умолчанию 220.</string>
+    <string name="chart_top_title">Верх шкалы графика</string>
+    <string name="chart_top_auto">Автоматически (14 ммоль/л · 250 мг/дл)</string>
+    <string name="chart_top_value">Верх шкалы: %1$s %2$s</string>
+    <string name="chart_top_hint">Максимум оси глюкозы на «Главной» в выбранных единицах. Значения выше всё равно видны — шкала расширится.</string>
 
     <!-- Insulin (owner feature 2026-11-26) -->
     <string name="insulin_title">Инсулины</string>
@@ -64,4 +68,20 @@
     <string name="language_title">Язык</string>
     <string name="language_ru">Русский</string>
     <string name="language_en">English</string>
+    <!-- Settings restructure (owner request 2026-11-30) -->
+    <string name="settings_tab_chart">График</string>
+    <string name="settings_hint">«Диабет» — единицы, целевой диапазон и ваши инсулины (от них зависят подсказки «когда есть»). «График» — как выглядит график на «Главной» и что значат цвета. «Телефон» — язык, экспорт, приватность. «Устройства» — датчики.</string>
+    <string name="chart_curves_title">Кривые инсулина и еды</string>
+    <string name="legend_title">Что значат цвета</string>
+    <string name="legend_glucose">Глюкоза</string>
+    <string name="legend_target">Целевой диапазон (полоса за графиком)</string>
+    <string name="legend_short_insulin">Короткий инсулин (болюс)</string>
+    <string name="legend_long_insulin">Длинный инсулин (базальный)</string>
+    <string name="legend_carbs_fast">Быстрые углеводы</string>
+    <string name="legend_carbs_medium">Средние углеводы</string>
+    <string name="legend_carbs_slow">Медленные углеводы</string>
+    <string name="legend_workout">Тренировка</string>
+    <string name="hints_title">Подсказки</string>
+    <string name="hints_reset">Показать подсказки снова</string>
+    <string name="hints_reset_done">Подсказки снова появятся на страницах</string>
 </resources>

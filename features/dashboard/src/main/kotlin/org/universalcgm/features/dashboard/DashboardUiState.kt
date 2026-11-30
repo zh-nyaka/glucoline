@@ -30,8 +30,6 @@ data class DashboardUiState(
     val hbA1c: Double?,
     /** Meal-timing hint for the top banner (owner request 2026-11-26). */
     val advice: org.universalcgm.core.model.GlucoseAdvice.Advice,
-    /** Ketoacidosis banner for the latest blood-ketone measurement (owner 2026-11-28). */
-    val ketoneAdvice: org.universalcgm.core.model.GlucoseAdvice.Advice?,
     /** Sensor wear countdown (research CGM driver only). */
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
@@ -52,12 +50,11 @@ data class DashboardUiState(
     val chart: ChartModel,
 )
 
-/** All user-recorded entries (doses, meals, workouts, ketones) combined for the build. */
+/** All user-recorded entries (doses, meals, workouts) combined for the build. */
 data class DashboardEntries(
     val doses: List<org.universalcgm.core.model.InsulinDose>,
     val meals: List<org.universalcgm.core.model.CarbMeal>,
     val workouts: List<org.universalcgm.core.model.Workout>,
-    val ketones: List<org.universalcgm.core.model.KetoneMeasurement>,
 )
 
 /** Everything the state is built from — see [DashboardViewModel] for the sources. */
@@ -72,6 +69,10 @@ data class DashboardInputs(
     val targetLow: Double,
     val targetHigh: Double,
     val chartHeightDp: Int,
+    /** Y-axis top, mg/dL; null = automatic (owner request 2026-11-30). */
+    val chartTopMgDl: Double? = null,
+    /** The default bolus insulin (Настройки) — sets the «ешь через» wait (owner 2026-11-30). */
+    val bolusInsulinId: String? = null,
     val now: Instant,
     val sensorWear: SensorWear?,
     val entries: DashboardEntries,

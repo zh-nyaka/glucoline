@@ -49,6 +49,10 @@
     <string name="chart_height_title">Chart height</string>
     <string name="chart_height_value">Height: %1$d dp</string>
     <string name="chart_height_hint">The glucose chart height on the Home screen. Default is 220.</string>
+    <string name="chart_top_title">Chart scale top</string>
+    <string name="chart_top_auto">Automatic (14 mmol/L · 250 mg/dL)</string>
+    <string name="chart_top_value">Scale top: %1$s %2$s</string>
+    <string name="chart_top_hint">The glucose axis maximum on the Home screen, in the chosen unit. Higher readings stay visible — the axis expands.</string>
 
     <string name="insulin_title">Insulins</string>
     <string name="insulin_merge_charts">Insulin and food on the glucose chart</string>
@@ -62,4 +66,20 @@
     <string name="language_title">Language</string>
     <string name="language_ru">Русский</string>
     <string name="language_en">English</string>
+    <!-- Settings restructure (owner request 2026-11-30) -->
+    <string name="settings_tab_chart">Chart</string>
+    <string name="settings_hint">«Diabetes» — units, target range and your insulins (the «when to eat» hints depend on them). «Chart» — how the Home chart looks and what the colors mean. «Phone» — language, export, privacy. «Devices» — sensors.</string>
+    <string name="chart_curves_title">Insulin and food curves</string>
+    <string name="legend_title">What the colors mean</string>
+    <string name="legend_glucose">Glucose</string>
+    <string name="legend_target">Target range (band behind the chart)</string>
+    <string name="legend_short_insulin">Short insulin (bolus)</string>
+    <string name="legend_long_insulin">Long insulin (basal)</string>
+    <string name="legend_carbs_fast">Fast carbs</string>
+    <string name="legend_carbs_medium">Medium carbs</string>
+    <string name="legend_carbs_slow">Slow carbs</string>
+    <string name="legend_workout">Workout</string>
+    <string name="hints_title">Hints</string>
+    <string name="hints_reset">Show the hints again</string>
+    <string name="hints_reset_done">The hints will show on the pages again</string>
 </resources>

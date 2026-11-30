@@ -65,7 +65,7 @@ class AppContainer(app: Application) {
     val workouts: org.universalcgm.core.database.WorkoutRepository =
         org.universalcgm.core.database.createWorkoutRepository(app)
 
-    /** Blood-ketone measurements + the ketoacidosis banner (owner request 2026-11-28). */
+    /** Blood-ketone measurements; entry + ketoacidosis banner live in «Здоровье» (owner 2026-11-30). */
     val ketones: org.universalcgm.core.database.KetoneRepository =
         org.universalcgm.core.database.createKetoneRepository(app)
 

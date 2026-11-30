@@ -24,6 +24,11 @@ data class UserSettings(
     val targetHighMgDl: Double = 180.0,
     /** Glucose chart plot height, dp (owner request 2026-11-28). 120–400. */
     val chartHeightDp: Int = 220,
+    /**
+     * Top of the glucose chart's Y axis, mg/dL (owner request 2026-11-30: «высота графика
+     * в ммоль/л или мг/дл»). Null = automatic (14 mmol/L / 250 mg/dL).
+     */
+    val chartTopMgDl: Double? = null,
 )
 
 interface SettingsRepository {
@@ -34,6 +39,8 @@ interface SettingsRepository {
     suspend fun setCsvDialect(name: String)
     suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double)
     suspend fun setChartHeight(heightDp: Int)
+    /** Null resets to the automatic Y-axis top. */
+    suspend fun setChartTop(mgDl: Double?)
 }
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -50,6 +57,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
             targetLowMgDl = p[TARGET_LOW] ?: 70.0,
             targetHighMgDl = p[TARGET_HIGH] ?: 180.0,
             chartHeightDp = (p[CHART_HEIGHT] ?: 220).coerceIn(120, 400),
+            chartTopMgDl = p[CHART_TOP]?.coerceIn(CHART_TOP_MIN_MGDL, CHART_TOP_MAX_MGDL),
         )
     }
 
@@ -80,6 +88,12 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         store.edit { it[CHART_HEIGHT] = heightDp.coerceIn(120, 400) }
     }
 
+    override suspend fun setChartTop(mgDl: Double?) {
+        store.edit {
+            if (mgDl == null) it.remove(CHART_TOP) else it[CHART_TOP] = mgDl.coerceIn(CHART_TOP_MIN_MGDL, CHART_TOP_MAX_MGDL)
+        }
+    }
+
     private companion object {
         val UNIT = stringPreferencesKey("unit")
         val DEMO = booleanPreferencesKey("demo_mode")
@@ -88,5 +102,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val TARGET_LOW = doublePreferencesKey("target_low_mgdl")
         val TARGET_HIGH = doublePreferencesKey("target_high_mgdl")
         val CHART_HEIGHT = intPreferencesKey("chart_height_dp")
+        val CHART_TOP = doublePreferencesKey("chart_top_mgdl")
     }
 }
+
+/** Allowed range of [UserSettings.chartTopMgDl]: 8–30 mmol/L ≈ 144–540 mg/dL. */
+const val CHART_TOP_MIN_MGDL = 140.0
+const val CHART_TOP_MAX_MGDL = 540.0

@@ -48,6 +48,7 @@ internal fun buildDashboardState(
         // The left edge stays anchored to the LIVE window — the tail extension must never
         // slide the view into the future (owner 2026-11-26).
         start = liveEnd.minus(i.window.duration),
+        topMgDl = i.chartTopMgDl,
     )
     // One synchronized time axis (owner request 2026-11-26): the action curves share the
     // glucose chart's domain; the tails clip at the window edge, and the full peak/end
@@ -104,7 +105,6 @@ internal fun buildDashboardState(
             i.targetHigh,
         ),
         advice = buildGlucoseAdvice(i, cgm, englishAdvice, isfMgDl),
-        ketoneAdvice = buildKetoneAdvice(i, englishAdvice),
         hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
             i.persisted.filter {
                 it.sourceType == MeasurementSource.CGM &&
@@ -191,21 +191,7 @@ private fun buildGlucoseAdvice(
         isfMgDl = isfMgDl,
         targetHighMgDl = i.targetHigh,
         insulinEndsInMinutes = insulinEndsInMinutes,
-    )
-}
-
-private fun buildKetoneAdvice(
-    i: DashboardInputs,
-    englishAdvice: Boolean,
-): org.universalcgm.core.model.GlucoseAdvice.Advice? {
-    val lastKetones = i.entries.ketones.maxByOrNull { it.at }
-    val ageMin = lastKetones?.let { Duration.between(it.at, i.now).toMinutes() }
-    return org.universalcgm.core.model.KetoneAdvice.advise(
-        ketonesMmolL = lastKetones?.valueMmolL,
-        minutesSinceKetones = ageMin,
-        glucoseMgDl = i.persisted
-            .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
-            .maxByOrNull { it.measuredAt }?.valueMgDl,
-        english = englishAdvice,
+        bolusInsulin = i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId),
+        lastBolusInsulin = lastBolus?.let { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId) },
     )
 }

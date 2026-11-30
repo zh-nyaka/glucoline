@@ -15,13 +15,19 @@ object GlucoseAdvice {
 
     data class Advice(
         val kind: Kind,
+        /** The full line (screen readers, notifications). */
         val text: String,
+        /**
+         * Meal advice only (owner 2026-11-30): minutes until eating per carb speed. The
+         * screen shows [headline] + one colored dot per speed instead of the long [text].
+         */
+        val mealWaits: Map<CarbKind, Int>? = null,
+        val headline: String? = null,
     )
 
     enum class Kind { TREAT_LOW, NO_STACKING, WAIT_TO_EAT, KETONES, NO_DATA }
 
     const val LOW_MG_DL = 70.0
-    const val FLAT_LIMIT_MG_DL = 100.0
     const val FAST_FALL_MG_DL_PER_MIN = 2.0
     const val NO_STACK_MINUTES = 180L
 
@@ -72,6 +78,10 @@ object GlucoseAdvice {
         targetHighMgDl: Double? = null,
         /** Minutes until the last active bolus finishes; null = unknown. */
         insulinEndsInMinutes: Long? = null,
+        /** The bolus insulin the user would inject now (Настройки default) — sets the wait. */
+        bolusInsulin: InsulinProfile? = null,
+        /** The insulin of the last bolus, for the «укол сделан — жди» branch. */
+        lastBolusInsulin: InsulinProfile? = null,
     ): Advice {
         if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
@@ -106,15 +116,19 @@ object GlucoseAdvice {
             } else ""
             val rate = "%.1f".format(falling)
             val equivalents = carbEquivalents(grams, english)
+            // Owner 2026-11-30: a low is treated with glucose FIRST; the meal and its
+            // bolus are planned only after glucose is back in range — no timing here.
+            val fallingEn = if (falling <= -0.5) " and falling $rate mg/dL/min" else ""
+            val fallingRu = if (falling <= -0.5) " и падает $rate мг/дл/мин" else ""
             return if (english) {
                 Advice(
                     Kind.TREAT_LOW,
-                    "Glucose ${fmt()} and falling $rate mg/dL/min — eat ${grams}g fast carbs $equivalents, recheck in $recheck min. Treat once, don't add just because$tail",
+                    "Glucose ${fmt()}$fallingEn — treat the low: ${grams}g of glucose/fast carbs $equivalents, recheck in $recheck min. Treat once, don't add just because. Plan the meal and bolus only once back in range$tail",
                 )
             } else {
                 Advice(
                     Kind.TREAT_LOW,
-                    "Глюкоза ${fmt()} и падает $rate мг/дл/мин — съешь $grams г быстрых углеводов $equivalents, перепроверь через $recheck мин. Лечи один раз, не добавляй «просто потому»$tail",
+                    "Глюкоза ${fmt()}$fallingRu — купируй гипо: $grams г глюкозы/быстрых углеводов $equivalents, перепроверь через $recheck мин. Лечи один раз, не добавляй «просто потому». Еду и укол планируй, когда вернёшься в диапазон$tail",
                 )
             }
         }
@@ -209,10 +223,8 @@ object GlucoseAdvice {
             }
         }
 
-        // System 02 — pre-bolus by the first two digits; arrows shift the wait.
-        var waitMin = g / 10
-        if (falling <= -1.0) waitMin = (waitMin * 0.6).toInt().coerceAtLeast(5)
-        if (falling >= 1.0) waitMin = (waitMin * 1.5).toInt()
+        // System 02 — pre-bolus by the first two digits; arrows shift the wait; the carb
+        // speed and the insulin's speed shift it further ([MealTiming], owner 2026-11-30).
         val fallNote = if (falling <= -1.0) {
             if (english) " (falling — shorter wait)" else " (падает — ждать короче)"
         } else ""
@@ -220,25 +232,23 @@ object GlucoseAdvice {
             if (english) " (rising — longer wait)" else " (растёт — ждать дольше)"
         } else ""
         return when {
-            g < FLAT_LIMIT_MG_DL && kotlin.math.abs(falling) < 0.5 -> if (english) {
-                Advice(Kind.WAIT_TO_EAT, "Glucose ${fmt()} and flat — bolus with the meal")
-            } else {
-                Advice(Kind.WAIT_TO_EAT, "Глюкоза ${fmt()} и ровная — укол можно вместе с едой")
-            }
             bolusMinutesAgo != null && bolusMinutesAgo < 15 -> {
-                val remaining = (waitMin - bolusMinutesAgo).coerceAtLeast(0)
-                if (english) {
-                    Advice(Kind.WAIT_TO_EAT, "Bolus done — wait ~$remaining more min before eating")
-                } else {
-                    Advice(Kind.WAIT_TO_EAT, "Укол сделан — жди ещё ~$remaining мин прежде чем есть")
-                }
+                // The 15-min minimum counts from the injection, so «remaining» may reach 0.
+                val waits = MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, lastBolusInsulin ?: bolusInsulin)
+                    .mapValues { (_, w) -> (w - bolusMinutesAgo.toInt()).coerceAtLeast(0) }
+                mealAdvice(if (english) "Bolus done — eat in:" else "Укол сделан — ешь через:", waits, english)
             }
-            else -> if (english) {
-                Advice(Kind.WAIT_TO_EAT, "Glucose ${fmt()} — bolus now, eat in ~$waitMin min$fallNote$riseNote")
-            } else {
-                Advice(Kind.WAIT_TO_EAT, "Глюкоза ${fmt()} — укол сейчас, ешь через ~$waitMin мин$fallNote$riseNote")
-            }
+            else -> mealAdvice(
+                if (english) "Glucose ${fmt()} — bolus now, eat in:$fallNote$riseNote" else "Глюкоза ${fmt()} — укол сейчас, ешь через:$fallNote$riseNote",
+                MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, bolusInsulin),
+                english,
+            )
         }
+    }
+
+    private fun mealAdvice(headline: String, waits: Map<CarbKind, Int>, english: Boolean): Advice {
+        val perKind = waits.entries.joinToString(" · ") { (k, w) -> "${k.displayLabel(english)} ${MealTiming.format(w, english)}" }
+        return Advice(Kind.WAIT_TO_EAT, "$headline $perKind", mealWaits = waits, headline = headline)
     }
 
     fun mgDlToMmol(mgDl: Double): Double = (GlucoseConversion.mgDlToMmol(mgDl) * 10).roundToInt() / 10.0

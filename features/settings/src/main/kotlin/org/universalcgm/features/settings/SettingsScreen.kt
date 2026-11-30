@@ -18,8 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.ui.ScreenScaffold
+import kotlinx.coroutines.launch
+import org.universalcgm.core.ui.FirstTimeHint
+import org.universalcgm.core.ui.PageTabs
 
 @Composable
 fun SettingsScreen(
@@ -57,6 +58,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
@@ -75,32 +77,37 @@ fun SettingsScreen(
         uri?.let { viewModel.export(it.toString()) }
     }
 
-    // Owner request 2026-11-26: three tabs — diabetes settings first, phone/system
-    // second, devices (moved from the removed bottom-nav tab) third.
+    // Owner request 2026-11-30: four tabs, each about ONE thing — diabetes (units, target,
+    // insulins), the chart (how it looks), the phone (language, export, privacy) and devices.
     var settingsTab by rememberSaveable { mutableStateOf(0) }
 
     ScreenScaffold(title = stringResource(R.string.settings_title), snackbarHostState = snackbar) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            TabRow(selectedTabIndex = settingsTab) {
+            PageTabs(
                 listOf(
-                    R.string.settings_tab_diabetes,
-                    R.string.settings_tab_phone,
-                    R.string.settings_tab_devices,
-                ).forEachIndexed { i, res ->
-                    Tab(
-                        selected = settingsTab == i,
-                        onClick = { settingsTab = i },
-                        text = { Text(stringResource(res), maxLines = 1) },
-                    )
-                }
-            }
+                    stringResource(R.string.settings_tab_diabetes),
+                    stringResource(R.string.settings_tab_chart),
+                    stringResource(R.string.settings_tab_phone),
+                    stringResource(R.string.settings_tab_devices),
+                ),
+                selected = settingsTab,
+                onSelect = { settingsTab = it },
+            )
             when (settingsTab) {
                 // Diabetes: units, target range, insulins, Libre 2 (research).
                 0 -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    researchDiabetes()
+                    FirstTimeHint("settings", stringResource(R.string.settings_hint))
+                    Section(stringResource(R.string.units_title))
+                    Column(Modifier.selectableGroup()) {
+                        RadioRow(stringResource(R.string.units_mmol), state.settings.unit == GlucoseUnit.MMOL_L) { viewModel.setUnit(GlucoseUnit.MMOL_L) }
+                        RadioRow(stringResource(R.string.units_mg), state.settings.unit == GlucoseUnit.MG_DL) { viewModel.setUnit(GlucoseUnit.MG_DL) }
+                    }
+                    HorizontalDivider()
+
+                    TargetRangeSection(state, viewModel)
                     HorizontalDivider()
 
                     if (insulinSelection != null) {
@@ -108,20 +115,29 @@ fun SettingsScreen(
                         HorizontalDivider()
                     }
 
-                    TargetRangeSection(state, viewModel)
+                    researchDiabetes()
+                }
+                // Chart: how the Home chart looks, plus what its colors mean.
+                1 -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ColorLegendSection()
                     HorizontalDivider()
 
                     ChartHeightSection(state, viewModel)
                     HorizontalDivider()
 
-                    Section(stringResource(R.string.units_title))
-                    Column(Modifier.selectableGroup()) {
-                        RadioRow(stringResource(R.string.units_mmol), state.settings.unit == GlucoseUnit.MMOL_L) { viewModel.setUnit(GlucoseUnit.MMOL_L) }
-                        RadioRow(stringResource(R.string.units_mg), state.settings.unit == GlucoseUnit.MG_DL) { viewModel.setUnit(GlucoseUnit.MG_DL) }
+                    ChartTopSection(state, viewModel)
+                    HorizontalDivider()
+
+                    if (insulinSelection != null) {
+                        Section(stringResource(R.string.chart_curves_title))
+                        MergeChartsSwitch(insulinSelection)
                     }
                 }
                 // Phone: permissions + system settings.
-                1 -> Column(
+                2 -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -157,6 +173,14 @@ fun SettingsScreen(
                     OutlinedButton(onClick = { confirmDelete = true }, enabled = state.totalCount > 0) {
                         Text(stringResource(R.string.privacy_delete_all))
                     }
+                    HorizontalDivider()
+
+                    Section(stringResource(R.string.hints_title))
+                    val hintsContext = LocalContext.current
+                    OutlinedButton(onClick = {
+                        org.universalcgm.core.ui.FirstTimeHints.resetAll(hintsContext)
+                        scope.launch { snackbar.showSnackbar(hintsContext.getString(R.string.hints_reset_done)) }
+                    }) { Text(stringResource(R.string.hints_reset)) }
                     HorizontalDivider()
 
                     Section(stringResource(R.string.about_title))

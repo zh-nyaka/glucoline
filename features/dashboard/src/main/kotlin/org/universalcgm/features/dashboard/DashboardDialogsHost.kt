@@ -17,7 +17,7 @@ import org.universalcgm.core.ui.GlucoseFormat
 
 /**
  * The dashboard's recording dialogs, shown from the main screen's state flags:
- * insulin, basal-test result, workout, ketones, meals. Pure invocation wiring —
+ * insulin, basal-test result, workout, meals. Pure invocation wiring —
  * the dialogs themselves live in their own files.
  */
 /** Which kind of injection the dialog was opened for. */
@@ -28,7 +28,6 @@ internal fun DashboardDialogsHost(
     viewModel: DashboardViewModel,
     insulinDialog: androidx.compose.runtime.MutableState<InsulinDialogRequest?>,
     workoutDialog: androidx.compose.runtime.MutableState<Boolean>,
-    ketoneDialog: androidx.compose.runtime.MutableState<Boolean>,
     carbDialog: androidx.compose.runtime.MutableState<Boolean>,
     basalTestResult: androidx.compose.runtime.MutableState<org.universalcgm.core.model.BasalRateTest.Result?>,
     state: DashboardUiState?,
@@ -83,19 +82,11 @@ internal fun DashboardDialogsHost(
             onDismiss = { workoutDialog.value = false },
         )
     }
-    if (ketoneDialog.value) {
-        KetoneDialog(
-            onSave = { value, at ->
-                viewModel.addKetoneMeasurement(value, at)
-                ketoneDialog.value = false
-            },
-            onDismiss = { ketoneDialog.value = false },
-        )
-    }
     if (carbDialog.value) {
         val dialogContext2 = androidx.compose.ui.platform.LocalContext.current
         CarbDialog(
             carbRatio = viewModel.carbRatioEstimate(),
+            mealWaits = state?.advice?.mealWaits,
             onSave = { carbs, kind, foodName, at, protein, fat ->
                 viewModel.addCarbMeal(carbs, kind, foodName, at, protein, fat)
                 carbDialog.value = false

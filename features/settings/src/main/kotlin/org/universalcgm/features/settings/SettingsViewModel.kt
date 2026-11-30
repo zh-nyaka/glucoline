@@ -92,6 +92,11 @@ class SettingsViewModel(
         settings.setChartHeight(heightDp)
     }
 
+    /** Glucose chart Y-axis top, mg/dL; null = automatic (owner request 2026-11-30). */
+    fun setChartTop(mgDl: Double?) = launch {
+        settings.setChartTop(mgDl)
+    }
+
     fun setDialect(dialect: CsvDialect) = launch { settings.setCsvDialect(dialect.name) }
 
     fun setRange(from: LocalDate = range.value.from, to: LocalDate = range.value.to) {
