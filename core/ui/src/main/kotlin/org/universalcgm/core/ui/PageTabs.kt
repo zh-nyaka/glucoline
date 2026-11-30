@@ -16,6 +16,9 @@ import androidx.compose.ui.unit.dp
 /** Horizontal padding of one tab label — labels never touch the slot or screen edge. */
 private val TabLabelPadding = 8.dp
 
+/** Inset of the whole strip from the screen edges. */
+private val StripInset = 8.dp
+
 /**
  * The one tab strip every page and dialog uses (owner request 2026-11-30: «разделение на
  * страницы и табы понятно»): short single-line names in the Material tab style
@@ -32,7 +35,9 @@ fun PageTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val index = selected.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     val style = MaterialTheme.typography.labelLarge
     if (labels.size <= 3) {
-        BoxWithConstraints {
+        // The strip itself is inset too, so the outer labels and the indicator keep clear
+        // of the screen edge («ничего не должно упираться в край экрана»).
+        BoxWithConstraints(Modifier.padding(horizontal = StripInset)) {
             val slot = maxWidth / labels.size.coerceAtLeast(1) - TabLabelPadding * 2
             val size = uniformLabelSize(labels, slot, style, minSp = 11, maxSp = style.fontSize.value.toInt())
             TabRow(selectedTabIndex = index, containerColor = Color.Transparent) {
@@ -51,7 +56,12 @@ fun PageTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             }
         }
     } else {
-        ScrollableTabRow(selectedTabIndex = index, edgePadding = 8.dp, containerColor = Color.Transparent) {
+        ScrollableTabRow(
+            selectedTabIndex = index,
+            modifier = Modifier.padding(horizontal = StripInset),
+            edgePadding = 0.dp,
+            containerColor = Color.Transparent,
+        ) {
             labels.forEachIndexed { i, label ->
                 Tab(
                     selected = index == i,

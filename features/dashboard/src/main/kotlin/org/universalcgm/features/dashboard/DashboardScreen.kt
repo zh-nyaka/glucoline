@@ -142,6 +142,8 @@ fun DashboardScreen(
                 // Owner request 2026-11-26: workout, food and basal test side by side.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { workoutDialog.value = true }, modifier = Modifier.weight(1f)) {
+                        // Same dot as the workout filter in Журнал and the chart legend.
+                        ButtonDot(MaterialTheme.colorScheme.tertiary)
                         Text(
                             stringResource(R.string.workout_add_button),
                             style = MaterialTheme.typography.labelLarge,
