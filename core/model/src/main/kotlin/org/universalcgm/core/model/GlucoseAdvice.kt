@@ -88,8 +88,7 @@ object GlucoseAdvice {
         }
         val g = glucoseMgDl.roundToInt()
         val falling = trendMgDlPerMin ?: 0.0
-        fun fmt(): String =
-            if (displayMmolL) mgDlToMmol(glucoseMgDl).toString() else g.toString()
+        fun fmt(): String = if (displayMmolL) num(mgDlToMmol(glucoseMgDl), english) else g.toString()
 
         // System 05 — treat the ARROW, not the habit.
         if (g < LOW_MG_DL || falling <= -FAST_FALL_MG_DL_PER_MIN) {
@@ -143,15 +142,19 @@ object GlucoseAdvice {
             val excessMgDl = g - targetHigh
             if (expectedDropMgDl >= excessMgDl) {
                 val unitsStr = if (iobUnits == iobUnits.toInt().toDouble()) "${iobUnits.toInt()}" else "%.1f".format(iobUnits)
+                // The drop TO THE NORM — the excess above target, the SAME number the
+                // calculator's «Коррекция» shows as «чтобы снизить на …» (owner report
+                // 2026-11-30: «в советах миллимоли неправильно считает» — this used to print
+                // the full IOB drop, a bigger number, under a «до нормы» label).
                 val dropRu = if (displayMmolL) {
-                    "${mgDlToMmol(expectedDropMgDl)} ммоль/л"
+                    "−${num(mgDlToMmol(excessMgDl), english)} ммоль/л"
                 } else {
-                    "≈${expectedDropMgDl.roundToInt()} мг/дл"
+                    "−${excessMgDl.roundToInt()} мг/дл"
                 }
                 val dropEn = if (displayMmolL) {
-                    "${mgDlToMmol(expectedDropMgDl)} mmol/L"
+                    "−${num(mgDlToMmol(excessMgDl), english)} mmol/L"
                 } else {
-                    "≈${expectedDropMgDl.roundToInt()} mg/dL"
+                    "−${excessMgDl.roundToInt()} mg/dL"
                 }
                 val waitNote = insulinEndsInMinutes?.takeIf { it > 0 }?.let { mins ->
                     val h = mins / 60
@@ -166,12 +169,12 @@ object GlucoseAdvice {
                 return if (english) {
                     Advice(
                         Kind.NO_STACKING,
-                        "Glucose ${fmt()} but ~$unitsStr U of insulin is still on board — enough to bring it down to target (−$dropEn). Wait${waitNote ?: ""}, don't add more insulin",
+                        "Glucose ${fmt()} but ~$unitsStr U of insulin is still on board — enough to bring it down to target ($dropEn). Wait${waitNote ?: ""}, don't add more insulin",
                     )
                 } else {
                     Advice(
                         Kind.NO_STACKING,
-                        "Глюкоза ${fmt()}, но на борту ещё ≈$unitsStr ЕД инсулина — этого хватит, чтобы снизить до нормы (−$dropRu). Подожди${waitNote ?: ""}, не добавляй",
+                        "Глюкоза ${fmt()}, но на борту ещё ≈$unitsStr ЕД инсулина — этого хватит, чтобы снизить до нормы ($dropRu). Подожди${waitNote ?: ""}, не добавляй",
                     )
                 }
             }
@@ -254,4 +257,14 @@ object GlucoseAdvice {
     fun mgDlToMmol(mgDl: Double): Double = (GlucoseConversion.mgDlToMmol(mgDl) * 10).roundToInt() / 10.0
 
     fun mmolToMgDl(mmolL: Double): Double = GlucoseConversion.mmolToMgDl(mmolL)
+
+    /**
+     * One decimal, locale-consistent with the rest of the UI: a comma in the Russian
+     * text, a dot in the English one (the calculator's [org.universalcgm.core.ui.GlucoseFormat]
+     * prints the same way — owner report 2026-11-30).
+     */
+    private fun num(value: Double, english: Boolean): String {
+        val s = String.format(java.util.Locale.ROOT, "%.1f", value)
+        return if (english) s else s.replace('.', ',')
+    }
 }

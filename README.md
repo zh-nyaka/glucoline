@@ -27,6 +27,10 @@ calibration (no vendor algorithm), marked **не проверено**. Calibrati
 you still see values — computed by a documented placeholder scale and marked **не
 откалибровано (приблизительно)**. The fit is anchored at the newest calibration pair (2026-11-30):
 right after entering a meter value the display shows it, older pairs only shape the slope.
+Calibration pairs belong to ONE physical sensor (owner rule 2026-11-30): raw scales differ per
+sensor, so a sensor change — a different UID on the NFC enable/scan, or the stream's sensor
+minute going backwards — drops the previous sensor's pairs; the next meter reading starts the
+new sensor's calibration.
 Display units follow the app setting (mmol/L by default).
 
 ⚠️ Enabling streaming **permanently breaks LibreLink alarms for that sensor** — use only spare

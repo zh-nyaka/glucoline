@@ -79,12 +79,30 @@ class GlucoseAdviceTest {
         assertTrue("2 ЕД" in a.text, a.text)
         assertTrue("Подожди" in a.text, a.text)
         assertTrue("не добавляй" in a.text, a.text)
+        // The parenthetical shows the drop TO the norm — the excess above target, the
+        // SAME number the calculator's «Коррекция» shows as «чтобы снизить на …» — not
+        // the full IOB drop (owner report 2026-11-30: «в советах миллимоли неправильно
+        // считает»). 220 − 180 = 40 mg/dL = 2,2 mmol/L, comma-separated.
+        assertTrue("(−2,2 ммоль/л)" in a.text, a.text)
         val en = GlucoseAdvice.advise(
             220.0, 0.0, 1, bolusMinutesAgo = 40, bolusPeaked = false,
             iobUnits = 2.0, isfMgDl = 60.0, targetHighMgDl = 180.0, insulinEndsInMinutes = 320,
             english = true,
         )
         assertTrue("don't add more insulin" in en.text, en.text)
+        assertTrue("(−2.2 mmol/L)" in en.text, en.text)
+    }
+
+    @Test
+    fun `iob wait text follows the display unit`() {
+        // mg/dL display: the drop to the norm is printed in mg/dL, 220 − 180 = 40.
+        val a = GlucoseAdvice.advise(
+            220.0, 0.0, 1, bolusMinutesAgo = 40, bolusPeaked = false,
+            iobUnits = 2.0, isfMgDl = 60.0, targetHighMgDl = 180.0,
+            displayMmolL = false,
+        )
+        assertTrue("(−40 мг/дл)" in a.text, a.text)
+        assertTrue("220" in a.text, a.text)
     }
 
     @Test

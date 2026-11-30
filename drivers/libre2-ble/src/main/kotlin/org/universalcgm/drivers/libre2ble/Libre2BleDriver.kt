@@ -28,6 +28,11 @@ import java.util.ArrayDeque
  * raw ADC → glucose **only** through the user's finger-stick calibration ([RawCalibration]);
  * no Abbott conversion algorithm is used.
  *
+ * Calibration pairs belong to ONE physical sensor (owner rule 2026-11-30: «если датчик
+ * менялся, то прошлые калибровки к нему не относятся»): a replaced sensor's raw scale is
+ * different, so every sensor identification — NFC enable, NFC scan, or a stream minute
+ * regression — drops the previous sensor's pairs.
+ *
  * Facade over single-purpose collaborators ([SRP]): [StreamSessionLoop] (reconnect cadence),
  * [StreamFrameHandler] (frames), [SensorReadingPipeline] (raw → readings, shared with the
  * NFC path, [DRY]), [NfcGlucoseReader], [DriverCalibration], [TrendEstimator],
@@ -46,8 +51,8 @@ class Libre2BleDriver(
     private val clock: Clock,
     private val random: SecureRandom = SecureRandom(),
     private val historyWindow: Duration = Duration.ofHours(24),
-    /** Called with the current pairs whenever a calibration pair is added; persist them. */
-    private val calibrationSink: ((List<RawCalibration.CalibrationPair>) -> Unit)? = null,
+    /** Called with the sensor UID and the current pairs whenever they change; persist them. */
+    private val calibrationSink: ((ByteArray?, List<RawCalibration.CalibrationPair>) -> Unit)? = null,
     private val alarmEngine: AlarmEngine = AlarmEngine(),
     /** Research builds pass the diagnostic log so stream state lands in the exportable report. */
     private val logSink: org.universalcgm.core.model.DiagnosticSink? = null,
@@ -101,6 +106,7 @@ class Libre2BleDriver(
         calibration = calibrationStore.provider(),
         logger = logger,
         onSensorExpired = { streamJob?.cancel() },
+        onSensorReplaced = { onStreamSensorReplaced() },
     )
     private val sessionLoop = StreamSessionLoop(
         streamSource = streamSource,
@@ -160,6 +166,13 @@ class Libre2BleDriver(
     ): Gen2NfcSession.EnableResult {
         val result = Gen2NfcSession(transceive, random).enableStreaming(uid)
         if (result is Gen2NfcSession.EnableResult.Success) {
+            // A replaced sensor starts a NEW raw scale and a NEW minute timeline: drop the
+            // previous sensor's calibration pairs (owner rule 2026-11-30) and re-anchor the
+            // stream epoch, so frames are stamped on the new sensor's clock.
+            if (calibrationStore.onSensor(uid)) {
+                frameHandler.resetEpoch()
+                status.value = status.value.copy(calibration = calibrationStore.current)
+            }
             store.save(
                 SensorProvisioning(
                     uid = uid.copyOf(),
@@ -176,8 +189,14 @@ class Libre2BleDriver(
     val provisioned: Boolean get() = store.load() != null
 
     /** Reads the sensor's FRAM over NFC right now — see [NfcGlucoseReader]. */
-    fun readNfcNow(uid: ByteArray, transceive: (ByteArray) -> ByteArray?): NfcScanOutcome =
-        nfcReader.read(uid, transceive)
+    fun readNfcNow(uid: ByteArray, transceive: (ByteArray) -> ByteArray?): NfcScanOutcome {
+        // The scanned sensor's raw scale is the one the estimate must use: a different UID
+        // than the stored pairs belong to (owner rule 2026-11-30) drops them first.
+        if (calibrationStore.onSensor(uid)) {
+            status.value = status.value.copy(calibration = calibrationStore.current)
+        }
+        return nfcReader.read(uid, transceive)
+    }
 
     /** The stored provisioning record, if any (for UI display of the enable time). */
     fun provisioningSnapshot(): SensorProvisioning? = store.load()
@@ -221,15 +240,43 @@ class Libre2BleDriver(
 
     fun addCalibrationPair(rawAdc: Int, meterMgDl: Double, sensorMinute: Int?) {
         val minute = sensorMinute ?: status.value.sensorMinute ?: 0
+        // The pair joins the CURRENT sensor: when the store has no tag yet (e.g. the
+        // previous sensor's pairs were dropped at restore), adopt the provisioned UID so
+        // the very first pair of the new sensor is already attributed to it.
+        if (calibrationStore.sensorUid == null && calibrationStore.current.pairs().isEmpty()) {
+            store.load()?.uid?.let(calibrationStore::onSensor)
+        }
         calibrationStore.addPair(rawAdc, meterMgDl, minute)
         status.value = status.value.copy(calibration = calibrationStore.current)
     }
 
-    /** Restores persisted calibration pairs (e.g. after a process restart) — newest kept. */
-    fun restoreCalibration(pairs: List<RawCalibration.CalibrationPair>) {
-        if (pairs.isEmpty()) return
-        calibrationStore.restore(pairs)
+    /**
+     * Restores persisted calibration pairs (e.g. after a process restart) — but ONLY the
+     * pairs of the provisioned sensor (owner rule 2026-11-30: «если датчик менялся, то
+     * прошлые калибровки к нему не относятся»). Untagged pairs (pre-2026-11-30 format,
+     * possibly mixed across sensors) and pairs of another sensor are dropped with a log
+     * event instead of being applied.
+     *
+     * @return true when the pairs were restored, false when they were dropped.
+     */
+    fun restoreCalibration(sensorUid: ByteArray?, pairs: List<RawCalibration.CalibrationPair>): Boolean {
+        if (pairs.isEmpty()) return false
+        val provisioningUid = store.load()?.uid
+        val foreign = sensorUid == null ||
+            (provisioningUid != null && !sensorUid.contentEquals(provisioningUid))
+        if (foreign) {
+            logger.info(
+                "ble.calibration_restore_dropped",
+                mapOf(
+                    "pairs" to pairs.size.toString(),
+                    "reason" to if (sensorUid == null) "untagged" else "sensor_changed",
+                ),
+            )
+            return false
+        }
+        calibrationStore.restore(sensorUid, pairs)
         status.value = status.value.copy(calibration = calibrationStore.current)
+        return true
     }
 
     fun clearCalibration() {
@@ -238,6 +285,12 @@ class Libre2BleDriver(
     }
 
     fun calibrationPairs(): List<RawCalibration.CalibrationPair> = calibrationStore.current.pairs()
+
+    /** A stream-detected sensor replacement: the old sensor's pairs no longer apply. */
+    private fun onStreamSensorReplaced() {
+        calibrationStore.dropForSensorChange()
+        status.value = status.value.copy(calibration = calibrationStore.current)
+    }
 
     companion object {
         const val DRIVER_ID = "libre2-ble-research"

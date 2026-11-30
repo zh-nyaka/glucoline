@@ -16,6 +16,9 @@ internal object ResearchPrefs {
     const val KEY_STREAM_ACTIVE = "stream_active"
     const val KEY_POLL_MINUTES = "poll_minutes"
     const val KEY_CALIBRATION = "calibration_pairs"
+
+    /** NFC UID of the sensor the calibration pairs belong to (base64). */
+    const val KEY_CALIBRATION_SENSOR = "calibration_sensor_uid"
     const val KEY_ALARM_ENABLED = "alarm_enabled"
     const val KEY_ALARM_LOW = "alarm_low"
     const val KEY_ALARM_HIGH = "alarm_high"

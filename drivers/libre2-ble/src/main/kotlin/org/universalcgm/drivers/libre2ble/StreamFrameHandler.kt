@@ -21,18 +21,42 @@ internal class StreamFrameHandler(
     private val calibration: () -> RawCalibration,
     private val logger: DriverEventLogger,
     private val onSensorExpired: () -> Unit,
+    /**
+     * Fires when the frame's sensor minute goes BACKWARDS: the counter only grows on one
+     * physical sensor, so a large drop means the stream now comes from a replaced sensor.
+     * The driver drops the previous sensor's calibration pairs (owner rule 2026-11-30).
+     */
+    private val onSensorReplaced: () -> Unit,
 ) {
     /** Sensor-age anchor: the arrival instant of a frame whose sensor minute is known. */
     private var epoch: Instant? = null
 
-    /** Drops the anchor on «Забыть датчик»: a new sensor re-anchors on its first frame. */
+    /** Sensor minute of the last accepted frame; frames only, never NFC reads. */
+    private var lastFrameMinute: Int? = null
+
+    /** Drops the anchors on «Забыть датчик»: a new sensor re-anchors on its first frame. */
     fun resetEpoch() {
         epoch = null
+        lastFrameMinute = null
     }
 
     fun accept(frame: BleFrame) {
         val now = clock.instant()
         if (epoch == null) epoch = now.minus(Duration.ofMinutes(frame.sensorMinute.toLong()))
+        val previousMinute = lastFrameMinute
+        lastFrameMinute = frame.sensorMinute
+        if (previousMinute != null && frame.sensorMinute < previousMinute - REGRESSION_TOLERANCE_MINUTES) {
+            // Owner rule 2026-11-30 («если датчик менялся, то прошлые калибровки к нему не
+            // относятся»): a new sensor restarts its minute counter near zero, while the
+            // replaced one was deep into wear — the drop is unmistakable. Re-anchor the
+            // timeline to the new sensor and drop the old sensor's calibration.
+            logger.warning(
+                "ble.sensor_minute_regressed",
+                mapOf("from" to previousMinute.toString(), "to" to frame.sensorMinute.toString()),
+            )
+            onSensorReplaced()
+            epoch = now.minus(Duration.ofMinutes(frame.sensorMinute.toLong()))
+        }
         status.value = status.value.copy(
             lastFrameAt = now,
             sensorMinute = frame.sensorMinute,
@@ -84,6 +108,13 @@ internal class StreamFrameHandler(
 
     private companion object {
         const val FRAME_STATS_EVERY = 30L
+
+        /**
+         * Minutes the frame minute may "lose" without counting as a sensor replacement:
+         * retransmitted or replayed frames repeat the same minute; a real replacement
+         * (fresh sensor, minute ≤ warm-up) regresses by hundreds.
+         */
+        const val REGRESSION_TOLERANCE_MINUTES = 2
     }
 }
 

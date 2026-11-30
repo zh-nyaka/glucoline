@@ -13,13 +13,16 @@ import org.universalcgm.drivers.api.CheckStatus
 import org.universalcgm.drivers.api.DriverResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
  * The driver's NFC and calibration behaviours: the instant scan, the trend arrow, the
- * self-diagnosis report, and the persistence of calibration pairs across a process restart
- * (the 2026-11-30 restore fix). Stream/lifecycle tests live in [Libre2BleDriverTest].
+ * self-diagnosis report, the persistence of calibration pairs across a process restart
+ * (the 2026-11-30 restore fix), and the 2026-11-30 owner rule «если датчик менялся, то
+ * прошлые калибровки к нему не относятся» — pairs belong to ONE physical sensor.
+ * Stream/lifecycle tests live in [Libre2BleDriverTest].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Libre2BleNfcCalibrationTest {
@@ -114,17 +117,20 @@ class Libre2BleNfcCalibrationTest {
     fun `calibration pairs survive via sink and restore`() = runTest {
         val store = InMemorySensorProvisioningStore()
         store.save(provisionedSensor)
-        val saved = mutableListOf<List<RawCalibrationPair>>()
+        val saved = mutableListOf<Pair<ByteArray?, List<RawCalibrationPair>>>()
         val first = Libre2BleDriver(
             FakeSource(), store, this, FixedClock(),
-            calibrationSink = { saved.add(it) },
+            calibrationSink = { uid, pairs -> saved.add(uid to pairs) },
         )
+        // A sensor contact tags the pairs: the scan of the provisioned sensor.
+        first.readNfcNow(provisionedSensor.uid, simulatedSensorTransceive())
         first.addCalibrationPair(rawAdc = 8000, meterMgDl = 160.0, sensorMinute = 100)
         first.addCalibrationPair(rawAdc = 4000, meterMgDl = 80.0, sensorMinute = 101)
 
         // "Process restart": a new driver restores what the sink persisted.
         val second = Libre2BleDriver(FakeSource(), store, this, FixedClock())
-        second.restoreCalibration(saved.last())
+        val (persistedUid, persistedPairs) = saved.last()
+        second.restoreCalibration(persistedUid, persistedPairs)
 
         val estimate = second.streamStatus.value.calibration!!.estimate(6000)
         assertEquals(2, estimate.calibrationCount)
@@ -138,7 +144,7 @@ class Libre2BleNfcCalibrationTest {
         val saved = mutableListOf<List<RawCalibrationPair>>()
         val driver = Libre2BleDriver(
             FakeSource(), store, this, FixedClock(),
-            calibrationSink = { saved.add(it) },
+            calibrationSink = { _, pairs -> saved.add(pairs) },
         )
         for (minute in 1..5) {
             driver.addCalibrationPair(rawAdc = 1000 + minute, meterMgDl = 100.0 + minute, sensorMinute = minute)
@@ -150,7 +156,7 @@ class Libre2BleNfcCalibrationTest {
         // "Process death": a fresh driver restores what was persisted. The old code kept
         // the OLDEST take(MAX_PAIRS) and dropped the freshest calibrations.
         val restarted = Libre2BleDriver(FakeSource(), store, this, FixedClock())
-        restarted.restoreCalibration(persisted)
+        restarted.restoreCalibration(provisionedSensor.uid, persisted)
         val pairs = restarted.calibrationPairs()
         assertEquals(RawCalibration.MAX_PAIRS, pairs.size)
         // The NEWEST pair survived and anchors the fit: its raw reproduces its meter value.
@@ -160,6 +166,91 @@ class Libre2BleNfcCalibrationTest {
             restarted.streamStatus.value.calibration!!.estimate(newest.rawAdc).mgDl,
             1e-9,
         )
+    }
+
+    // ---------------------------------------------------------- sensor replacement (owner 2026-11-30)
+
+    @Test
+    fun `scanning a REPLACED sensor drops the old sensor's pairs (owner rule 2026-11-30)`() = runTest {
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        val saved = mutableListOf<List<RawCalibrationPair>>()
+        val driver = Libre2BleDriver(
+            FakeSource(), store, this, FixedClock(),
+            calibrationSink = { _, pairs -> saved.add(pairs) },
+        )
+        driver.readNfcNow(provisionedSensor.uid, simulatedSensorTransceive())
+        driver.addCalibrationPair(rawAdc = 8000, meterMgDl = 160.0, sensorMinute = 100)
+        assertEquals(1, driver.calibrationPairs().size)
+
+        // The replaced sensor is scanned: different UID → the pairs do not apply to it.
+        val outcome = driver.readNfcNow(replacementSensorUid, simulatedSensorTransceive(replacementSensorUid))
+
+        assertTrue(driver.calibrationPairs().isEmpty(), "old sensor's pairs must be dropped")
+        // The wipe is persisted: after a restart nothing of the old sensor comes back.
+        assertTrue(saved.isNotEmpty() && saved.last().isEmpty())
+        // The new sensor's value is provisional (placeholder scale) until re-calibrated.
+        val success = assertIs<NfcScanOutcome.Success>(outcome)
+        assertTrue(success.provisional)
+        assertTrue(driver.streamStatus.value.calibration!!.estimate(1000).provisional)
+    }
+
+    @Test
+    fun `restoring another sensor's pairs drops them - the owner's 2026-11-30 report`() = runTest {
+        // The exact device state behind "какие огромные отличия от глюкометра": pairs from
+        // a previous sensor (large minutes) while the stream/provisioning is the NEW one.
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        val driver = Libre2BleDriver(FakeSource(), store, this, FixedClock())
+
+        val oldSensorPairs = listOf(
+            RawCalibrationPair(1505, 162.1638, sensorMinute = 18183),
+            RawCalibrationPair(1246, 170.0, sensorMinute = 17254),
+        )
+        val restored = driver.restoreCalibration(replacementSensorUid, oldSensorPairs)
+
+        assertFalse(restored)
+        assertTrue(driver.calibrationPairs().isEmpty())
+        // Untagged (pre-2026-11-30 format) pairs are dropped the same way.
+        assertFalse(driver.restoreCalibration(null, oldSensorPairs))
+        assertTrue(driver.calibrationPairs().isEmpty())
+        // Same-sensor pairs still restore.
+        assertTrue(driver.restoreCalibration(provisionedSensor.uid, oldSensorPairs))
+        assertEquals(2, driver.calibrationPairs().size)
+    }
+
+    @Test
+    fun `a frame minute regression means a replaced sensor - pairs are dropped`() = runTest {
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        val source = FakeSource()
+        source.events = kotlinx.coroutines.flow.flow {
+            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 18615, currentAdc = 0x1F40)))
+            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 18616, currentAdc = 0x1F40)))
+            // The replacement sensor restarts its minute counter near warm-up.
+            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 60, currentAdc = 0x04B0)))
+            awaitCancellation()
+        }
+        val driver = Libre2BleDriver(source, store, this, FixedClock())
+        driver.restoreCalibration(
+            provisionedSensor.uid,
+            listOf(RawCalibrationPair(8000, 160.0, sensorMinute = 100)),
+        )
+        assertEquals(1, driver.calibrationPairs().size)
+
+        driver.start()
+        advanceUntilIdle()
+
+        assertTrue(driver.calibrationPairs().isEmpty(), "regression must drop the old sensor's pairs")
+        // And the new sensor's frames are stamped on ITS timeline: minute 60 ≈ the fixed
+        // clock, not the previous sensor's epoch (2026-11-25 minus 18615 minutes).
+        val history = assertIs<DriverResult.Success<List<Measurement>>>(driver.readHistory())
+        val newest = history.value.last()
+        val ageMinutes = java.time.Duration.between(newest.measuredAt, FixedClock().instant()).toMinutes()
+        assertTrue(ageMinutes in 0..10, "measuredAt must be re-anchored to the new sensor, was ${newest.measuredAt}")
+        // The estimate is provisional now: raw 1200 → 120 mg/dL placeholder scale.
+        assertEquals(120.0, newest.valueMgDl, 1e-9)
+        driver.stop()
     }
 }
 

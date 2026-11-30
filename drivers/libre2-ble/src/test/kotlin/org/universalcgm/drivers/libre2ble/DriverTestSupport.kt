@@ -67,8 +67,10 @@ private fun writeDriverRecord(plain: ByteArray, index: Int, adc: Int) {
     plain[off + 3] = ((bits ushr 24) and 0xFF).toByte()
 }
 
-internal fun simulatedSensorTransceive(): (ByteArray) -> ByteArray? {
-    val uid = provisionedSensor.uid
+/** A second sensor UID: a REPLACEMENT sensor for the calibration tests. */
+internal val replacementSensorUid = bytes(0xAB, 0xCD, 0xEF, 0x01, 0x23, 0x45, 0x07, 0xE0)
+
+internal fun simulatedSensorTransceive(uid: ByteArray = provisionedSensor.uid): (ByteArray) -> ByteArray? {
     val rootSlot = 1
     val sensorRandom = bytes(0x5F, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06)
     val counterBytes = bytes(0x01, 0x02, 0x03, 0x04)

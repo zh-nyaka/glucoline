@@ -143,7 +143,11 @@ APK has no gen2 code and no `BLUETOOTH_CONNECT` permission, verified in the buil
    optional (owner decision 2026-11-25): without pairs, a documented placeholder scale
    produces provisional values marked `QualityStatus.UNCALIBRATED` — they are charted and
    visible, but never alarm-worthy; calibrated values are `QualityStatus.UNVERIFIED`, no
-   trend arrows.
+   trend arrows. Since 2026-11-30 the pairs are **per-sensor** (owner rule: «если датчик
+   менялся, то прошлые калибровки к нему не относятся»): sensor minutes are only comparable
+   within one sensor's lifetime, so every pair carries the sensor's NFC UID, and a sensor
+   change (UID mismatch or a minute regression on the stream) drops the list — the very
+   thing that made a replaced sensor show values from the previous sensor's calibration.
 
 Driver: `Libre2BleDriver` (`libre2-ble-research`, EXPERIMENTAL, BLE_STREAM + HISTORY + ALERTS). The
 `DriverRegistry` gained an explicit, documented research exception (`researchMode`) allowing
