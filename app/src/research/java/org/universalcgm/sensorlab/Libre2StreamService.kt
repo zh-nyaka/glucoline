@@ -37,8 +37,14 @@ import java.time.Duration
  *   foreground-service starts from BOOT_COMPLETED; exempt the app from battery
  *   optimisation if it does not come back).
  *
- * This is NOT an alarm system: it never makes noise, never wakes the user. See
- * docs/PROTOCOL_RESEARCH.md for why alarms remain out of scope.
+ * Alarms (owner request 2026-11-30, «прям как будильник»): threshold breaches ring with a
+ * looping ALARM-stream melody plus repeating strong vibration until the user dismisses
+ * them — tap, swipe of the notification, or its «Отключить сигнал» button; all three work
+ * from the locked screen (owner decision 2026-11-30: no full-screen page, the screen is
+ * not lit). Everything the app plays itself ([AlarmRinger], Juggluco's recipe) rather than
+ * relying on channel sound, which OEM builds treat too differently. Still research best
+ * effort: the process must be alive to ring (a killed process is restarted by the system,
+ * and the next out-of-range value re-raises within a minute). See docs/KNOWN_LIMITATIONS.md.
  */
 class Libre2StreamService : Service() {
 
@@ -66,6 +72,9 @@ class Libre2StreamService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_ALARM_ACK -> {
+                // Legacy dismissal path (the new notifications dismiss through
+                // AlarmAckReceiver, which also works from a locked screen).
+                AlarmRinger.stopAll()
                 getSystemService(NotificationManager::class.java).cancel(ALARM_NOTIFICATION_ID)
                 return START_STICKY
             }
@@ -109,6 +118,9 @@ class Libre2StreamService : Service() {
     override fun onDestroy() {
         serviceScope.cancel()
         releaseWakeLock()
+        // The service going down (stream stopped, reboot) ends the ringing too: an alarm
+        // with nobody producing values must not ring forever.
+        AlarmRinger.stopAll()
         super.onDestroy()
     }
 
@@ -218,6 +230,8 @@ class Libre2StreamService : Service() {
                         }
                     } else {
                         manager.cancel(SIGNAL_LOSS_NOTIFICATION_ID)
+                        // Fresh data: the loss alarm stops ringing on its own.
+                        AlarmRinger.stop("loss")
                     }
                 }
                 // Digit-state transitions, logged once per change: the next diagnostic
@@ -261,11 +275,24 @@ class Libre2StreamService : Service() {
         }
     }
 
-    /** Alarms: LOW is insistent (sound repeats until acknowledged), HIGH is a single loud one. */
+    /**
+     * Alarms (owner request 2026-11-30: «прям как будильник»): LOW and HIGH both ring the
+     * same way — looping melody + strong repeating vibration. The ringing continues until
+     * the user dismisses it (tap / swipe / button — see [AlarmAckReceiver]) or the values
+     * are back in range for [AlarmEngine]'s re-arm delay.
+     */
     private fun postAlarm(event: AlarmEngine.AlarmEvent) {
         val manager = getSystemService(NotificationManager::class.java)
         when (event) {
-            is AlarmEngine.AlarmEvent.ReArmed -> manager.cancel(ALARM_NOTIFICATION_ID)
+            is AlarmEngine.AlarmEvent.ReArmed -> {
+                manager.cancel(ALARM_NOTIFICATION_ID)
+                AlarmRinger.stop("low")
+                AlarmRinger.stop("high")
+                logAlarmEvent(
+                    "ble.alarm_stopped_in_range", org.universalcgm.core.model.DiagnosticSeverity.INFO,
+                    mapOf("value_mgdl" to event.valueMgDl.toInt().toString()),
+                )
+            }
             is AlarmEngine.AlarmEvent.Raised, is AlarmEngine.AlarmEvent.Refired -> {
                 val kind: AlarmEngine.AlarmKind
                 val value: Double
@@ -279,10 +306,8 @@ class Libre2StreamService : Service() {
                     }
                     is AlarmEngine.AlarmEvent.ReArmed -> return
                 }
+                val suffix = if (kind == AlarmEngine.AlarmKind.LOW) "low" else "high"
                 val titleRes = if (kind == AlarmEngine.AlarmKind.LOW) R.string.ble_alarm_low_title else R.string.ble_alarm_high_title
-                // Owner request 2026-11-26: low and high ring on their own channels, each
-                // with its own melody from Настройки.
-                val channelId = if (kind == AlarmEngine.AlarmKind.LOW) "libre2_alarm_low" else "libre2_alarm_high"
                 val driver = FlavorBle.driver((application as UniversalCgmApplication).container)
                 val provisionalSuffix = if (driver.streamStatus.value.estimateProvisional) {
                     getString(R.string.ble_alarm_provisional)
@@ -292,38 +317,71 @@ class Libre2StreamService : Service() {
                 // Owner rule (2026-11-25): every displayed value follows the app unit
                 // (mmol/L unless mg/dL is chosen in settings) — nothing is hardcoded.
                 val alarmValue = GlucoseFormat.value(value, displayUnit)
-                val builder = Notification.Builder(this, channelId)
+                val builder = Notification.Builder(this, "libre2_alarm_$suffix")
                     // The clock slot always shows the VALUE (owner request 2026-11-25), even
                     // during an alarm — the number is the icon, like Juggluco does.
                     .setSmallIcon(glucoseIcon(iconText(value)))
                     .setContentTitle(getString(titleRes))
                     .setContentText(getString(R.string.ble_alarm_text, alarmValue, unitSuffix()) + provisionalSuffix)
-                    .setOnlyAlertOnce(refired)
                     .setCategory(Notification.CATEGORY_ALARM)
                     .setPriority(Notification.PRIORITY_MAX)
-                    .setContentIntent(acknowledgeIntent())
+                    .setContentIntent(acknowledgeIntent(1, "notification_tap"))
+                    // Swipe = dismissal (owner request 2026-11-30: «смахнуть на
+                    // заблокированном экране тоже считается»).
+                    .setDeleteIntent(acknowledgeIntent(3, "notification_swipe"))
                     .setAutoCancel(true)
-                if (kind == AlarmEngine.AlarmKind.LOW) {
-                    // Repeat the sound roughly every minute until the user reacts.
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        builder.setFlag(Notification.FLAG_INSISTENT, true)
-                    }
-                }
-                val alarm = builder.build()
-                if (kind == AlarmEngine.AlarmKind.LOW && Build.VERSION.SDK_INT < 30) {
-                    @Suppress("DEPRECATION")
-                    alarm.flags = alarm.flags or Notification.FLAG_INSISTENT
-                }
-                manager.notify(ALARM_NOTIFICATION_ID, alarm)
+                    .addAction(
+                        android.R.drawable.ic_media_pause,
+                        getString(R.string.ble_alarm_dismiss),
+                        acknowledgeIntent(4, "action_button"),
+                    )
+                manager.notify(ALARM_NOTIFICATION_ID, builder.build())
+                // The ringing itself: looping melody + repeating strong vibration, owned by
+                // the app (Juggluco's recipe), not by the notification channel.
+                AlarmRinger.start(this, AlarmRinger.soundUri(this, suffix), suffix)
                 acquireShortWakeLock()
+                logAlarmEvent(
+                    if (refired) "ble.alarm_refired" else "ble.alarm_raised",
+                    org.universalcgm.core.model.DiagnosticSeverity.WARNING,
+                    mapOf(
+                        "kind" to suffix,
+                        "value_mgdl" to value.toInt().toString(),
+                        "melody" to (if (AlarmRinger.soundUri(this, suffix) == null) "vibration_only" else "alarm_stream"),
+                    ),
+                )
             }
         }
     }
 
-    private fun acknowledgeIntent(): PendingIntent = PendingIntent.getService(
+    /** One diagnostic line of the alarm lifecycle — future reports answer from it alone. */
+    private fun logAlarmEvent(
+        code: String,
+        severity: org.universalcgm.core.model.DiagnosticSeverity,
+        details: Map<String, String>,
+    ) {
+        val container = (application as UniversalCgmApplication).container
+        container.diagnosticLog.record(
+            org.universalcgm.core.model.DiagnosticEvent(
+                container.clock.instant(),
+                org.universalcgm.core.model.DiagnosticCategory.BLE,
+                severity,
+                code,
+                details,
+            ),
+        )
+    }
+
+    /**
+     * Dismissal pending intent: a BROADCAST (Juggluco's DeleteReceiver pattern), not a
+     * service start — starting services from the background is restricted on Android 12+,
+     * and a notification tapped on a locked screen is exactly that.
+     */
+    private fun acknowledgeIntent(requestCode: Int, via: String): PendingIntent = PendingIntent.getBroadcast(
         this,
-        1,
-        Intent(this, Libre2StreamService::class.java).setAction(ACTION_ALARM_ACK),
+        requestCode,
+        Intent(this, AlarmAckReceiver::class.java)
+            .setAction(ACTION_ALARM_ACK)
+            .putExtra(EXTRA_ACK_VIA, via),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -339,17 +397,18 @@ class Libre2StreamService : Service() {
             )
             .setCategory(Notification.CATEGORY_ALARM)
             .setPriority(Notification.PRIORITY_MAX)
-            .setContentIntent(acknowledgeIntent())
+            .setContentIntent(acknowledgeIntent(1, "notification_tap"))
+            .setDeleteIntent(acknowledgeIntent(3, "notification_swipe"))
             .setAutoCancel(true)
-        if (Build.VERSION.SDK_INT >= 30) {
-            builder.setFlag(Notification.FLAG_INSISTENT, true)
-        }
-        val alarm = builder.build()
-        if (Build.VERSION.SDK_INT < 30) {
-            @Suppress("DEPRECATION")
-            alarm.flags = alarm.flags or Notification.FLAG_INSISTENT
-        }
-        manager.notify(SIGNAL_LOSS_NOTIFICATION_ID, alarm)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                getString(R.string.ble_alarm_dismiss),
+                acknowledgeIntent(4, "action_button"),
+            )
+        manager.notify(SIGNAL_LOSS_NOTIFICATION_ID, builder.build())
+        // Opt-in alarm, but when enabled it rings like the glucose ones (owner request
+        // 2026-11-30: «прям как будильник»).
+        AlarmRinger.start(this, AlarmRinger.soundUri(this, "loss"), "loss")
         acquireShortWakeLock()
     }
 
@@ -469,6 +528,9 @@ class Libre2StreamService : Service() {
         const val ACTION_STOP = "org.universalcgm.sensorlab.LIBRE2_STOP"
         const val ACTION_ALARM_ACK = "org.universalcgm.sensorlab.LIBRE2_ALARM_ACK"
 
+        /** How the dismissal reached [AlarmAckReceiver] (diagnostics only). */
+        const val EXTRA_ACK_VIA = "ack_via"
+
         /**
          * The value/clock-digits channel. Juggluco's exact recipe (Notify.java,
          * createNotificationChannel): **IMPORTANCE_HIGH with the channel sound removed**.
@@ -482,8 +544,11 @@ class Libre2StreamService : Service() {
         private const val VALUE_CHANNEL_ID = "libre2_stream_v2"
         private const val LEGACY_VALUE_CHANNEL_ID = "libre2_stream"
         private const val NOTIFICATION_ID = 42
-        private const val ALARM_NOTIFICATION_ID = 43
-        private const val SIGNAL_LOSS_NOTIFICATION_ID = 44
+
+        /** The alarm engine version whose channels [createChannels] may need to rebuild. */
+        internal const val KEY_ALARM_ENGINE = "alarm_engine"
+        internal const val ALARM_NOTIFICATION_ID = 43
+        internal const val SIGNAL_LOSS_NOTIFICATION_ID = 44
         internal const val RESEARCH_PREFS_NAME = "libre2_ble_research"
         internal const val KEY_ALARM_SIGNAL_LOSS = "alarm_signal_loss"
 
@@ -498,7 +563,18 @@ class Libre2StreamService : Service() {
             // Delete the pre-2026-11-26 LOW-importance channel (same name, no icon slot).
             manager.deleteNotificationChannel(LEGACY_VALUE_CHANNEL_ID)
             manager.deleteNotificationChannel("libre2_alarm") // pre-split alarm channel
-            val prefs = context.getSharedPreferences("libre2_ble_research", android.content.Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(RESEARCH_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            // 2026-11-30 alarm engine v2: the three alarm channels carry NO sound — the
+            // melody is played by [AlarmRinger] (looping, ALARM stream, Juggluco's
+            // recipe), because channel sound differs across OEM builds (an insistent
+            // channel sound can play once and stop — what the owner reported). The engine
+            // marker deletes the sound-carrying channels one time on upgrade.
+            if (prefs.getInt(KEY_ALARM_ENGINE, 1) < 2) {
+                manager.deleteNotificationChannel("libre2_alarm_low")
+                manager.deleteNotificationChannel("libre2_alarm_high")
+                manager.deleteNotificationChannel("libre2_alarm_loss")
+                prefs.edit().putInt(KEY_ALARM_ENGINE, 2).apply()
+            }
             // Owner request 2026-11-26: THREE alarm channels — low, high and signal loss —
             // each with its own melody ("" = device default, "none" = silent → vibration
             // only). A channel is deleted and re-created only when its melody changes.
@@ -512,27 +588,13 @@ class Libre2StreamService : Service() {
                 }
                 manager.createNotificationChannel(
                     NotificationChannel(id, context.getString(nameRes), NotificationManager.IMPORTANCE_HIGH).apply {
+                        // The one-shot channel buzz on posting; the REPEATING strong
+                        // vibration is AlarmRinger's job.
                         enableVibration(true)
                         vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
-                        // "none" = the user chose no melody: vibration only; otherwise the
-                        // chosen ringtone, or the device default alarm sound.
-                        val chosen = wanted?.let(android.net.Uri::parse)
-                        val alarmUri = if (wanted == "none") {
-                            null
-                        } else {
-                            chosen
-                                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-                                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                        }
-                        if (alarmUri != null) {
-                            val alarmAttributes = android.media.AudioAttributes.Builder()
-                                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                            setSound(alarmUri, alarmAttributes)
-                        } else {
-                            setSound(null, null)
-                        }
+                        // No channel sound: AlarmRinger plays the chosen melody in a loop
+                        // on the ALARM stream; a channel sound would overlap it.
+                        setSound(null, null)
                         setBypassDnd(true)
                     },
                 )
@@ -544,21 +606,39 @@ class Libre2StreamService : Service() {
         }
 
         /**
-         * Posts a one-off test alarm so the owner can verify sound + vibration without
-         * waiting for a real threshold crossing (owner request 2026-11-25).
+         * Posts a test alarm through the REAL alarm path (owner request 2026-11-25,
+         * amended 2026-11-30): looping melody + repeating strong vibration, dismissed
+         * exactly like a real alarm (tap / swipe / action button). "Проверить сигнал" now
+         * proves the alarm-clock behaviour itself, not just a heads-up.
          */
         fun postTestAlarm(context: Context) {
             createChannels(context)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            fun ack(requestCode: Int, via: String) = PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                Intent(context, AlarmAckReceiver::class.java)
+                    .setAction(ACTION_ALARM_ACK)
+                    .putExtra(EXTRA_ACK_VIA, via),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val notification = Notification.Builder(context, "libre2_alarm_low")
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setContentTitle(context.getString(R.string.ble_alarm_test_title))
                 .setContentText(context.getString(R.string.ble_alarm_test_text))
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_MAX)
+                .setContentIntent(ack(1, "notification_tap"))
+                .setDeleteIntent(ack(3, "notification_swipe"))
+                .addAction(
+                    android.R.drawable.ic_media_pause,
+                    context.getString(R.string.ble_alarm_dismiss),
+                    ack(4, "action_button"),
+                )
                 .setAutoCancel(true)
                 .build()
             manager.notify(ALARM_NOTIFICATION_ID, notification)
+            AlarmRinger.start(context, AlarmRinger.soundUri(context, "low"), "low")
         }
 
         fun stop(context: Context) {

@@ -17,12 +17,22 @@
          «Подготовка телефона» button opens shows no way to enable it (owner report
          2026-11-26). The access itself is granted only by the user, on that screen. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Alarm-clock alarms (owner request 2026-11-30): the repeating strong vibration is
+         driven by the app — a notification-channel vibration pattern cannot repeat. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application>
         <service
             android:name=".Libre2StreamService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Every user dismissal path (tap, swipe, «Отключить сигнал») lands here: a
+             broadcast works from the locked screen where a service start would be
+             restricted on Android 12+. -->
+        <receiver
+            android:name=".AlarmAckReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".Libre2StreamBootReceiver"

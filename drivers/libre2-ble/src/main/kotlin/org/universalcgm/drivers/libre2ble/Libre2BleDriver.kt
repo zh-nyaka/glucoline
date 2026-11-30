@@ -621,10 +621,18 @@ class Libre2BleDriver(
         )
     }
 
-    /** Restores persisted calibration pairs (e.g. after a process restart). */
+    /**
+     * Restores persisted calibration pairs (e.g. after a process restart). Keeps the
+     * NEWEST [RawCalibration.MAX_PAIRS] pairs: the old `take()` kept the oldest ones and
+     * silently dropped the freshest calibrations after every process death — exactly the
+     * pairs the anchored fit depends on (owner report 2026-11-30: values kept drifting
+     * from the meter despite recent calibrations).
+     */
     fun restoreCalibration(pairs: List<RawCalibration.CalibrationPair>) {
         if (pairs.isEmpty()) return
-        calibration = RawCalibration(pairs.take(RawCalibration.MAX_PAIRS))
+        calibration = RawCalibration(
+            pairs.sortedBy { it.sensorMinute }.takeLast(RawCalibration.MAX_PAIRS),
+        )
         updateStatus { it.copy(calibration = calibration) }
     }
 

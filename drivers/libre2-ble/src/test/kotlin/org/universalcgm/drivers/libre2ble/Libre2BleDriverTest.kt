@@ -503,6 +503,37 @@ class Libre2BleDriverTest {
         assertEquals(2, estimate.calibrationCount)
         assertEquals(120.0, estimate.mgDl, 1e-9)
     }
+
+    @Test
+    fun `restore keeps the NEWEST pairs after a process restart (owner report 2026-11-30)`() = runTest {
+        val store = InMemorySensorProvisioningStore()
+        store.save(provisionedSensor)
+        val saved = mutableListOf<List<RawCalibrationPair>>()
+        val driver = Libre2BleDriver(
+            FakeSource(), store, this, FixedClock(),
+            calibrationSink = { saved.add(it) },
+        )
+        for (minute in 1..5) {
+            driver.addCalibrationPair(rawAdc = 1000 + minute, meterMgDl = 100.0 + minute, sensorMinute = minute)
+        }
+        // The sink persists ascending by sensor minute, capped at MAX_PAIRS + 2.
+        val persisted = saved.last()
+        assertEquals(5, persisted.size)
+
+        // "Process death": a fresh driver restores what was persisted. The old code kept
+        // the OLDEST take(MAX_PAIRS) and dropped the freshest calibrations.
+        val restarted = Libre2BleDriver(FakeSource(), store, this, FixedClock())
+        restarted.restoreCalibration(persisted)
+        val pairs = restarted.calibrationPairs()
+        assertEquals(RawCalibration.MAX_PAIRS, pairs.size)
+        // The NEWEST pair survived and anchors the fit: its raw reproduces its meter value.
+        val newest = persisted.last()
+        assertEquals(
+            newest.meterMgDl,
+            restarted.streamStatus.value.calibration!!.estimate(newest.rawAdc).mgDl,
+            1e-9,
+        )
+    }
 }
 
 private typealias RawCalibrationPair = org.universalcgm.drivers.libre2ble.RawCalibration.CalibrationPair

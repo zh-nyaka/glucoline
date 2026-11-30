@@ -57,16 +57,26 @@ class RawCalibration(
     }
 
     /**
-     * Least-squares line over the newest pairs (capped so a stale early-wear pair cannot
-     * dominate). A single pair cannot determine a slope, so it anchors the documented
-     * placeholder scale ([DEFAULT_SLOPE]) through that pair — a unit slope (1 mg/dL per raw
-     * unit, ~10× the physical one) produced physically impossible extrapolations (owner
-     * report 2026-11-26: a scan displayed −0.5 mmol/L). No pairs at all yields the
-     * placeholder scale itself with [Estimate.provisional] = true.
+     * A line **anchored at the newest calibration pair** (owner report 2026-11-30: the
+     * plain least-squares fit over up to [MAX_PAIRS] pairs had a flat slope and a huge
+     * intercept — a scan at raw 1226 showed 161 mg/dL while the meter read 97.3, and
+     * adding the meter value barely moved the number). The line now passes EXACTLY through
+     * the newest pair, so right after a finger-stick calibration the display reproduces the
+     * meter value; older pairs only shape the slope, weighted by recency
+     * ([WEIGHT_HALF_LIFE_DAYS]). This mirrors how xDrip re-anchors the intercept at the
+     * last calibration when its slope is clamped (`Calibration.java`, calculate_w_l_s) and
+     * how Juggluco applies each calibration from its time forward (`calculate.cpp`).
      *
-     * When [sensorAgeMinutes] is given and newer than the newest pair, the slope is decayed
-     * by the xDrip-derived Libre wear drift (~−4.8 %/day, `Calibration.java` line ~860,
-     * GPL-3.0, NightscoutFoundation/xDrip): the sensor reads lower as it ages, so a
+     * A single pair cannot determine a slope, so it anchors the documented placeholder
+     * scale ([DEFAULT_SLOPE]) through that pair — a unit slope (1 mg/dL per raw unit,
+     * ~10× the physical one) produced physically impossible extrapolations (owner report
+     * 2026-11-26: a scan displayed −0.5 mmol/L). No pairs at all yields the placeholder
+     * scale itself with [Estimate.provisional] = true.
+     *
+     * When [sensorAgeMinutes] is given and newer than the anchor pair, the value is decayed
+     * by the xDrip-derived Libre wear drift (~−4.8 %/day, `Calibration.java`
+     * slopeOOBHandler: `1.1 − 0.048 × sensor_age_days`, GPL-3.0,
+     * NightscoutFoundation/xDrip): the sensor's raw→glucose ratio falls with age, so a
      * calibration made days ago overestimates today.
      */
     fun estimate(rawAdc: Int, sensorAgeMinutes: Int? = null): Estimate {
@@ -79,19 +89,26 @@ class RawCalibration(
                 plausible = value in MIN_PLAUSIBLE_MG_DL..MAX_PLAUSIBLE_MG_DL,
             )
         }
-        var (slope, intercept) = fit(usable)
+        // A finger-stick value outside the meter range 1.1–33.3 mmol/L (owner 2026-11-27)
+        // is a typo or a "LO/HI" display, not a calibration point: it never feeds the fit.
+        // If every stored pair is absurd, fall back to the raw list rather than pretending
+        // the sensor is uncalibrated.
+        val fittable = usable.filter { it.meterMgDl in MIN_PLAUSIBLE_MG_DL..MAX_PLAUSIBLE_MG_DL }
+            .ifEmpty { usable }
+        val anchor = fittable.first()
+        val (slope, intercept) = fit(fittable)
         // xDrip-derived Libre wear drift: applied multiplicatively to the VALUE (robust for
         // the degenerate single-pair line too, where the intercept dominates the slope).
         var driftFactor = 1.0
         val ageMinutes = sensorAgeMinutes
-        if (ageMinutes != null && ageMinutes > usable.first().sensorMinute) {
-            val daysSinceNewestPair = (ageMinutes - usable.first().sensorMinute) / 1440.0
+        if (ageMinutes != null && ageMinutes > anchor.sensorMinute) {
+            val daysSinceNewestPair = (ageMinutes - anchor.sensorMinute) / 1440.0
             if (daysSinceNewestPair >= 1.0) {
                 driftFactor = (1.0 - DRIFT_PER_DAY * daysSinceNewestPair).coerceIn(MIN_DRIFT_FACTOR, 1.0)
             }
         }
         val value = (slope * rawAdc + intercept) * driftFactor
-        val residual = usable.maxOf { kotlin.math.abs(slope * it.rawAdc + intercept - it.meterMgDl) }
+        val residual = fittable.maxOf { kotlin.math.abs(slope * it.rawAdc + intercept - it.meterMgDl) }
         return Estimate(
             value, provisional = false, calibrationCount = usable.size, maxResidualMgDl = residual,
             slope = slope, intercept = intercept,
@@ -103,32 +120,48 @@ class RawCalibration(
 
     fun pairs(): List<CalibrationPair> = pairs.toList()
 
+    /**
+     * Weighted least squares **through the newest pair** ([pairs] is sorted newest-first):
+     * slope = Σ w·Δx·Δy / Σ w·Δx² over the older pairs' deviations from the anchor, with
+     * weights decaying by half-life so a days-old early-wear pair cannot dominate. The
+     * intercept is then fixed so the line passes through the anchor exactly.
+     */
     private fun fit(pairs: List<CalibrationPair>): Pair<Double, Double> {
+        val anchor = pairs.first()
         if (pairs.size == 1) {
-            val p = pairs[0]
             // One point cannot pin a slope: use the documented placeholder slope (~0.1
             // mg/dL per raw unit, the community-observed scale) anchored through the pair.
             // A unit slope here made every raw-unit difference a whole mg/dL and produced
             // impossible values (owner report 2026-11-26: −0.5 mmol/L on a scan).
             val slope = DEFAULT_SLOPE
-            return slope to (p.meterMgDl - slope * p.rawAdc)
+            return slope to (anchor.meterMgDl - slope * anchor.rawAdc)
         }
-        val n = pairs.size.toDouble()
-        val sumX = pairs.sumOf { it.rawAdc.toDouble() }
-        val sumY = pairs.sumOf { it.meterMgDl }
-        val sumXY = pairs.sumOf { it.rawAdc.toDouble() * it.meterMgDl }
-        val sumXX = pairs.sumOf { it.rawAdc.toDouble() * it.rawAdc }
-        val denominator = n * sumXX - sumX * sumX
-        if (kotlin.math.abs(denominator) < 1e-9) return 1.0 to (sumY / n - sumX / n)
-        val slope = (n * sumXY - sumX * sumY) / denominator
-        val clamped = min(max(slope, MIN_SLOPE), MAX_SLOPE)
-        val intercept = (sumY - clamped * sumX) / n
-        return clamped to intercept
+        var num = 0.0
+        var den = 0.0
+        for (i in 1 until pairs.size) {
+            val p = pairs[i]
+            val ageDays = (anchor.sensorMinute - p.sensorMinute).coerceAtLeast(0) / 1440.0
+            val weight = Math.pow(0.5, ageDays / WEIGHT_HALF_LIFE_DAYS)
+            val dx = (p.rawAdc - anchor.rawAdc).toDouble()
+            num += weight * dx * (p.meterMgDl - anchor.meterMgDl)
+            den += weight * dx * dx
+        }
+        val fitted = if (den < 1e-9) DEFAULT_SLOPE else num / den
+        val slope = min(max(fitted, MIN_SLOPE), MAX_SLOPE)
+        return slope to (anchor.meterMgDl - slope * anchor.rawAdc)
     }
 
     companion object {
         /** xDrip-style cap on how many recent calibrations feed the fit. */
         const val MAX_PAIRS = 4
+
+        /**
+         * Recency decay for the fit (owner report 2026-11-30): a pair counts half as much
+         * every [WEIGHT_HALF_LIFE_DAYS] days of sensor age before the anchor pair — a
+         * Juggluco-style age weight (`calculate.cpp`), so stale early-wear pairs shape the
+         * slope but never drag the line away from the newest calibration.
+         */
+        const val WEIGHT_HALF_LIFE_DAYS = 2.0
 
         /**
          * Placeholder scale used until the first finger-stick pair: a rough physical mapping
@@ -144,11 +177,13 @@ class RawCalibration(
 
         /**
          * A physically implausible slope is rejected. Libre raw ADC values span roughly
-         * 0–16000 while mg/dL spans ~40–400, so real slopes are ≈0.01–0.1; the bounds are
-         * generous around that.
+         * 0–16000 while mg/dL spans ~40–400, so real slopes are ≈0.01–0.12 (the owner's own
+         * two same-day pairs: 0.109). The bounds are generous around that; the pre-2026-11-30
+         * cap of 5.0 let a single degenerate pair turn every raw-unit difference into whole
+         * mg/dL.
          */
         const val MIN_SLOPE = 0.005
-        const val MAX_SLOPE = 5.0
+        const val MAX_SLOPE = 0.35
 
         /**
          * Libre wear drift between calibrations (xDrip `Calibration.java`: `−0.048 × days`).

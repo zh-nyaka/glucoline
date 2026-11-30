@@ -177,4 +177,61 @@ class RawCalibrationTest {
         assertTrue(estimate.slope!! >= RawCalibration.MIN_SLOPE)
         assertTrue(estimate.slope!! <= RawCalibration.MAX_SLOPE)
     }
+
+    @Test
+    fun `newest calibration anchors the line so the display snaps to the meter (owner 2026-11-30)`() {
+        // The owner's log 2026-11-30: raw 1226 displayed 161 mg/dL (8.9 mmol/L) while the
+        // meter read 97.3 (5.4 mmol/L) — a flat least-squares line over stale high-range
+        // pairs. After entering the meter value, the display MUST show it.
+        val fresh = listOf(
+            RawCalibration.CalibrationPair(2055, 187.38928, sensorMinute = 2709),
+            RawCalibration.CalibrationPair(1226, 97.29828, sensorMinute = 2771),
+        )
+        val stale = listOf(
+            RawCalibration.CalibrationPair(2000, 215.0, sensorMinute = 2650),
+            RawCalibration.CalibrationPair(1700, 185.0, sensorMinute = 2600),
+        )
+        val withStale = RawCalibration(stale + fresh)
+        // The newest pair's raw reproduces its meter value EXACTLY, whatever stale pairs do.
+        assertEquals(97.29828, withStale.estimate(1226, sensorAgeMinutes = 2771).mgDl, 1e-6)
+        // Stale pairs may bend the slope but not the anchor — the old fit read 161 here.
+        assertTrue(withStale.estimate(1226, sensorAgeMinutes = 2771).mgDl < 110.0)
+        // With just the owner's two same-day pairs, both lie on the line.
+        val two = RawCalibration(fresh)
+        assertEquals(187.38928, two.estimate(2055).mgDl, 1e-6)
+        assertEquals((187.38928 - 97.29828) / (2055 - 1226), two.estimate(1000).slope!!, 1e-9)
+    }
+
+    @Test
+    fun `a meter value outside the meter range never feeds the fit`() {
+        // A "LO" finger-stick (5 mg/dL) is not a calibration point: the fit must anchor on
+        // the plausible pair instead of producing impossible extrapolations.
+        val calibration = RawCalibration(
+            listOf(
+                RawCalibration.CalibrationPair(8000, 5.0, 10),
+                RawCalibration.CalibrationPair(1500, 150.0, 20),
+            ),
+        )
+        val estimate = calibration.estimate(1500)
+        assertEquals(150.0, estimate.mgDl, 1e-9)
+        assertEquals(RawCalibration.DEFAULT_SLOPE, estimate.slope!!, 1e-9)
+    }
+
+    @Test
+    fun `adding a calibration immediately moves the display to the meter value`() {
+        // The owner's 04:49 scan: raw 2055 showed 226 mg/dL on stale pairs, the meter said
+        // 187.4. After the pair is added, the very next estimate at that raw is the meter
+        // value — no waiting for the stale fit to slowly converge.
+        val stale = listOf(
+            RawCalibration.CalibrationPair(2000, 215.0, sensorMinute = 2650),
+            RawCalibration.CalibrationPair(1700, 185.0, sensorMinute = 2600),
+            RawCalibration.CalibrationPair(2050, 224.0, sensorMinute = 2680),
+            RawCalibration.CalibrationPair(1900, 205.0, sensorMinute = 2620),
+        )
+        val before = RawCalibration(stale)
+        val after = RawCalibration(stale + RawCalibration.CalibrationPair(2055, 187.38928, sensorMinute = 2709))
+        assertEquals(187.38928, after.estimate(2055, sensorAgeMinutes = 2709).mgDl, 1e-6)
+        // And it really was a correction, not a no-op.
+        assertTrue(kotlin.math.abs(before.estimate(2055).mgDl - 187.38928) > 1.0)
+    }
 }

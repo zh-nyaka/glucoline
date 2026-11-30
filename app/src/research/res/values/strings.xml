@@ -154,5 +154,6 @@
     <string name="ble_alarm_loss_text">Данные с датчика не приходят. Проверьте соединение в SensorLab.</string>
     <string name="ble_alarm_signal_loss">Тревога при потере сигнала</string>
     <string name="ble_alarm_test_title">Проверка сигнала тревоги</string>
-    <string name="ble_alarm_test_text">Если вы слышите звук и чувствуете вибрацию — тревоги работают. Нажмите, чтобы убрать.</string>
+    <string name="ble_alarm_test_text">Звук и вибрация не прекратятся, пока вы не отключите сигнал — как у будильника. Нажмите на уведомление, смахните его или нажмите кнопку.</string>
+    <string name="ble_alarm_dismiss">Отключить сигнал</string>
 </resources>

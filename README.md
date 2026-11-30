@@ -25,8 +25,9 @@ The research flavor (`app-research-debug.apk`) contains the Juggluco-style Libre
 frame decryption and raw-value capture. Glucose values are produced from your own finger-stick
 calibration (no vendor algorithm), marked **не проверено**. Calibration is optional: without it
 you still see values — computed by a documented placeholder scale and marked **не
-откалибровано (приблизительно)**; alarms require at least one calibration pair. Display units
-follow the app setting (mmol/L by default).
+откалибровано (приблизительно)**. The fit is anchored at the newest calibration pair (2026-11-30):
+right after entering a meter value the display shows it, older pairs only shape the slope.
+Display units follow the app setting (mmol/L by default).
 
 ⚠️ Enabling streaming **permanently breaks LibreLink alarms for that sensor** — use only spare
 sensors. The gen2 keys come from community reverse engineering (GPL-3.0 Juggluco); their legal
@@ -34,10 +35,13 @@ status is unclear (docs/PROTOCOL_RESEARCH.md, "Provenance log").
 
 Daily use (replacing a dedicated reader app) is supported in the research build: a foreground
 service keeps the stream alive in the background (notification with the current value, per-frame
-wake lock, boot receiver), calibration pairs are persisted, Bluetooth toggles are retried, and
-reconnects use exponential backoff. Threshold alarms (owner decision 2026-11-25) are included
-as **best effort** — low/high notifications with an insistent sound for lows; they are not a
-medical alarm system and require calibration to exist. The rollout order for switching from
+wake lock, boot receiver), calibration pairs are persisted (newest-first after the 2026-11-30
+restore fix), Bluetooth toggles are retried, and reconnects use exponential backoff. Threshold
+alarms (owner decision 2026-11-25) are included as **best effort** — since 2026-11-30 they ring
+like an alarm clock (owner request): a looping ALARM-stream melody plus repeating strong
+vibration until dismissed (tap, swipe, or the notification's «Отключить сигнал» button —
+all work from the locked screen, no full-screen page), for both low and high. They are not
+a medical alarm system. The rollout order for switching from
 another app is documented in docs/USER_GUIDE_RU.md ("Переход с Juggluco") — spare sensor first.
 
 Russian user guide: [docs/USER_GUIDE_RU.md](docs/USER_GUIDE_RU.md). Screenshots: [docs/screenshots/](docs/screenshots/).

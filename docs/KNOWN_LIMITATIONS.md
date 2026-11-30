@@ -9,17 +9,22 @@
   - Enabling streaming **permanently re-targets the sensor to this phone**: LibreLink alarms
     stop working for that sensor. Only spare sensors may be used.
   - Values are **UNVERIFIED**: raw ADC converted only through the user's own finger-stick
-    calibration; no trend arrows; the factory calibration algorithm is not used. Estimates
-    outside Libre's own reportable range (40–500 mg/dL) are refused outright — never
-    displayed, stored or alarmed on (added 2026-11-26 after an owner scan displayed
-    −0.5 mmol/L).
+    calibration; no trend arrows; the factory calibration algorithm is not used. The fit is
+    **anchored at the newest calibration pair** (2026-11-30, after raw 1226 showed 161 mg/dL
+    against a meter 97.3): the display reproduces the meter value right after calibrating,
+    older pairs only shape the slope (recency-weighted, xDrip/Juggluco style), and the
+    sensor-age wear drift (−4.8 %/day, xDrip) is applied between calibrations. Estimates
+    outside the meter range 1.1–33.3 mmol/L = 20–600 mg/dL (owner 2026-11-27) are refused
+    outright — never displayed, stored or alarmed on (added 2026-11-26 after an owner scan
+    displayed −0.5 mmol/L).
   - Until at least one calibration pair exists, values use the documented placeholder scale
     and are marked `UNCALIBRATED` (owner decision 2026-11-25: calibration optional, values
     always flow).
   - Gen2 crypto requires root keys recovered from Abbott software (Juggluco, GPL-3.0); their
     legal status is unclear and the owner accepted that risk explicitly.
-  - No alarms, no treatment advice, no clinical thresholds. Keep the meter for decisions.
-- **No alarms, no treatment advice, no clinical thresholds.** Keep using the official app and
+  - Threshold alarms exist (research, best effort — see the alarms bullet below); no
+    treatment advice, no clinical thresholds. Keep the meter for decisions.
+- **No treatment advice, no clinical thresholds.** Keep using the official app and
   the meter for decisions.
 - Demo data is synthetic, in-memory only, and excluded from export.
 - No statistics (TIR, averages, GMI) — deliberately postponed so that methods and limitations
@@ -75,10 +80,18 @@
     alarm system**: they run on every value, calibrated or not — before calibration the
     numbers come from the placeholder scale, so false alarms and missed hypos are possible
     (the notification is marked "(не откалибровано)"); they depend on the process staying
-    alive, and aggressive OEM battery management can silence them. Since 2026-11-26 the
-    alarm sound plays on the ALARM audio stream (alarm-clock volume) and the channel asks
-    to bypass Do Not Disturb — honoured only after the user grants "Do Not Disturb access"
-    (offered in the «Подготовка телефона» checklist). The value/clock-digits channel
+    alive, and aggressive OEM battery management can silence them. Since 2026-11-30 an alarm
+    rings like an alarm clock (owner request: «прям как будильник»): the melody loops on the
+    ALARM audio stream and a strong amplitude-255 vibration pattern repeats — both played by
+    the app itself (Juggluco's `Notify`/`ScanNfcV` recipe, not the notification channel,
+    whose insistent behaviour OEMs break); no full-screen page and no screen wake (owner
+    decision 2026-11-30: the ringing alone must alert, the display stays dark). The ringing
+    stops only on a user action — tap, swipe of the notification, or its «Отключить сигнал»
+    button, all three working from the locked screen — or when values are back in range for
+    5 minutes (deliberate: a recovered hypo at 3 a.m. should not wake anyone). If the
+    process is killed mid-ring, the system restarts it and the next out-of-range value
+    re-raises within a minute. The channel asks to bypass Do Not Disturb — honoured only after the user
+    grants "Do Not Disturb access" (also in the checklist). The value/clock-digits channel
     follows Juggluco's recipe (IMPORTANCE_HIGH, no channel sound) so the digit icon always
     renders in the status bar. The user guide says so next to the settings.
 - NFC classification is heuristic: "Libre-like" only means "ISO 15693 tag with a TI chip". It

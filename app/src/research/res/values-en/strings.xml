@@ -151,5 +151,6 @@
     <string name="ble_alarm_loss_text">Sensor data is not arriving. Check the connection in SensorLab.</string>
     <string name="ble_alarm_signal_loss">Alarm on signal loss</string>
     <string name="ble_alarm_test_title">Alarm signal test</string>
-    <string name="ble_alarm_test_text">If you hear the sound and feel the vibration — alarms work. Tap to dismiss.</string>
+    <string name="ble_alarm_test_text">The sound and vibration will not stop until you dismiss the alarm — like an alarm clock. Tap the notification, swipe it away, or press the button.</string>
+    <string name="ble_alarm_dismiss">Dismiss alarm</string>
 </resources>
