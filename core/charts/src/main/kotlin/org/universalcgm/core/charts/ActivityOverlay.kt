@@ -6,7 +6,6 @@ import org.universalcgm.core.model.CarbMeal
 import org.universalcgm.core.model.InsulinAction
 import org.universalcgm.core.model.InsulinCatalog
 import org.universalcgm.core.model.InsulinDose
-import org.universalcgm.core.model.InsulinProfile
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID

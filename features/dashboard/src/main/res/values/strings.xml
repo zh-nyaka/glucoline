@@ -48,23 +48,14 @@
     <!-- Carbs (owner feature 2026-11-26) -->
     <string name="carbs_add_button">＋ Еда</string>
     <string name="carbs_unit">г</string>
-    <string name="carbs_grams_label">Углеводы, г</string>
-    <string name="carbs_protein_label">Белки, г</string>
-    <string name="carbs_fat_label">Жиры, г</string>
-    <string name="carbs_show_macros">Белки и жиры</string>
     <string name="carbs_food_tab">Еда</string>
     <string name="carbs_alcohol_tab">Алкоголь</string>
-    <string name="carbs_grams_invalid">Введите число от 1 до 500</string>
     <string name="carbs_speed_label">Скорость усвоения</string>
-    <string name="carbs_food_hint">Или выберите продукт — скорость подставится:</string>
     <string name="time_day_minus">−1 д</string>
     <string name="time_day_plus">＋1 д</string>
     <string name="time_minus_15">−15 м</string>
     <string name="time_plus_15">＋15 м</string>
     <string name="legend_carbs">углеводы %1$s</string>
-    <string name="dialog_close">закрыть</string>
-    <string name="dialog_ok">OK</string>
-    <string name="dialog_cancel">Отмена</string>
     <string name="editor_date">Дата: %1$s</string>
     <string name="editor_time">Время: %1$s</string>
     <string name="hba1c_card">HbA1c %1$.1f</string>
@@ -91,9 +82,6 @@
     <string name="fpu_hint">Скрытые углеводы из белка/жира: ~%1$s г, подействуют через 2–5 ч</string>
     <string name="insulin_timing">пик ~%1$s · до %2$s (действует ~%3$d ч)</string>
     <string name="carbs_timing">пик ~%1$s · до %2$s (усвоится ~%3$d ч)</string>
-    <string name="carbs_hint_fast">Быстрые: сочетайте с белками, жирами или клетчаткой — замедлят скачок. Приберегите их для интенсивных тренировок.</string>
-    <string name="carbs_hint_medium">Средние: умеренно плавный подъём; сочетание с белками и жирами выровняет график ещё больше.</string>
-    <string name="carbs_hint_slow">Медленные: самый плавный подъём — предпочитайте их.</string>
     <string name="basal_test_button">＋ Базал-тест</string>
     <string name="basal_test_title">Тест базальной дозы</string>
     <string name="basal_test_hint">Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу. CGM следит сам. Прервите при ниже 3,9 или выше 13,9 ммоль/л.</string>

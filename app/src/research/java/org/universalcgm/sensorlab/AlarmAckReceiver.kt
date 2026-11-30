@@ -25,8 +25,8 @@ class AlarmAckReceiver : BroadcastReceiver() {
         if (intent.action != Libre2StreamService.ACTION_ALARM_ACK) return
         AlarmRinger.stopAll()
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.cancel(Libre2StreamService.ALARM_NOTIFICATION_ID)
-        manager.cancel(Libre2StreamService.SIGNAL_LOSS_NOTIFICATION_ID)
+        manager.cancel(NotificationChannels.ALARM_NOTIFICATION_ID)
+        manager.cancel(NotificationChannels.SIGNAL_LOSS_NOTIFICATION_ID)
         // "via" keeps the diagnostic report able to answer HOW the alarm was dismissed.
         val app = context.applicationContext
         if (app is UniversalCgmApplication) {

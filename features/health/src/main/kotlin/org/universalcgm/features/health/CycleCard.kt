@@ -1,0 +1,83 @@
+package org.universalcgm.features.health
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.universalcgm.core.ui.CheckboxRow
+
+/**
+ * Cycle day + phase (owner request 2026-11-27): the factors applied to the estimates
+ * come from here and are always shown, never silent. Owner request (evening): a
+ * checkbox ENABLES cycle accounting — without it only the time-of-day segments apply.
+ */
+@Composable
+internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
+    val day by cycle.day.collectAsStateWithLifecycle()
+    val enabled by cycle.enabled.collectAsStateWithLifecycle()
+    var showPicker by remember { mutableStateOf(false) }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CheckboxRow(
+                checked = enabled,
+                label = if (english) "Account for the cycle" else "Учитывать цикл",
+                onCheckedChange = cycle::setEnabled,
+            )
+            if (!enabled) return@Column
+            val currentDay = day
+            if (currentDay == null) {
+                OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (english) "Set cycle start" else "Задать начало цикла")
+                }
+                return@Column
+            }
+            val phase = cycle.phase()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (english) "Cycle: day $currentDay · ${phase?.labelEn ?: "?"}" else "Цикл: день $currentDay · ${phase?.label ?: "?"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { showPicker = true }) { Text(if (english) "change" else "изменить") }
+            }
+            NoteText(factorNote(cycle.isfFactor(), cycle.carbRatioFactor(), english))
+        }
+    }
+
+    // The cycle-start picker (owner request 2026-11-27).
+    if (showPicker) {
+        CycleDatePickerHost { date ->
+            cycle.setStart(date)
+            showPicker = false
+        }
+    }
+}
+
+private fun factorNote(isfFactor: Double, crFactor: Double, english: Boolean): String {
+    if (isfFactor >= 1.0 && crFactor >= 1.0) {
+        return if (english) "Follicular phase — no cycle adjustment." else "Фолликулярная фаза — без коррекции цикла."
+    }
+    val cr = "%.2f".format(crFactor)
+    val isf = "%.2f".format(isfFactor)
+    return if (english) {
+        "This phase reads more resistant — the estimates above are ×$cr (CR) and ×$isf (ISF)."
+    } else {
+        "В этой фазе чувствительность обычно ниже — оценки выше умножены: УК ×$cr, ФЧИ ×$isf."
+    }
+}

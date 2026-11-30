@@ -139,12 +139,12 @@ object AlarmRinger {
         }
 
     /**
-     * The melody for an alarm suffix from the Настройки picker: null → the picker's
+     * The melody for an alarm kind from the Настройки picker: null → the picker's
      * "Без звука" (vibration only); "none" never reaches here (mapped to null too).
      */
-    fun soundUri(context: Context, suffix: String): android.net.Uri? {
-        val prefs = context.getSharedPreferences(Libre2StreamService.RESEARCH_PREFS_NAME, Context.MODE_PRIVATE)
-        return when (val wanted = prefs.getString("alarm_sound_$suffix", null)) {
+    fun soundUri(context: Context, kind: String): android.net.Uri? {
+        val prefs = ResearchPrefs.prefs(context)
+        return when (val wanted = prefs.getString(ResearchPrefs.alarmSoundKey(kind), null)) {
             null, "" ->
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                     ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)

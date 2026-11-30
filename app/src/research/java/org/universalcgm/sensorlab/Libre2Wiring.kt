@@ -1,0 +1,222 @@
+package org.universalcgm.sensorlab
+
+import android.Manifest
+import android.app.Application
+import android.content.pm.PackageManager
+import android.nfc.Tag
+import android.nfc.tech.NfcV
+import android.os.Build
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.universalcgm.core.model.DiagnosticCategory
+import org.universalcgm.core.model.DiagnosticEvent
+import org.universalcgm.core.model.DiagnosticSeverity
+import org.universalcgm.drivers.api.SensorDriver
+import org.universalcgm.drivers.libre2.GuardedNfcTransport
+import org.universalcgm.drivers.libre2.NfcCommandPolicy
+import org.universalcgm.drivers.libre2.PatchInfoResult
+import org.universalcgm.drivers.libre2ble.Gen2NfcSession
+import org.universalcgm.drivers.libre2ble.Libre2BleDriver
+import org.universalcgm.drivers.libre2ble.Libre2BleTransport
+import org.universalcgm.drivers.libre2ble.NfcScanOutcome
+import java.io.IOException
+import java.time.Clock
+
+/**
+ * The research flavor's Libre 2 wiring: creates (once) and owns the [Libre2BleDriver], runs
+ * the two NFC sessions — the Gen2 enable-streaming exchange and the instant glucose read —
+ * on the NFC binder thread, and restores the persisted settings into every fresh driver.
+ *
+ * Everything the standard build must never see is reachable only from here
+ * (docs/PROTOCOL_RESEARCH.md, Stage B). The public surface is stable API for the rest of
+ * the research flavor; [FlavorBle] is the thin facade over it.
+ */
+object Libre2Wiring {
+    /** Result of the last NFC enable attempt, surfaced to the UI (and auto-actions). */
+    sealed interface EnableOutcome {
+        data object Success : EnableOutcome
+        data class Failed(val stage: String) : EnableOutcome
+    }
+
+    @Volatile
+    internal var application: Application? = null
+        private set
+
+    @Volatile
+    private var driver: Libre2BleDriver? = null
+
+    private val _enableResult = MutableStateFlow<EnableOutcome?>(null)
+    val enableResult: kotlinx.coroutines.flow.StateFlow<EnableOutcome?> = _enableResult.asStateFlow()
+
+    private val _nfcReadResult = MutableStateFlow<NfcScanOutcome?>(null)
+    val nfcReadResult: kotlinx.coroutines.flow.StateFlow<NfcScanOutcome?> = _nfcReadResult.asStateFlow()
+
+    /** Called once from [AppContainer] init (research build only). */
+    fun init(app: Application) {
+        application = app
+    }
+
+    /** The driver singleton: created on first use, restored from prefs, never rebuilt. */
+    fun driver(container: AppContainer): Libre2BleDriver {
+        val app = application
+        check(app != null) { "Libre2Wiring.init must run first" }
+        val existing = driver
+        if (existing != null) return existing
+        val created = Libre2BleDriver(
+            streamSource = Libre2BleTransport(app),
+            store = PrefsSensorProvisioningStore(app),
+            scope = container.streamScope,
+            clock = container.clock,
+            calibrationSink = CalibrationPrefs::save,
+            logSink = container.diagnosticLog,
+            // Synchronous sink: NFC reads happen on the NFC binder thread, and the
+            // readings()-flow collector on Main may not be subscribed yet — without this,
+            // values were silently dropped instead of being saved to «Измерения».
+            measurementSink = { measurement ->
+                container.appScope.launch { container.measurements.save(measurement) }
+            },
+        )
+        CalibrationPrefs.restorePairs(created)
+        CalibrationPrefs.restoreAlarmThresholds(created)
+        created.setPollIntervalMinutes(ResearchPrefs.prefs(app).getInt(ResearchPrefs.KEY_POLL_MINUTES, 0))
+        driver = created
+        container.appScope.launch {
+            created.readings().collect { measurement ->
+                container.measurements.save(measurement)
+            }
+        }
+        return created
+    }
+
+    fun extraDrivers(container: AppContainer): List<SensorDriver> = listOf(driver(container))
+
+    /**
+     * The Stage B NFC hook. Runs on the NFC binder thread inside an armed reader-mode session;
+     * every byte it sends passes the [NfcCommandPolicy] allowlist with the Gen2 shapes enabled.
+     */
+    fun gen2EnableHook(container: AppContainer): (Tag) -> Unit = { tag ->
+        runEnableSession(container, tag)
+    }
+
+    /** Instant NFC glucose scan: authenticated FRAM read on an armed tap (research only). */
+    fun gen2ReadHook(container: AppContainer): (Tag) -> Unit = { tag ->
+        runGlucoseReadSession(container, tag)
+    }
+
+    /** Called when a new scan is armed: clears the previous outcome so the UI can show loading. */
+    fun resetNfcReadResult() {
+        _nfcReadResult.value = null
+    }
+
+    private fun runEnableSession(container: AppContainer, tag: Tag) {
+        val sink = container.diagnosticLog
+        val clock: Clock = container.clock
+        val bleDriver = driver(container)
+        val nfcV = NfcV.get(tag)
+        if (nfcV == null) {
+            _enableResult.value = EnableOutcome.Failed("no_nfcv")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.enable_failed", mapOf("stage" to "no_nfcv")))
+            return
+        }
+        try {
+            nfcV.connect()
+            val guarded = GuardedNfcTransport(raw = { nfcV.transceive(it) }, gen2ResearchEnabled = true)
+
+            // Identify first: never send the enable command to an unknown sensor.
+            val patch = PatchInfoResult.parse(guarded.send(NfcCommandPolicy.READ_PATCH_INFO.toByteArray()))
+            val securityGeneration = (patch as? PatchInfoResult.Ok)?.info?.securityGeneration
+            if (securityGeneration != 2) {
+                _enableResult.value = EnableOutcome.Failed("not_security_gen2")
+                sink.record(
+                    DiagnosticEvent(
+                        clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.enable_refused",
+                        mapOf("reason" to "not_security_gen2", "security_gen" to (securityGeneration?.toString() ?: "?")),
+                    ),
+                )
+                return
+            }
+
+            val result = bleDriver.enableStreamingOverNfc(tag.id ?: ByteArray(0), guarded::send)
+            val event = when (result) {
+                is Gen2NfcSession.EnableResult.Success -> {
+                    _enableResult.value = EnableOutcome.Success
+                    // One tap does everything: start the background stream right away so a
+                    // value appears without another button press (owner request 2026-11-25).
+                    // Only when BLUETOOTH_CONNECT is already granted; otherwise the UI asks
+                    // for it and the scan button starts the stream.
+                    application?.let { app ->
+                        if (Build.VERSION.SDK_INT < 31 ||
+                            ContextCompat.checkSelfPermission(
+                                app,
+                                Manifest.permission.BLUETOOTH_CONNECT,
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            try {
+                                Libre2StreamService.start(app)
+                            } catch (_: RuntimeException) {
+                                // FGS start restricted (app backgrounded mid-tap): the scan
+                                // button starts it instead.
+                            }
+                        }
+                    }
+                    DiagnosticEvent(
+                        clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.INFO, "ble.streaming_enabled",
+                        mapOf("root_slot" to result.rootSlot.toString()),
+                    )
+                }
+                is Gen2NfcSession.EnableResult.Failed -> {
+                    _enableResult.value = EnableOutcome.Failed(result.stage)
+                    DiagnosticEvent(
+                        clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.enable_failed",
+                        mapOf("stage" to result.stage),
+                    )
+                }
+            }
+            sink.record(event)
+        } catch (_: IOException) {
+            _enableResult.value = EnableOutcome.Failed("tag_lost")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.enable_failed", mapOf("stage" to "tag_lost")))
+        } catch (_: org.universalcgm.drivers.libre2.NfcCommandDeniedException) {
+            _enableResult.value = EnableOutcome.Failed("command_denied")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.ERROR, "ble.enable_failed", mapOf("stage" to "command_denied")))
+        } finally {
+            try {
+                nfcV.close()
+            } catch (_: IOException) {
+                // already gone
+            }
+        }
+    }
+
+    private fun runGlucoseReadSession(container: AppContainer, tag: Tag) {
+        val sink = container.diagnosticLog
+        val clock: Clock = container.clock
+        val driver = driver(container)
+        val nfcV = NfcV.get(tag)
+        if (nfcV == null) {
+            _nfcReadResult.value = NfcScanOutcome.Failed("no_nfcv")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.nfc_read_failed", mapOf("stage" to "no_nfcv")))
+            return
+        }
+        try {
+            nfcV.connect()
+            val guarded = GuardedNfcTransport(raw = { nfcV.transceive(it) }, gen2ResearchEnabled = true)
+            val uid = tag.id ?: ByteArray(0)
+            _nfcReadResult.value = driver.readNfcNow(uid, guarded::send)
+        } catch (_: IOException) {
+            _nfcReadResult.value = NfcScanOutcome.Failed("tag_lost")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.WARNING, "ble.nfc_read_failed", mapOf("stage" to "tag_lost")))
+        } catch (_: org.universalcgm.drivers.libre2.NfcCommandDeniedException) {
+            _nfcReadResult.value = NfcScanOutcome.Failed("command_denied")
+            sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.BLE, DiagnosticSeverity.ERROR, "ble.nfc_read_failed", mapOf("stage" to "command_denied")))
+        } finally {
+            try {
+                nfcV.close()
+            } catch (_: IOException) {
+                // already gone
+            }
+        }
+    }
+}

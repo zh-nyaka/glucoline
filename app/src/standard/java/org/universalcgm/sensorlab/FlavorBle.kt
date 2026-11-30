@@ -3,7 +3,6 @@ package org.universalcgm.sensorlab
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.universalcgm.drivers.api.SensorDriver
-import org.universalcgm.features.sensorlab.SensorLabViewModel
 
 /**
  * Standard build: no Stage B. The Libre 2 BLE module is not on the classpath at all, no

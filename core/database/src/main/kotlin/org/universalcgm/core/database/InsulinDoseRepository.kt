@@ -3,7 +3,6 @@ package org.universalcgm.core.database
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.universalcgm.core.model.InsulinDose
-import java.time.Instant
 import java.util.UUID
 
 interface InsulinDoseRepository {

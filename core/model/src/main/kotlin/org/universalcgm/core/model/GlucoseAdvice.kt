@@ -241,7 +241,7 @@ object GlucoseAdvice {
         }
     }
 
-    fun mgDlToMmol(mgDl: Double): Double = (mgDl / 18.0182 * 10).roundToInt() / 10.0
+    fun mgDlToMmol(mgDl: Double): Double = (GlucoseConversion.mgDlToMmol(mgDl) * 10).roundToInt() / 10.0
 
-    fun mmolToMgDl(mmolL: Double): Double = mmolL * 18.0182
+    fun mmolToMgDl(mmolL: Double): Double = GlucoseConversion.mmolToMgDl(mmolL)
 }

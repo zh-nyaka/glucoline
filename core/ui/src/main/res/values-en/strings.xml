@@ -32,4 +32,17 @@
     <string name="disclaimer_body">GlucoLine is an experimental diagnostic app. It is not a medical device and does not replace the official CGM app, a meter, hypo/hyper alerts or treatment decisions. In version 0.1 the app receives no sensor data and sounds no alarms.</string>
     <string name="no_live_data">No live sensor data</string>
     <string name="no_live_data_detail">No sensor driver is verified yet. The app shows only manual meter readings and, if enabled, demo data.</string>
+    <!-- Shared by the meal dialogs of «Главная» and «Данные». -->
+    <string name="dialog_close">close</string>
+    <string name="dialog_ok">OK</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="carbs_grams_label">Carbs, g</string>
+    <string name="carbs_grams_invalid">Enter a number from 1 to 500</string>
+    <string name="carbs_show_macros">Protein &amp; fat</string>
+    <string name="carbs_protein_label">Protein, g</string>
+    <string name="carbs_fat_label">Fat, g</string>
+    <string name="carbs_hint_fast">Fast: combine with protein, fat or fiber — it blunts the spike. Save these for intense workouts.</string>
+    <string name="carbs_hint_medium">Medium: a fairly gradual rise; adding protein and fat flattens the curve further.</string>
+    <string name="carbs_hint_slow">Slow: the smoothest rise — prefer these.</string>
+    <string name="carbs_food_hint">Or pick a food — the speed fills in:</string>
 </resources>

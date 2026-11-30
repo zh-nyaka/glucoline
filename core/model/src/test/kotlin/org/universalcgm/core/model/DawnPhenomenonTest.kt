@@ -1,6 +1,5 @@
 package org.universalcgm.core.model
 
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId

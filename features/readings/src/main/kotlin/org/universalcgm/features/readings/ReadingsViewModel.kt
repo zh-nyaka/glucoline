@@ -22,19 +22,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-data class ReadingsUiState(
-    val unit: GlucoseUnit = GlucoseUnit.MMOL_L,
-    val query: String = "",
-    val items: List<Measurement> = emptyList(),
-    val totalCount: Int = 0,
-    /** CGM (Bluetooth) values as a list (owner request 2026-11-26). */
-    val cgm: List<Measurement> = emptyList(),
-    /** Insulin injections, newest first. */
-    val doses: List<org.universalcgm.core.model.InsulinDose> = emptyList(),
-    /** Carb meals, newest first. */
-    val meals: List<org.universalcgm.core.model.CarbMeal> = emptyList(),
-)
+import org.universalcgm.core.model.GlucoseTrend
+import org.universalcgm.core.model.CoefficientEstimates
 
 class ReadingsViewModel(
     private val repository: MeasurementRepository,
@@ -212,41 +201,19 @@ class ReadingsViewModel(
 
     /** Latest carb ratio estimate, g/U (from CarbRatioEstimator or null). */
     fun latestCarbRatio(): Double? {
-        val now = clock.instant()
-        val isfMg = effectiveIsfForCalc() ?: return null
-        val r = org.universalcgm.core.model.CarbRatioEstimator.estimate(
-            state.value.meals, state.value.doses, state.value.cgm, isfMg, now,
-        )
-        return r?.medianCarbRatio
+        val st = state.value
+        return CoefficientEstimates.carbRatio(st.doses, st.meals, st.cgm, clock.instant(), autoIsf())
     }
 
     /** Auto ISF (1800/TDD) when no custom value is set. */
-    fun autoIsf(): Double? {
-        val tdd = org.universalcgm.core.model.CarbRatioEstimator.tdd(state.value.doses, clock.instant())
-        return if (tdd > 0) 1800.0 / tdd else null
-    }
-
-    private fun effectiveIsfForCalc(): Double? {
-        val tdd = org.universalcgm.core.model.CarbRatioEstimator.tdd(state.value.doses, clock.instant())
-        return if (tdd > 0) 1800.0 / tdd else null
-    }
+    fun autoIsf(): Double? = CoefficientEstimates.isf1800(state.value.doses, clock.instant())
 
     /** Latest CGM glucose, mg/dL. */
     fun latestGlucoseMgDl(): Double? =
         state.value.cgm.maxByOrNull { it.measuredAt }?.valueMgDl
 
     /** Latest CGM trend (mg/dL/min) from the last two points 3-15 min apart. */
-    fun latestTrend(): Double? {
-        val sorted = state.value.cgm.sortedBy { it.measuredAt }
-        if (sorted.size < 2) return null
-        val latest = sorted.last()
-        val baseline = sorted.dropLast(1).lastOrNull {
-            val minutes = java.time.Duration.between(it.measuredAt, latest.measuredAt).toMillis() / 60_000.0
-            minutes in 3.0..15.0
-        } ?: return null
-        val minutes = java.time.Duration.between(baseline.measuredAt, latest.measuredAt).toMillis() / 60_000.0
-        return if (minutes >= 3.0) (latest.valueMgDl - baseline.valueMgDl) / minutes else null
-    }
+    fun latestTrend(): Double? = GlucoseTrend.rateOf(state.value.cgm.sortedBy { it.measuredAt })
 
     /** Target range from settings (for the calculator's midpoint). */
     fun targetLow(): Double = 70.0

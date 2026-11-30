@@ -48,7 +48,7 @@ object BolusCalculator {
      */
     fun correctionUnits(dropMmolL: Double, isfMgDlPerUnit: Double): Double {
         if (isfMgDlPerUnit <= 0) return 0.0
-        val dropMgDl = dropMmolL * 18.0182
+        val dropMgDl = GlucoseConversion.mmolToMgDl(dropMmolL)
         return (kotlin.math.max(0.0, dropMgDl / isfMgDlPerUnit) * 2).roundToInt() / 2.0
     }
 

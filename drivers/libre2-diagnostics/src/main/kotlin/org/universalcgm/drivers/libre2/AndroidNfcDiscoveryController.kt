@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.nfc.NfcAdapter
 import android.nfc.Tag
-import android.nfc.TagLostException
 import android.nfc.tech.NfcV
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -19,7 +18,6 @@ import org.universalcgm.core.model.DiagnosticSeverity
 import org.universalcgm.core.model.DiagnosticSink
 import org.universalcgm.core.model.Pseudonymizer
 import org.universalcgm.core.model.TagCompatibility
-import java.io.IOException
 import java.lang.ref.WeakReference
 import java.time.Clock
 import java.time.Duration
@@ -60,6 +58,8 @@ class AndroidNfcDiscoveryController(
     override val patchInfoSupported: Boolean get() = researchCommandsEnabled
     override val bleEnableSupported: Boolean get() = researchCommandsEnabled && gen2EnableHook != null
     override val nfcGlucoseReadSupported: Boolean get() = researchCommandsEnabled && gen2ReadHook != null
+
+    private val patchInfoReader = NfcPatchInfo(clock, sink)
 
     @Volatile
     private var readPatchInfoThisScan = false
@@ -223,55 +223,12 @@ class AndroidNfcDiscoveryController(
                     sensitiveKeys = setOf("tag"),
                 ),
             )
-            detected.patchInfo?.let { logPatchInfo(it) }
+            detected.patchInfo?.let { patchInfoReader.log(it) }
         }
     }
 
-    /** Runs on the NFC binder thread. Exactly one allowlisted command; the tag is closed afterwards. */
-    private fun readPatchInfo(tag: Tag): PatchInfoResult {
-        val nfcV = NfcV.get(tag) ?: return PatchInfoResult.Failed("no_nfcv")
-        return try {
-            nfcV.connect()
-            val guarded = GuardedNfcTransport(raw = { nfcV.transceive(it) })
-            PatchInfoResult.parse(guarded.send(NfcCommandPolicy.READ_PATCH_INFO.toByteArray()))
-        } catch (_: TagLostException) {
-            PatchInfoResult.Failed("tag_lost")
-        } catch (e: NfcCommandDeniedException) {
-            PatchInfoResult.Failed("denied_" + e.reason)
-        } catch (_: IOException) {
-            PatchInfoResult.Failed("io")
-        } finally {
-            try {
-                nfcV.close()
-            } catch (_: IOException) {
-                // already gone
-            }
-        }
-    }
-
-    private fun logPatchInfo(result: PatchInfoResult) {
-        val (severity, details, sensitive) = when (result) {
-            is PatchInfoResult.Ok -> Triple(
-                DiagnosticSeverity.INFO,
-                mapOf(
-                    "product_code" to result.info.productCodeHex,
-                    "family" to result.info.family.name,
-                    "generation" to result.info.generation.toString(),
-                    "security_gen" to (result.info.securityGeneration?.toString() ?: "?"),
-                    "region" to result.info.region.name,
-                    "unit_bytes" to result.info.unitBytesHex,
-                ),
-                setOf("unit_bytes"),
-            )
-            is PatchInfoResult.Unexpected -> Triple(
-                DiagnosticSeverity.WARNING,
-                mapOf("length" to result.length.toString(), "error_flag" to result.errorFlag.toString()),
-                emptySet(),
-            )
-            is PatchInfoResult.Failed -> Triple(DiagnosticSeverity.WARNING, mapOf("error" to result.kind), emptySet())
-        }
-        sink.record(DiagnosticEvent(clock.instant(), DiagnosticCategory.NFC, severity, "nfc.patch_info", details, sensitive))
-    }
+    /** Runs on the NFC binder thread — see [NfcPatchInfo.read]. */
+    private fun readPatchInfo(tag: Tag): PatchInfoResult = patchInfoReader.read(tag)
 
     private fun dispatch(event: NfcEvent) {
         _state.value = NfcDiscoveryMachine.reduce(_state.value, event)
