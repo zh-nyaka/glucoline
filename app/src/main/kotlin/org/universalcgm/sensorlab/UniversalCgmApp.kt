@@ -2,6 +2,7 @@ package org.universalcgm.sensorlab
 
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import org.universalcgm.core.ui.DisclaimerCard
-import org.universalcgm.core.ui.FitText
+import org.universalcgm.core.ui.uniformLabelSize
 import org.universalcgm.features.dashboard.DashboardScreen
 import org.universalcgm.features.dashboard.DashboardViewModel
 import org.universalcgm.features.readings.ReadingsScreen
@@ -74,26 +75,37 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
 
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
+    // One font size for every item (owner 2026-11-30: «размер шрифта … в нижнем меню
+    // разный»): the size the longest label («Калькулятор») fits in an item, with 6dp kept
+    // free on each side so the last label doesn't press into the screen edge
+    // («упирается прям в правый край»).
+    val navLabels = Destination.entries.map { stringResource(it.label) }
+    val navStyle = MaterialTheme.typography.labelMedium
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            NavigationBar {
-                for (d in Destination.entries) {
-                    val selected = backStack?.destination?.hierarchy?.any { it.route == d.route } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            nav.navigate(d.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(d.icon, contentDescription = null) },
-                        // FitText: «Калькулятор»/«Настройки» shrink a step instead of
-                        // clipping (owner report 2026-11-30: «слово в нижнем меню не влезает»).
-                        label = { FitText(stringResource(d.label)) },
-                    )
+            BoxWithConstraints {
+                // M3 NavigationBar spaces its items 8dp apart.
+                val item = (maxWidth - 8.dp * (navLabels.size - 1)) / navLabels.size
+                val navSize = uniformLabelSize(navLabels, item - 12.dp, navStyle, minSp = 10, maxSp = 12)
+                NavigationBar {
+                    Destination.entries.forEachIndexed { i, d ->
+                        val selected = backStack?.destination?.hierarchy?.any { it.route == d.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                nav.navigate(d.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(d.icon, contentDescription = null) },
+                            label = {
+                                Text(navLabels[i], style = navStyle.copy(fontSize = navSize), maxLines = 1, softWrap = false)
+                            },
+                        )
+                    }
                 }
             }
         },

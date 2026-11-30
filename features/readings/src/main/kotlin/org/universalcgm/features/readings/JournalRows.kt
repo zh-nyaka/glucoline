@@ -63,7 +63,7 @@ internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, on
                 title = "${formatAmount(dose.units)} ${stringResource(R.string.insulin_unit_short)} · $name",
                 detail = "${stringResource(R.string.peak_at)} ${TimeFormat.time(peakAt)} · ${stringResource(R.string.until)} ${TimeFormat.time(endAt)}" +
                     if (active) " · ${stringResource(R.string.journal_active)}" else "",
-                detailColor = if (active) Color(0xFF2E7D32) else null,
+                detailColor = if (active) MaterialTheme.colorScheme.primary else null,
                 at = dose.injectedAt,
                 onClick = onClick,
             )

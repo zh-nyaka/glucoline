@@ -57,7 +57,7 @@ fun FirstTimeHint(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
             Text(text, style = MaterialTheme.typography.bodyMedium)
             extra()
             TextButton(

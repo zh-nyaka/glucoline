@@ -37,7 +37,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
                 selected = tab,
                 onSelect = { tab = it },
             )
-            FirstTimeHint("health", stringResource(R.string.health_hint), Modifier.padding(horizontal = 16.dp))
+            FirstTimeHint("health", stringResource(R.string.health_hint), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
             when {
                 tab == 0 -> MetricsTab(viewModel, english)
                 tab == 1 && ketones -> KetonesTab(viewModel, english)

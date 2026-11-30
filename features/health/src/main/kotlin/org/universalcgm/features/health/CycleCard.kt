@@ -33,7 +33,7 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
     var showPicker by remember { mutableStateOf(false) }
 
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             CheckboxRow(
                 checked = enabled,
                 label = if (english) "Account for the cycle" else "Учитывать цикл",
@@ -51,7 +51,7 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (english) "Cycle: day $currentDay · ${phase?.labelEn ?: "?"}" else "Цикл: день $currentDay · ${phase?.label ?: "?"}",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { showPicker = true }) { Text(if (english) "change" else "изменить") }

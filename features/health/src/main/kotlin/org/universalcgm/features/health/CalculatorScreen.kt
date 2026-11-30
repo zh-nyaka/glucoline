@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,8 +86,8 @@ private fun modeLabel(m: CalcMode, english: Boolean) = when (m) {
 /** Сейчас 8,3 ммоль/л ↗ · на борту 1,5 ЕД · цель 6,9 — the inputs nobody has to type. */
 @Composable
 private fun NowCard(now: CalculatorNow, english: Boolean) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unit = unitLabel(now.unit)
             val glucose = now.freshGlucoseMgDl
             Text(

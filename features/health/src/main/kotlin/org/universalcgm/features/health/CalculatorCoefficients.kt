@@ -41,13 +41,13 @@ internal fun CoefficientsCard(
     val unit = unitLabel(now.unit)
     val segment = TimeOfDaySegments.SEGMENTS[state.segmentIndex].label
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         (if (english) "CR " else "УК ") + state.ratioText.ifBlank { "—" } + (if (english) " g/U · ISF " else " г/ЕД · ФЧИ ") +
                             state.isfText.ifBlank { "—" } + " $unit/${if (english) "U" else "ЕД"}",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     NoteText(
                         if (state.fromData) {

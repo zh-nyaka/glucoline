@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.HealthCatalog
 import org.universalcgm.core.model.HealthEntry
 import org.universalcgm.core.model.HealthMetric
@@ -40,15 +42,20 @@ import org.universalcgm.core.model.parseDecimal
 @Composable
 internal fun MetricsTab(viewModel: HealthViewModel, english: Boolean) {
     var editing by remember { mutableStateOf<HealthMetric?>(null) }
-    var heightCm by remember { mutableStateOf("") }
-    var weightKg by remember { mutableStateOf("") }
+    // The collected flow is what makes the saved data VISIBLE again: entries is
+    // WhileSubscribed, so without a collector here its .value stays the initial empty
+    // list and every card shows "—" forever (owner report 2026-11-30: «не запоминает»).
+    // The list is READ below, so every Room emission recomposes the tab.
+    val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val now = remember { viewModel.now() }
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Height & weight → BMI (owner request 2026-11-27: lives with the metrics now).
-        item(key = "h_bmi") { BmiCard(heightCm, weightKg, english, onHeight = { heightCm = it }, onWeight = { weightKg = it }) }
+        // Height & weight → BMI (owner request 2026-11-27: lives with the metrics now);
+        // since 2026-11-30 the inputs persist and weight joins the «Вес» metric card.
+        item(key = "h_bmi") { BmiCard(viewModel, entries, english) }
         val grouped = HealthCatalog.all.groupBy { it.category }
         grouped.entries.sortedBy { (cat, _) ->
             if (cat == org.universalcgm.core.model.HealthCategory.LAB) 0 else 1
@@ -61,11 +68,21 @@ internal fun MetricsTab(viewModel: HealthViewModel, english: Boolean) {
                 )
             }
             items(metrics, key = { it.id }) { metric ->
+                val history = entries.filter { it.metricId == metric.id }.sortedByDescending { it.at }
+                val latest = history.firstOrNull()
                 HealthMetricCard(
                     metric = metric,
-                    latest = viewModel.latestFor(metric.id),
+                    latest = latest,
                     isDue = viewModel.isDue(metric),
-                    history = viewModel.entriesFor(metric.id),
+                    history = history,
+                    nextHint = latest?.let {
+                        org.universalcgm.core.model.HealthSchedule.nextCheckHint(
+                            it.at, metric.checkIntervalMonths, now, english,
+                        )
+                    },
+                    dynamics = org.universalcgm.core.model.HealthSchedule.dynamicsHint(
+                        history.getOrNull(0), history.getOrNull(1), english,
+                    ),
                     onRate = { editing = metric },
                     onDelete = { viewModel.delete(it) },
                     english = english,
@@ -90,6 +107,10 @@ internal fun HealthMetricCard(
     latest: HealthEntry?,
     isDue: Boolean,
     history: List<HealthEntry>,
+    /** «проверить через 2 недели» / «пора проверить (опоздание …)» (owner 2026-11-30). */
+    nextHint: String?,
+    /** «6,8 → 6,3 (−0,5)» between the two newest entries (owner 2026-11-30). */
+    dynamics: String?,
     onRate: () -> Unit,
     onDelete: (UUID) -> Unit,
     english: Boolean,
@@ -101,17 +122,20 @@ internal fun HealthMetricCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.titleSmall)
+                    Text(name, style = MaterialTheme.typography.titleMedium)
                     latest?.let {
                         Text(TimeFormat.date(it.at), style = MaterialTheme.typography.bodySmall,
                             color = if (isDue) dueColor else MaterialTheme.colorScheme.onSurfaceVariant)
                     } ?: Text("—", style = MaterialTheme.typography.bodySmall, color = dueColor)
+                    dynamics?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
                 latest?.let {
                     Column(horizontalAlignment = Alignment.End) {
                         it.numericValue?.let { v ->
                             Text(
-                                if (v == v.toInt().toDouble()) "${v.toInt()}" else "%.1f".format(v),
+                                org.universalcgm.core.model.HealthSchedule.formatValue(v, english),
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = if (isDue) dueColor else MaterialTheme.colorScheme.primary,
                             )
@@ -120,20 +144,25 @@ internal fun HealthMetricCard(
                     }
                 }
             }
-            if (isDue) {
-                Text(
-                    if (english) "check due (${metric.checkIntervalMonths} mo)" else "пора проверить (${metric.checkIntervalMonths} мес)",
-                    style = MaterialTheme.typography.labelSmall, color = dueColor,
-                )
+            // The re-check countdown (owner request 2026-11-30: «а ля проверить через 2
+            // недели») — always visible once there is data and a schedule.
+            nextHint?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = dueColor)
             }
             OutlinedButton(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
                 Text(if (english) "Rate" else "Оценить")
             }
             if (history.size > 1) {
-                history.take(5).forEach { entry ->
+                history.take(5).forEachIndexed { i, entry ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                         Text(TimeFormat.date(entry.at), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                        Text("${entry.score}/10", style = MaterialTheme.typography.labelSmall)
+                        val value = entry.numericValue
+                            ?.let { org.universalcgm.core.model.HealthSchedule.formatValue(it, english) + (entry.unit ?: "") }
+                            ?: "${entry.score}/10"
+                        val delta = history.getOrNull(i + 1)?.let { older ->
+                            org.universalcgm.core.model.HealthSchedule.deltaHint(entry, older, english)
+                        }
+                        Text("$value $delta", style = MaterialTheme.typography.labelSmall)
                         IconButton(onClick = { onDelete(entry.id) }) {
                             Icon(Icons.Filled.Close, contentDescription = "delete", modifier = Modifier.padding(0.dp))
                         }
@@ -145,23 +174,28 @@ internal fun HealthMetricCard(
 }
 
 @Composable
-internal fun BmiCard(
-    heightCm: String,
-    weightKg: String,
-    english: Boolean,
-    onHeight: (String) -> Unit,
-    onWeight: (String) -> Unit,
-) {
+internal fun BmiCard(viewModel: HealthViewModel, entries: List<HealthEntry>, english: Boolean) {
+    var heightCm by remember { mutableStateOf("") }
+    var weightKg by remember { mutableStateOf("") }
+    // Owner request 2026-11-30: the inputs persist — prefilled from the stored entries
+    // (blank fields only on the very first run, never after re-entering the tab).
+    val savedHeight = entries.firstOrNull { it.metricId == "height" }?.numericValue
+    val savedWeight = entries.firstOrNull { it.metricId == "weight" }?.numericValue
+    LaunchedEffect(savedHeight, savedWeight) {
+        if (heightCm.isBlank() && savedHeight != null) heightCm = formatBmiInput(savedHeight)
+        if (weightKg.isBlank() && savedWeight != null) weightKg = formatBmiInput(savedWeight)
+    }
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 if (english) "Height & weight (BMI)" else "Рост и вес (ИМТ)",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = heightCm,
-                    onValueChange = onHeight,
+                    onValueChange = { heightCm = it },
                     label = { Text(if (english) "Height, cm" else "Рост, см") },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
@@ -170,7 +204,7 @@ internal fun BmiCard(
                 )
                 OutlinedTextField(
                     value = weightKg,
-                    onValueChange = onWeight,
+                    onValueChange = { weightKg = it },
                     label = { Text(if (english) "Weight, kg" else "Вес, кг") },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
@@ -178,6 +212,16 @@ internal fun BmiCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+            // Weight dynamics between the two newest saved values (owner 2026-11-30).
+            val weights = entries.filter { it.metricId == "weight" }.sortedByDescending { it.at }
+            org.universalcgm.core.model.HealthSchedule.dynamicsHint(weights.getOrNull(0), weights.getOrNull(1), english)
+                ?.let {
+                    Text(
+                        (if (english) "Weight: " else "Вес: ") + it + " кг",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             val h = heightCm.parseDecimal()
             val w = weightKg.parseDecimal()
             if (h != null && h > 0 && w != null && w > 0) {
@@ -195,9 +239,20 @@ internal fun BmiCard(
                     }
                     StarRow(bmiStars)
                 }
+                // Save only when both valid AND different from what is stored.
+                if (h != savedHeight || w != savedWeight) {
+                    OutlinedButton(
+                        onClick = { viewModel.saveHeightWeight(h, w) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (english) "Save height & weight" else "Сохранить рост и вес") }
+                }
             }
         }
     }
 }
+
+/** 175.0 → "175", 81.5 → "81,5" — editable-field formatting for the stored values. */
+private fun formatBmiInput(v: Double): String =
+    if (v == v.toInt().toDouble()) v.toInt().toString() else "%.1f".format(v)
 
 // ================================================================ Calculator tab

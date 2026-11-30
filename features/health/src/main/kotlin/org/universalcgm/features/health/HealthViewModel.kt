@@ -24,6 +24,7 @@ import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -62,6 +63,7 @@ class HealthViewModel(
         entries.value.firstOrNull { it.metricId == metricId }
 
     fun isDue(metric: HealthMetric): Boolean {
+        if (metric.checkIntervalMonths <= 0) return false
         val latest = latestFor(metric.id) ?: return true
         val monthsSince = Duration.between(latest.at, clock.instant()).toDays() / 30
         return monthsSince >= metric.checkIntervalMonths
@@ -79,6 +81,32 @@ class HealthViewModel(
 
     fun entriesFor(metricId: String): List<HealthEntry> =
         entries.value.filter { it.metricId == metricId }.sortedByDescending { it.at }
+
+    /** The app clock, for the pure next-check/dynamics wording in the UI. */
+    fun now(): Instant = clock.instant()
+
+    // ------------------------------------------------ height & weight (owner 2026-11-30)
+
+    /**
+     * Persists the BMI card's inputs (owner request 2026-11-30: «введенные данные
+     * запоминать») — height as a hidden support metric, weight as the catalog's «Вес»
+     * metric, so its card picks the value, the dynamics and the re-check hint up too.
+     */
+    fun saveHeightWeight(heightCm: Double, weightKg: Double) {
+        viewModelScope.launch {
+            val now = clock.instant()
+            healthRepo.save(HealthEntry(UUID.randomUUID(), HEIGHT_METRIC_ID, now, 10, heightCm, "см"))
+            healthRepo.save(HealthEntry(UUID.randomUUID(), WEIGHT_METRIC_ID, now, 10, weightKg, "кг"))
+        }
+    }
+
+    private companion object {
+        const val READ_TIMEOUT_MS = 1000L
+
+        /** Hidden support metric: only the BMI card reads it, no card of its own. */
+        const val HEIGHT_METRIC_ID = "height"
+        const val WEIGHT_METRIC_ID = "weight"
+    }
 
     /** Latest CGM glucose, mg/dL. */
     val latestGlucoseMgDl: Double? =
@@ -129,8 +157,4 @@ class HealthViewModel(
     fun stopBasalTest(): BasalRateTest.Result? = basalSession.stop()
 
     fun cancelBasalTest() = basalSession.cancel()
-
-    private companion object {
-        const val READ_TIMEOUT_MS = 1000L
-    }
 }

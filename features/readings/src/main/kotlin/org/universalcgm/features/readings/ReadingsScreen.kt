@@ -2,8 +2,9 @@
 
 package org.universalcgm.features.readings
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
@@ -211,6 +211,7 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 /** Все · Глюкоза · Инсулин · Еда · Тренировки — each chip with the colors it stands for. */
 @Composable
 private fun FilterRow(selected: JournalFilter, onSelect: (JournalFilter) -> Unit) {
@@ -218,8 +219,10 @@ private fun FilterRow(selected: JournalFilter, onSelect: (JournalFilter) -> Unit
     val workout = MaterialTheme.colorScheme.tertiary
     val shortInsulin = TreatmentColors.insulin(InsulinCatalog.byId("aspart")!!)
     val longInsulin = TreatmentColors.insulin(InsulinCatalog.byId("lantus")!!)
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+    // Wraps instead of scrolling off the right edge (2026-11-30: «ничего не должно
+    // упираться в край экрана»).
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         JournalFilter.entries.forEach { f ->

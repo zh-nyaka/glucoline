@@ -5,8 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,9 +25,6 @@ fun DialogTitle(title: String, onClose: () -> Unit) {
 /** Tabs inside a dialog (e.g. Еда | Алкоголь, owner request 2026-11-27). */
 @Composable
 fun DialogTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    TabRow(selectedTabIndex = selected) {
-        labels.forEachIndexed { i, label ->
-            Tab(selected = selected == i, onClick = { onSelect(i) }, text = { Text(label, maxLines = 1) })
-        }
-    }
+    // Same strip and label size as the page tabs — one tab style app-wide.
+    PageTabs(labels, selected, onSelect)
 }
