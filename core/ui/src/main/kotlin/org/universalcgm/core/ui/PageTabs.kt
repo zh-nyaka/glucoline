@@ -1,17 +1,18 @@
 package org.universalcgm.core.ui
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
  * The one tab strip every page uses (owner request 2026-11-30: «разделение на страницы
  * и табы понятно»): short single-line names; up to three tabs share the width, more
- * tabs scroll instead of truncating.
+ * tabs scroll instead of truncating. Labels are [FitText] in the Material tab style
+ * (labelLarge): a long name shrinks a step instead of spilling onto its neighbour
+ * (owner report 2026-11-30: «табы здоровье и настройках чуть-чуть не влезают»).
  */
 @Composable
 fun PageTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
@@ -20,7 +21,7 @@ fun PageTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             Tab(
                 selected = selected == i,
                 onClick = { onSelect(i) },
-                text = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible) },
+                text = { FitText(label, style = MaterialTheme.typography.labelLarge) },
             )
         }
     }

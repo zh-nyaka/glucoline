@@ -42,6 +42,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import org.universalcgm.core.ui.DisclaimerCard
+import org.universalcgm.core.ui.FitText
 import org.universalcgm.features.dashboard.DashboardScreen
 import org.universalcgm.features.dashboard.DashboardViewModel
 import org.universalcgm.features.readings.ReadingsScreen
@@ -89,7 +90,9 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             }
                         },
                         icon = { Icon(d.icon, contentDescription = null) },
-                        label = { Text(stringResource(d.label), maxLines = 1, softWrap = false) },
+                        // FitText: «Калькулятор»/«Настройки» shrink a step instead of
+                        // clipping (owner report 2026-11-30: «слово в нижнем меню не влезает»).
+                        label = { FitText(stringResource(d.label)) },
                     )
                 }
             }

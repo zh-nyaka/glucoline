@@ -34,7 +34,10 @@ internal fun FoodSection(state: CalculatorState, now: CalculatorNow, est: Calcul
         label = if (english) "Carbs, g" else "Углеводы, г",
         modifier = Modifier.fillMaxWidth(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // FlowRow: «быстрые / средние / медленные» wrap to a second line instead of clipping
+    // («медленные» was cut off — owner report 2026-11-30), the pattern ResearchSettings
+    // already uses for its poll-interval chips.
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CarbKind.entries.forEach { k ->
             FilterChip(
                 selected = state.carbKind == k,

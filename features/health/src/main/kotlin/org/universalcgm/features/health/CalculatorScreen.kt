@@ -57,7 +57,9 @@ fun CalculatorScreen(viewModel: CalculatorViewModel) {
                 },
             )
             NowCard(now, english)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // FlowRow: the three mode chips wrap instead of clipping («Белки и жиры» does
+            // not fit one row on a narrow screen — owner report 2026-11-30).
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CalcMode.entries.forEach { m ->
                     FilterChip(
                         selected = state.mode == m,
