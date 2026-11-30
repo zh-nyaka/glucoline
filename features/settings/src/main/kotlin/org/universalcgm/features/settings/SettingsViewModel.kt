@@ -87,6 +87,11 @@ class SettingsViewModel(
         settings.setTargetRange(lowMgDl, highMgDl)
     }
 
+    /** Glucose chart plot height, dp (owner request 2026-11-28). */
+    fun setChartHeight(heightDp: Int) = launch {
+        settings.setChartHeight(heightDp)
+    }
+
     fun setDialect(dialect: CsvDialect) = launch { settings.setCsvDialect(dialect.name) }
 
     fun setRange(from: LocalDate = range.value.from, to: LocalDate = range.value.to) {

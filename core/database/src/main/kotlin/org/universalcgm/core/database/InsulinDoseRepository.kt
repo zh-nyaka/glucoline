@@ -40,11 +40,23 @@ private fun createInsulinDb(context: android.content.Context): InsulinDoseDb =
  * A dedicated tiny database: the insulin/carb feature never touches the measurements
  * schema. Version 2 added the carb_meals table (owner request 2026-11-26).
  */
-@androidx.room.Database(entities = [InsulinDoseEntity::class, CarbMealEntity::class, HealthEntryEntity::class], version = 5, exportSchema = false)
+@androidx.room.Database(
+    entities = [
+        InsulinDoseEntity::class,
+        CarbMealEntity::class,
+        HealthEntryEntity::class,
+        WorkoutEntity::class,
+        KetoneEntity::class,
+    ],
+    version = 6,
+    exportSchema = false,
+)
 abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
     abstract fun insulinDoses(): InsulinDoseDao
     abstract fun carbMeals(): CarbMealDao
     abstract fun healthEntries(): HealthEntryDao
+    abstract fun workouts(): WorkoutDao
+    abstract fun ketones(): KetoneDao
 
     companion object {
         val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
@@ -83,6 +95,27 @@ abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE `health_entries` ADD COLUMN `numeric_value` REAL")
                     db.execSQL("ALTER TABLE `health_entries` ADD COLUMN `unit` TEXT")
+                }
+            },
+            // Version 6 (owner request 2026-11-28): the workout history (previously only
+            // the LAST workout in plain prefs) and blood-ketone measurements.
+            object : androidx.room.migration.Migration(5, 6) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `workouts` (" +
+                            "`id` TEXT NOT NULL PRIMARY KEY, " +
+                            "`at_ms` INTEGER NOT NULL, " +
+                            "`workout_type` TEXT NOT NULL, " +
+                            "`duration_minutes` INTEGER NOT NULL)",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_workouts_at_ms` ON `workouts` (`at_ms`)")
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `ketone_entries` (" +
+                            "`id` TEXT NOT NULL PRIMARY KEY, " +
+                            "`at_ms` INTEGER NOT NULL, " +
+                            "`value_mmol` REAL NOT NULL)",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_ketone_entries_at_ms` ON `ketone_entries` (`at_ms`)")
                 }
             },
         )
@@ -127,3 +160,48 @@ class RoomHealthEntryRepository(private val dao: HealthEntryDao) : HealthEntryRe
 
 fun createHealthEntryRepository(context: android.content.Context): HealthEntryRepository =
     RoomHealthEntryRepository(createInsulinDb(context).healthEntries())
+
+/** The workout history: chart bands + the advice engine (owner request 2026-11-28). */
+fun createWorkoutRepository(context: android.content.Context): WorkoutRepository =
+    RoomWorkoutRepository(createInsulinDb(context).workouts())
+
+/** Blood-ketone measurements (owner request 2026-11-28). */
+fun createKetoneRepository(context: android.content.Context): KetoneRepository =
+    RoomKetoneRepository(createInsulinDb(context).ketones())
+
+interface WorkoutRepository {
+    fun observeAll(): Flow<List<org.universalcgm.core.model.Workout>>
+    suspend fun save(workout: org.universalcgm.core.model.Workout)
+    suspend fun delete(id: java.util.UUID): Boolean
+    suspend fun deleteAll()
+}
+
+class RoomWorkoutRepository(private val dao: WorkoutDao) : WorkoutRepository {
+    override fun observeAll(): Flow<List<org.universalcgm.core.model.Workout>> =
+        dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override suspend fun save(workout: org.universalcgm.core.model.Workout) = dao.upsert(workout.toEntity())
+
+    override suspend fun delete(id: java.util.UUID): Boolean = dao.delete(id.toString()) > 0
+
+    override suspend fun deleteAll() = dao.deleteAll()
+}
+
+interface KetoneRepository {
+    fun observeAll(): Flow<List<org.universalcgm.core.model.KetoneMeasurement>>
+    suspend fun save(measurement: org.universalcgm.core.model.KetoneMeasurement)
+    suspend fun delete(id: java.util.UUID): Boolean
+    suspend fun deleteAll()
+}
+
+class RoomKetoneRepository(private val dao: KetoneDao) : KetoneRepository {
+    override fun observeAll(): Flow<List<org.universalcgm.core.model.KetoneMeasurement>> =
+        dao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override suspend fun save(measurement: org.universalcgm.core.model.KetoneMeasurement) =
+        dao.upsert(measurement.toEntity())
+
+    override suspend fun delete(id: java.util.UUID): Boolean = dao.delete(id.toString()) > 0
+
+    override suspend fun deleteAll() = dao.deleteAll()
+}

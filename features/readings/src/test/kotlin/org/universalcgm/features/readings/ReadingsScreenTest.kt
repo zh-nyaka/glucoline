@@ -54,6 +54,7 @@ internal class FakeSettings(unit: GlucoseUnit = GlucoseUnit.MMOL_L) : SettingsRe
     override suspend fun acceptDisclaimer() { state.value = state.value.copy(disclaimerAccepted = true) }
     override suspend fun setCsvDialect(name: String) { state.value = state.value.copy(csvDialect = name) }
     override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
+    override suspend fun setChartHeight(heightDp: Int) { state.value = state.value.copy(chartHeightDp = heightDp) }
 }
 
 /** Compose UI test running on the JVM via Robolectric. */

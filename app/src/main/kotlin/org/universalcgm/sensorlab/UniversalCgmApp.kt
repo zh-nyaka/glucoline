@@ -109,6 +109,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             carbMeals = container.carbMeals,
                             insulinSelection = container.insulinSelection,
                             workouts = container.workouts,
+                            ketones = container.ketones,
                             englishAdvice = container.language.language() == "en",
                         )
                     },

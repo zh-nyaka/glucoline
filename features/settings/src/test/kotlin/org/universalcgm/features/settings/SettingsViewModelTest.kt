@@ -54,6 +54,7 @@ private class Settings : SettingsRepository {
     override suspend fun acceptDisclaimer() = Unit
     override suspend fun setCsvDialect(name: String) { state.value = state.value.copy(csvDialect = name) }
     override suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double) = Unit
+    override suspend fun setChartHeight(heightDp: Int) { state.value = state.value.copy(chartHeightDp = heightDp) }
 }
 
 private fun manual(at: String) = Measurement(

@@ -45,6 +45,11 @@
     <string name="target_range_invalid">Low: 2.2–8.3 (40–150 mg/dL), high: 6.7–22.2 (120–400 mg/dL), low below high</string>
     <string name="target_range_save">Save range</string>
 
+    <!-- Chart height (owner request 2026-11-28) -->
+    <string name="chart_height_title">Chart height</string>
+    <string name="chart_height_value">Height: %1$d dp</string>
+    <string name="chart_height_hint">The glucose chart height on the Home screen. Default is 220.</string>
+
     <string name="insulin_title">Insulins</string>
     <string name="insulin_merge_charts">Insulin and food on the glucose chart</string>
     <string name="insulin_bolus">Bolus</string>

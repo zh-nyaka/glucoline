@@ -41,6 +41,55 @@ class GlucoseAdviceTest {
     }
 
     @Test
+    fun `carb advice lists sugar, skittles and caramel equivalents`() {
+        // Owner request 2026-11-28: «в скобках — сколько это ложек сахара и конфет».
+        // 20 g ≈ 5 tsp sugar, 22 Skittles, 4 caramels.
+        val ru = GlucoseAdvice.advise(65.0, -2.5, 1, null, false).text
+        assertTrue("ч. л. сахара" in ru, ru)
+        assertTrue("скитлс" in ru, ru)
+        assertTrue("карамельк" in ru, ru)
+        val en = GlucoseAdvice.advise(65.0, -2.5, 1, null, false, english = true).text
+        assertTrue("tsp sugar" in en, en)
+        assertTrue("Skittles" in en, en)
+        assertTrue("caramel" in en, en)
+        // The plural forms are Russian-correct: 20 g → 4 «карамельки», 25 g → 5 «карамелек».
+        assertTrue("4 карамельки" in GlucoseAdvice.advise(65.0, -2.5, 1, null, false).text)
+        assertTrue("5 карамелек" in GlucoseAdvice.advise(100.0, -3.5, 1, null, false).text)
+    }
+
+    @Test
+    fun `enough iob to reach target means wait, do not add`() {
+        // Owner request 2026-11-28: 220 mg/dL, 2 U on board, ISF 60 → drop 120 ≥ excess
+        // 40 (above the 180 target) → «подожди, не добавляй».
+        val a = GlucoseAdvice.advise(
+            220.0, 0.0, 1, bolusMinutesAgo = 40, bolusPeaked = false,
+            iobUnits = 2.0, isfMgDl = 60.0, targetHighMgDl = 180.0, insulinEndsInMinutes = 320,
+        )
+        assertEquals(GlucoseAdvice.Kind.NO_STACKING, a.kind)
+        assertTrue("2 ЕД" in a.text, a.text)
+        assertTrue("Подожди" in a.text, a.text)
+        assertTrue("не добавляй" in a.text, a.text)
+        val en = GlucoseAdvice.advise(
+            220.0, 0.0, 1, bolusMinutesAgo = 40, bolusPeaked = false,
+            iobUnits = 2.0, isfMgDl = 60.0, targetHighMgDl = 180.0, insulinEndsInMinutes = 320,
+            english = true,
+        )
+        assertTrue("don't add more insulin" in en.text, en.text)
+    }
+
+    @Test
+    fun `insufficient iob falls through to the usual advice`() {
+        // 1 U × ISF 30 = 30 mg/dL drop vs 220−180 = 40 excess → not enough: the classic
+        // rage-bolusing ladder still applies.
+        val a = GlucoseAdvice.advise(
+            220.0, 0.0, 1, bolusMinutesAgo = 45, bolusPeaked = false,
+            iobUnits = 1.0, isfMgDl = 30.0, targetHighMgDl = 180.0,
+        )
+        assertEquals(GlucoseAdvice.Kind.NO_STACKING, a.kind)
+        assertTrue("не дублируй" in a.text, a.text)
+    }
+
+    @Test
     fun `flat or slow fall keeps the classic 15`() {
         val a = GlucoseAdvice.advise(65.0, -1.5, 1, null, false)
         assertEquals(GlucoseAdvice.Kind.TREAT_LOW, a.kind)

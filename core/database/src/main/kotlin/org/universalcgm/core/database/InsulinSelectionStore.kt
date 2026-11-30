@@ -30,7 +30,11 @@ class InsulinSelectionStore(context: Context) {
     }
 }
 
-/** The last workout (TD1 system 05): type + time, plain prefs. */
+/**
+ * The last workout, plain prefs. LEGACY since 2026-11-28: the workout HISTORY now lives
+ * in Room ([WorkoutRepository]); this store is kept only so [org.universalcgm.sensorlab.AppContainer]
+ * can seed the repository from the old prefs once.
+ */
 class WorkoutStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
@@ -39,13 +43,15 @@ class WorkoutStore(context: Context) {
         val ms = prefs.getLong("workout_at", 0L)
         if (ms == 0L) return null
         val t = org.universalcgm.core.model.WorkoutType.entries.firstOrNull { it.name == type } ?: return null
-        return org.universalcgm.core.model.Workout(t, java.time.Instant.ofEpochMilli(ms))
+        val duration = prefs.getInt("workout_duration", 60)
+        return org.universalcgm.core.model.Workout(t, java.time.Instant.ofEpochMilli(ms), duration)
     }
 
-    fun set(type: org.universalcgm.core.model.WorkoutType, at: java.time.Instant) {
+    fun set(type: org.universalcgm.core.model.WorkoutType, at: java.time.Instant, durationMinutes: Int = 60) {
         prefs.edit()
             .putString("workout_type", type.name)
             .putLong("workout_at", at.toEpochMilli())
+            .putInt("workout_duration", durationMinutes)
             .apply()
     }
 }

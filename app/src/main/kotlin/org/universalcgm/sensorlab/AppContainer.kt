@@ -61,8 +61,13 @@ class AppContainer(app: Application) {
     /** In-app language: ru / en (owner request 2026-11-26). */
     val language = org.universalcgm.core.database.LanguageStore(app)
 
-    /** The last workout for the advice engine (TD1 system 05). */
-    val workouts = org.universalcgm.core.database.WorkoutStore(app)
+    /** The workout history for the chart bands + advice engine (owner request 2026-11-28). */
+    val workouts: org.universalcgm.core.database.WorkoutRepository =
+        org.universalcgm.core.database.createWorkoutRepository(app)
+
+    /** Blood-ketone measurements + the ketoacidosis banner (owner request 2026-11-28). */
+    val ketones: org.universalcgm.core.database.KetoneRepository =
+        org.universalcgm.core.database.createKetoneRepository(app)
 
     /** Health complication ratings (owner request 2026-11-27). */
     val healthEntries: org.universalcgm.core.database.HealthEntryRepository =
@@ -117,6 +122,16 @@ class AppContainer(app: Application) {
         appScope.launch {
             settings.settings.map { it.demoMode }.distinctUntilChanged().collect { on ->
                 if (on) demoDriver.start() else demoDriver.stop()
+            }
+        }
+        // One-time seed (owner request 2026-11-28): the workout used to be a single
+        // prefs timestamp — copy it into the Room history the first time the new
+        // repository runs, so the old record is not silently lost.
+        val legacyPrefs = app.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+        if (!legacyPrefs.getBoolean("workout_seeded_v1", false)) {
+            legacyPrefs.edit().putBoolean("workout_seeded_v1", true).apply()
+            org.universalcgm.core.database.WorkoutStore(app).last()?.let { last ->
+                appScope.launch { workouts.save(last) }
             }
         }
     }

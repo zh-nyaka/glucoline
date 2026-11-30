@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,8 @@ data class UserSettings(
     /** Target band for Time-in-Range, mg/dL (owner request 2026-11-26). */
     val targetLowMgDl: Double = 70.0,
     val targetHighMgDl: Double = 180.0,
+    /** Glucose chart plot height, dp (owner request 2026-11-28). 120–400. */
+    val chartHeightDp: Int = 220,
 )
 
 interface SettingsRepository {
@@ -30,6 +33,7 @@ interface SettingsRepository {
     suspend fun acceptDisclaimer()
     suspend fun setCsvDialect(name: String)
     suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double)
+    suspend fun setChartHeight(heightDp: Int)
 }
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -45,6 +49,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
             csvDialect = p[CSV_DIALECT],
             targetLowMgDl = p[TARGET_LOW] ?: 70.0,
             targetHighMgDl = p[TARGET_HIGH] ?: 180.0,
+            chartHeightDp = (p[CHART_HEIGHT] ?: 220).coerceIn(120, 400),
         )
     }
 
@@ -71,6 +76,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         }
     }
 
+    override suspend fun setChartHeight(heightDp: Int) {
+        store.edit { it[CHART_HEIGHT] = heightDp.coerceIn(120, 400) }
+    }
+
     private companion object {
         val UNIT = stringPreferencesKey("unit")
         val DEMO = booleanPreferencesKey("demo_mode")
@@ -78,5 +87,6 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val CSV_DIALECT = stringPreferencesKey("csv_dialect")
         val TARGET_LOW = doublePreferencesKey("target_low_mgdl")
         val TARGET_HIGH = doublePreferencesKey("target_high_mgdl")
+        val CHART_HEIGHT = intPreferencesKey("chart_height_dp")
     }
 }

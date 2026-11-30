@@ -46,6 +46,11 @@
     <string name="target_range_invalid">Низ: 2,2–8,3 (40–150 мг/дл), верх: 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
     <string name="target_range_save">Сохранить диапазон</string>
 
+    <!-- Chart height (owner request 2026-11-28) -->
+    <string name="chart_height_title">Высота графика</string>
+    <string name="chart_height_value">Высота: %1$d dp</string>
+    <string name="chart_height_hint">Высота графика глюкозы на «Главной». По умолчанию 220.</string>
+
     <!-- Insulin (owner feature 2026-11-26) -->
     <string name="insulin_title">Инсулины</string>
     <string name="insulin_merge_charts">Инсулин и еда на графике глюкозы</string>

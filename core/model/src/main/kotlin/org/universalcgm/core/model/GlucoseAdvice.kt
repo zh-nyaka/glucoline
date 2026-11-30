@@ -7,8 +7,9 @@ import kotlin.math.roundToInt
  * heuristics, not medical advice — the app is not a medical device.
  *
  * Systems: 02 (pre-bolus by the first two digits, arrows shift the wait), 05 (treat
- * the arrow — the ⇊ carb ladder), 06 (stop rage bolusing), 03/05 workout awareness.
- * All thresholds in mg/dL; text in ru or en.
+ * the arrow — the ⇊ carb ladder with household sugar equivalents), 06 (stop rage
+ * bolusing), 06b (real IOB vs the correction need — «подожди, а не добавляй»), 03/05
+ * workout awareness. All thresholds in mg/dL; text in ru or en.
  */
 object GlucoseAdvice {
 
@@ -17,22 +18,60 @@ object GlucoseAdvice {
         val text: String,
     )
 
-    enum class Kind { TREAT_LOW, NO_STACKING, WAIT_TO_EAT, NO_DATA }
+    enum class Kind { TREAT_LOW, NO_STACKING, WAIT_TO_EAT, KETONES, NO_DATA }
 
     const val LOW_MG_DL = 70.0
     const val FLAT_LIMIT_MG_DL = 100.0
     const val FAST_FALL_MG_DL_PER_MIN = 2.0
     const val NO_STACK_MINUTES = 180L
 
+    /** Carb equivalents for the low-treatment text (owner request 2026-11-28). */
+    const val SUGAR_TEASPOON_G = 4.0
+    const val SKITTLE_G = 0.9
+    const val CARAMEL_G = 5.0
+
+    /**
+     * [grams] of fast carbs as household sugar amounts: spoons of sugar, Skittles
+     * pieces and plain caramels, all rounded to whole units. Educational heuristics —
+     * real candy varies, check the label when it matters.
+     */
+    fun carbEquivalents(grams: Int, english: Boolean): String {
+        val spoons = (grams / SUGAR_TEASPOON_G).roundToInt().coerceAtLeast(1)
+        val skittles = (grams / SKITTLE_G).roundToInt().coerceAtLeast(1)
+        val caramels = (grams / CARAMEL_G).roundToInt().coerceAtLeast(1)
+        return if (english) {
+            "(≈$spoons tsp sugar, $skittles Skittles or $caramels ${caramelWord(caramels, english)})"
+        } else {
+            "(≈$spoons ч. л. сахара, $skittles скитлс или $caramels ${caramelWord(caramels, english)})"
+        }
+    }
+
+    private fun caramelWord(n: Int, english: Boolean): String {
+        if (english) return if (n == 1) "caramel" else "caramels"
+        return when {
+            n % 10 == 1 && n % 100 != 11 -> "карамелька"
+            n % 10 in 2..4 && n % 100 !in 12..14 -> "карамельки"
+            else -> "карамелек"
+        }
+    }
+
     fun advise(
         glucoseMgDl: Double?,
         trendMgDlPerMin: Double?,
         minutesSinceGlucose: Long?,
-        bolusMinutesAgo: Long?,
-        bolusPeaked: Boolean,
+        bolusMinutesAgo: Long? = null,
+        bolusPeaked: Boolean = false,
         displayMmolL: Boolean = true,
         lastWorkout: Workout? = null,
         english: Boolean = false,
+        /** Total bolus insulin on board, units (owner request 2026-11-28). */
+        iobUnits: Double? = null,
+        /** Insulin sensitivity factor, mg/dL per unit (estimated or the 1800 rule). */
+        isfMgDl: Double? = null,
+        /** Upper edge of the target range, mg/dL — «норма» for the wait-vs-add check. */
+        targetHighMgDl: Double? = null,
+        /** Minutes until the last active bolus finishes; null = unknown. */
+        insulinEndsInMinutes: Long? = null,
     ): Advice {
         if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
@@ -66,16 +105,61 @@ object GlucoseAdvice {
                 if (english) ". Keep glucagon on hand" else ". Держи глюкагон под рукой"
             } else ""
             val rate = "%.1f".format(falling)
+            val equivalents = carbEquivalents(grams, english)
             return if (english) {
                 Advice(
                     Kind.TREAT_LOW,
-                    "Glucose ${fmt()} and falling $rate mg/dL/min — eat ${grams}g fast carbs, recheck in $recheck min. Treat once, don't add just because$tail",
+                    "Glucose ${fmt()} and falling $rate mg/dL/min — eat ${grams}g fast carbs $equivalents, recheck in $recheck min. Treat once, don't add just because$tail",
                 )
             } else {
                 Advice(
                     Kind.TREAT_LOW,
-                    "Глюкоза ${fmt()} и падает $rate мг/дл/мин — съешь $grams г быстрых углеводов, перепроверь через $recheck мин. Лечи один раз, не добавляй «просто потому»$tail",
+                    "Глюкоза ${fmt()} и падает $rate мг/дл/мин — съешь $grams г быстрых углеводов $equivalents, перепроверь через $recheck мин. Лечи один раз, не добавляй «просто потому»$tail",
                 )
+            }
+        }
+
+        // System 06b — actual IOB against the correction need (owner request
+        // 2026-11-28: «если инсулина хватает, чтобы снизить до нормы — в подсказке
+        // указать, что надо подождать, а не добавлять»). Bolus IOB × ISF is the
+        // expected drop; when it covers the excess above target, the hint says WAIT.
+        val targetHigh = targetHighMgDl ?: 180.0
+        if (iobUnits != null && isfMgDl != null && isfMgDl > 0 && iobUnits > 0 && g > targetHigh) {
+            val expectedDropMgDl = iobUnits * isfMgDl
+            val excessMgDl = g - targetHigh
+            if (expectedDropMgDl >= excessMgDl) {
+                val unitsStr = if (iobUnits == iobUnits.toInt().toDouble()) "${iobUnits.toInt()}" else "%.1f".format(iobUnits)
+                val dropRu = if (displayMmolL) {
+                    "${mgDlToMmol(expectedDropMgDl)} ммоль/л"
+                } else {
+                    "≈${expectedDropMgDl.roundToInt()} мг/дл"
+                }
+                val dropEn = if (displayMmolL) {
+                    "${mgDlToMmol(expectedDropMgDl)} mmol/L"
+                } else {
+                    "≈${expectedDropMgDl.roundToInt()} mg/dL"
+                }
+                val waitNote = insulinEndsInMinutes?.takeIf { it > 0 }?.let { mins ->
+                    val h = mins / 60
+                    val m = mins % 60
+                    when {
+                        english && h > 0 -> "another ~$h h $m min"
+                        english -> "another ~$m min"
+                        h > 0 -> "ещё ~$h ч $m мин"
+                        else -> "ещё ~$m мин"
+                    }
+                }
+                return if (english) {
+                    Advice(
+                        Kind.NO_STACKING,
+                        "Glucose ${fmt()} but ~$unitsStr U of insulin is still on board — enough to bring it down to target (−$dropEn). Wait${waitNote ?: ""}, don't add more insulin",
+                    )
+                } else {
+                    Advice(
+                        Kind.NO_STACKING,
+                        "Глюкоза ${fmt()}, но на борту ещё ≈$unitsStr ЕД инсулина — этого хватит, чтобы снизить до нормы (−$dropRu). Подожди${waitNote ?: ""}, не добавляй",
+                    )
+                }
             }
         }
 

@@ -47,6 +47,8 @@ data class DashboardUiState(
     val hbA1c: Double?,
     /** Meal-timing hint for the top banner (owner request 2026-11-26). */
     val advice: org.universalcgm.core.model.GlucoseAdvice.Advice,
+    /** Ketoacidosis banner for the latest blood-ketone measurement (owner 2026-11-28). */
+    val ketoneAdvice: org.universalcgm.core.model.GlucoseAdvice.Advice?,
     /** Sensor wear countdown (research CGM driver only). */
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */
@@ -60,6 +62,10 @@ data class DashboardUiState(
     /** Target range for the chart band (owner request 2026-11-27), mg/dL. */
     val targetLowMgDl: Double? = null,
     val targetHighMgDl: Double? = null,
+    /** Glucose chart plot height, dp (owner request 2026-11-28: setting in Настройки). */
+    val chartHeightDp: Int = 220,
+    /** Workouts whose span intersects the visible window (owner request 2026-11-28). */
+    val workouts: List<org.universalcgm.core.model.Workout> = emptyList(),
     val chart: ChartModel,
 )
 
@@ -77,8 +83,10 @@ class DashboardViewModel(
     private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
     /** The user's default insulins for the injection dialog. */
     private val insulinSelection: org.universalcgm.core.database.InsulinSelectionStore? = null,
-    /** The last workout for the advice engine (TD1 system 05). */
-    private val workouts: org.universalcgm.core.database.WorkoutStore? = null,
+    /** The workout history for the chart bands + advice engine (TD1 system 05). */
+    private val workouts: org.universalcgm.core.database.WorkoutRepository? = null,
+    /** Blood-ketone measurements (owner request 2026-11-28). */
+    private val ketones: org.universalcgm.core.database.KetoneRepository? = null,
     /** True when the app language is English — the advice text follows it. */
     private val englishAdvice: Boolean = false,
 ) : ViewModel() {
@@ -112,19 +120,32 @@ class DashboardViewModel(
         val merged: Boolean,
     )
 
-    /** now / wear / doses / meals, combined for the second stage. */
+    /** All user-recorded entries (doses, meals, workouts, ketones) combined for stage two. */
+    private data class Entries(
+        val doses: List<org.universalcgm.core.model.InsulinDose>,
+        val meals: List<org.universalcgm.core.model.CarbMeal>,
+        val workouts: List<org.universalcgm.core.model.Workout>,
+        val ketones: List<org.universalcgm.core.model.KetoneMeasurement>,
+    )
+
+    private val entriesFlow = combine(
+        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        workouts?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+        ketones?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+    ) { doses, meals, workoutList, ketoneList -> Entries(doses, meals, workoutList, ketoneList) }
+
+    /** now / wear / entries, combined for the second stage. */
     private val nowFlow = combine(
         now,
         sensorWear,
-        insulinDoses?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
-        carbMeals?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()),
-    ) { t, wear, doses, meals -> Tuple4(t, wear, doses, meals) }
+        entriesFlow,
+    ) { t, wear, entries -> Tuple4(t, wear, entries) }
 
     private data class Tuple4(
         val t: Instant,
         val wear: SensorWear?,
-        val doses: List<org.universalcgm.core.model.InsulinDose>,
-        val meals: List<org.universalcgm.core.model.CarbMeal>,
+        val entries: Entries,
     )
 
     private val inputs = combine(
@@ -134,7 +155,7 @@ class DashboardViewModel(
     ) { (all, s), ws, tuple ->
         Inputs(
             all, s.unit, s.demoMode, ws.window, ws.selected, ws.windowEnd, ws.merged,
-            s.targetLowMgDl, s.targetHighMgDl, tuple.t, tuple.wear, tuple.doses, tuple.meals,
+            s.targetLowMgDl, s.targetHighMgDl, s.chartHeightDp, tuple.t, tuple.wear, tuple.entries,
         )
     }
 
@@ -194,10 +215,10 @@ class DashboardViewModel(
         val merged: Boolean,
         val targetLow: Double,
         val targetHigh: Double,
+        val chartHeightDp: Int,
         val now: Instant,
         val sensorWear: SensorWear?,
-        val insulinDoses: List<org.universalcgm.core.model.InsulinDose>,
-        val carbMeals: List<org.universalcgm.core.model.CarbMeal>,
+        val entries: Entries,
     )
 
     /** Libre-style arrow from the last CGM measurements: ≥3 min apart, within 15 min. */
@@ -223,11 +244,11 @@ class DashboardViewModel(
             // Owner request 2026-11-26: the chart must show the END of insulin and food
             // action — basal included, but the tail is capped at 12 h (Tresiba's 42 h
             // would flatten any window).
-            val insulinEnds = i.insulinDoses.mapNotNull { d ->
+            val insulinEnds = i.entries.doses.mapNotNull { d ->
                 val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
                 d.injectedAt.plusSeconds(((p.delayMinutes + p.durationMinutes) * 60L))
             }
-            val carbEnds = i.carbMeals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
+            val carbEnds = i.entries.meals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
             val rawTail = (insulinEnds + carbEnds).filter { it > i.now }.maxOrNull() ?: i.now
             val cap = i.now.plusSeconds(12 * 3600)
             if (rawTail > cap) cap else rawTail
@@ -248,14 +269,14 @@ class DashboardViewModel(
         // the glucose chart's domain; the tails clip at the window edge, and the full
         // peak/end times live in the legend lines.
         val insulinCurves = org.universalcgm.core.charts.ActivityOverlayBuilder.buildInsulin(
-            doses = i.insulinDoses,
+            doses = i.entries.doses,
             chartStart = chart.start,
             chartEnd = chartEnd,
             now = i.now,
             english = englishAdvice,
         )
         val carbCurves = org.universalcgm.core.charts.ActivityOverlayBuilder.buildCarbs(
-            meals = i.carbMeals,
+            meals = i.entries.meals,
             chartStart = chart.start,
             chartEnd = chartEnd,
             now = i.now,
@@ -264,6 +285,12 @@ class DashboardViewModel(
         val overlay = org.universalcgm.core.charts.ActivityOverlayBuilder.combine(
             insulinCurves, carbCurves, chartEnd, i.now,
         )
+        // Owner request 2026-11-28: workouts whose span intersects the visible window
+        // become tinted bands on the chart (характер — цвет, длительность — ширина).
+        val visibleWorkouts = i.entries.workouts.filter { w ->
+            val end = w.at.plusSeconds(w.durationMinutes * 60L)
+            end > chart.start && w.at < chart.end
+        }
         return DashboardUiState(
             now = i.now,
             unit = i.unit,
@@ -272,6 +299,8 @@ class DashboardViewModel(
             demoMode = i.demoMode,
             targetLowMgDl = i.targetLow,
             targetHighMgDl = i.targetHigh,
+            chartHeightDp = i.chartHeightDp,
+            workouts = visibleWorkouts,
             latestManual = i.persisted.filter { it.sourceType == MeasurementSource.MANUAL_METER && it.measuredAt <= i.now }
                 .maxByOrNull { it.measuredAt },
             latestCgm = i.persisted.filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
@@ -310,11 +339,10 @@ class DashboardViewModel(
                         null
                     }
                 }
-                val lastBolus = i.insulinDoses
-                    .filter { d ->
-                        org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)?.kind?.bolus == true
-                    }
-                    .maxByOrNull { it.injectedAt }
+                val bolusDoses = i.entries.doses.filter { d ->
+                    org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)?.kind?.bolus == true
+                }
+                val lastBolus = bolusDoses.maxByOrNull { it.injectedAt }
                 val bolusAgo = lastBolus?.let {
                     java.time.Duration.between(it.injectedAt, i.now).toMinutes()
                 }
@@ -323,6 +351,22 @@ class DashboardViewModel(
                         bolusAgo!! >= (profile.delayMinutes + profile.peakMinutes)
                     }
                 } ?: true
+                // Owner request 2026-11-28: the real bolus IOB (units) and an ISF
+                // estimate feed the "enough insulin to reach target → wait, don't add"
+                // branch of the advice.
+                val iobUnits = bolusDoses.sumOf { d ->
+                    val profile = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)
+                        ?: return@sumOf 0.0
+                    val minutes = java.time.Duration.between(d.injectedAt, i.now).toMinutes().toDouble()
+                    org.universalcgm.core.model.InsulinAction.unitsOnBoard(profile, minutes, d.units)
+                }
+                val insulinEndsInMinutes = bolusDoses.mapNotNull { d ->
+                    val profile = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)
+                        ?: return@mapNotNull null
+                    val remaining = (profile.delayMinutes + profile.durationMinutes) -
+                        java.time.Duration.between(d.injectedAt, i.now).toMinutes()
+                    if (remaining > 0) remaining else null
+                }.maxOrNull()
                 org.universalcgm.core.model.GlucoseAdvice.advise(
                     glucoseMgDl = latestCgm?.valueMgDl,
                     trendMgDlPerMin = trend,
@@ -330,7 +374,23 @@ class DashboardViewModel(
                     bolusMinutesAgo = bolusAgo,
                     bolusPeaked = bolusPeaked,
                     displayMmolL = i.unit == GlucoseUnit.MMOL_L,
-                    lastWorkout = workouts?.last(),
+                    lastWorkout = i.entries.workouts.maxByOrNull { it.at },
+                    english = englishAdvice,
+                    iobUnits = iobUnits,
+                    isfMgDl = estimateIsf(i.entries, i.persisted, i.now),
+                    targetHighMgDl = i.targetHigh,
+                    insulinEndsInMinutes = insulinEndsInMinutes,
+                )
+            },
+            ketoneAdvice = run {
+                val lastKetones = i.entries.ketones.maxByOrNull { it.at }
+                val ageMin = lastKetones?.let { java.time.Duration.between(it.at, i.now).toMinutes() }
+                org.universalcgm.core.model.KetoneAdvice.advise(
+                    ketonesMmolL = lastKetones?.valueMmolL,
+                    minutesSinceKetones = ageMin,
+                    glucoseMgDl = i.persisted
+                        .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
+                        .maxByOrNull { it.measuredAt }?.valueMgDl,
                     english = englishAdvice,
                 )
             },
@@ -366,6 +426,9 @@ class DashboardViewModel(
     /** True when meals can be recorded. */
     fun carbsEnabled(): Boolean = carbMeals != null
 
+    /** True when blood ketones can be recorded (owner request 2026-11-28). */
+    fun ketonesEnabled(): Boolean = ketones != null
+
     /** Owner request 2026-11-26: insulin and glucose on ONE chart (checkbox in Настройки). */
     fun setCurvesOnGlucoseChart(merge: Boolean) {
         curvesOnGlucoseChart.value = merge
@@ -393,9 +456,52 @@ class DashboardViewModel(
         viewModelScope.launch { repo.delete(id) }
     }
 
-    /** Records a workout for the advice engine (TD1 system 05). */
-    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType) {
-        workouts?.set(type, clock.instant())
+    /** Records a workout for the chart band + advice engine (TD1 system 05). */
+    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60) {
+        val repo = workouts ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.Workout(
+                    type = type,
+                    at = clock.instant(),
+                    durationMinutes = durationMinutes,
+                ),
+            )
+        }
+    }
+
+    /** Records a blood-ketone measurement (owner request 2026-11-28). */
+    fun addKetoneMeasurement(valueMmolL: Double, at: Instant? = null) {
+        val repo = ketones ?: return
+        viewModelScope.launch {
+            repo.save(
+                org.universalcgm.core.model.KetoneMeasurement(
+                    id = java.util.UUID.randomUUID(),
+                    at = at ?: clock.instant(),
+                    valueMmolL = valueMmolL,
+                ),
+            )
+        }
+    }
+
+    /**
+     * ISF for the IOB-based advice (owner request 2026-11-28): the correction-test
+     * median when the data has one, else the 1800-rule over the recorded TDD. Bounded
+     * to the last 30 days so the per-minute rebuild stays cheap.
+     */
+    private fun estimateIsf(
+        entries: Entries,
+        cgm: List<Measurement>,
+        now: Instant,
+    ): Double? {
+        val since = now.minus(Duration.ofDays(30))
+        val result = org.universalcgm.core.model.InsulinSensitivityEstimator.estimate(
+            doses = entries.doses.filter { it.injectedAt >= since },
+            meals = entries.meals.filter { it.eatenAt >= since },
+            glucose = cgm.filter { it.measuredAt >= since },
+            now = now,
+        )
+        return result.medianIsfMgDl ?: result.reference1800
     }
 
     // ---------------------------------------------------------------- basal rate test

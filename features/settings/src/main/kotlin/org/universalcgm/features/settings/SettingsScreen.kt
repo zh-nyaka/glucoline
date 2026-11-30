@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -129,6 +130,9 @@ fun SettingsScreen(
                     }
 
                     TargetRangeSection(state, viewModel)
+                    HorizontalDivider()
+
+                    ChartHeightSection(state, viewModel)
                     HorizontalDivider()
 
                     Section(stringResource(R.string.units_title))
@@ -313,6 +317,12 @@ private fun InsulinPickerRow(
     options: List<org.universalcgm.core.model.InsulinProfile>,
     onPick: (String?) -> Unit,
 ) {
+    val context = LocalContext.current
+    // Owner request 2026-11-28: «названия инсулинов — на выбранном языке» — this picker
+    // was the only one still showing the Russian names in English mode.
+    val english = org.universalcgm.core.database.currentLanguage(context) == "en"
+    fun name(profile: org.universalcgm.core.model.InsulinProfile): String =
+        if (english) profile.nameEn else profile.name
     val current = profileId?.let { org.universalcgm.core.model.InsulinCatalog.byId(it) }
     var open by remember { mutableStateOf(false) }
     Row(
@@ -324,7 +334,7 @@ private fun InsulinPickerRow(
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Text(
-            current?.name ?: stringResource(R.string.insulin_not_selected),
+            current?.let { name(it) } ?: stringResource(R.string.insulin_not_selected),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -353,7 +363,7 @@ private fun InsulinPickerRow(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = profileId == profile.id, onClick = null)
-                            Text(profile.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                            Text(name(profile), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -421,6 +431,31 @@ private fun TargetRangeSection(state: SettingsUiState, viewModel: SettingsViewMo
     }) {
         Text(stringResource(R.string.target_range_save))
     }
+}
+
+/**
+ * The glucose chart plot height (owner request 2026-11-28: «в настройках устанавливать
+ * высоту графика»): a slider, 120–400 dp in 20 dp steps, saved on release.
+ */
+@Composable
+private fun ChartHeightSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    Section(stringResource(R.string.chart_height_title))
+    var height by remember(state.settings.chartHeightDp) {
+        mutableStateOf(state.settings.chartHeightDp.toFloat())
+    }
+    Text(
+        stringResource(R.string.chart_height_value, height.toInt()),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Slider(
+        value = height,
+        onValueChange = { height = it },
+        onValueChangeFinished = { viewModel.setChartHeight(height.toInt()) },
+        valueRange = 120f..400f,
+        steps = 13, // 20 dp steps between 120 and 400
+    )
+    Text(stringResource(R.string.chart_height_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun formatTarget(mgDl: Double, unit: GlucoseUnit): String {

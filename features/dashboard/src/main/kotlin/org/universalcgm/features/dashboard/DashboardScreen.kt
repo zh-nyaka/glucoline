@@ -88,6 +88,7 @@ fun DashboardScreen(
     var insulinDialog by remember { mutableStateOf<InsulinDialogRequest?>(null) }
     var carbDialog by remember { mutableStateOf(false) }
     var workoutDialog by remember { mutableStateOf(false) }
+    var ketoneDialog by remember { mutableStateOf(false) }
     var basalTestResult by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
@@ -104,6 +105,23 @@ fun DashboardScreen(
             }
             // Owner request 2026-11-26: the meal-timing hint banner (rule of 15 / the
             // pre-bolus wait ladder) — one slim line, only with fresh CGM data.
+            // Owner request 2026-11-28: the ketoacidosis banner sits ABOVE it — ketones
+            // outrank meal timing.
+            s.ketoneAdvice?.let { ketone ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        ketone.text,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             if (s.advice.kind != org.universalcgm.core.model.GlucoseAdvice.Kind.NO_DATA) {
                 Row(
                     Modifier
@@ -136,7 +154,13 @@ fun DashboardScreen(
                 curvesOnGlucoseChart = s.curvesOnGlucoseChart,
                 targetLowMgDl = s.targetLowMgDl,
                 targetHighMgDl = s.targetHighMgDl,
+                chartHeightDp = s.chartHeightDp,
+                workouts = s.workouts,
             )
+            // Owner request 2026-11-28: which band color means which workout type.
+            if (s.workouts.isNotEmpty()) {
+                WorkoutBandLegend()
+            }
             // Insulin / carbs (owner 2026-11-26): basal LEFT, bolus RIGHT (owner request),
             // food on its OWN row below.
             if (viewModel.insulinEnabled() || viewModel.carbsEnabled()) {
@@ -185,6 +209,17 @@ fun DashboardScreen(
                                 softWrap = false,
                             )
                         }
+                    }
+                }
+                // Owner request 2026-11-28: blood ketones — own row under the food row.
+                if (viewModel.ketonesEnabled()) {
+                    OutlinedButton(onClick = { ketoneDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.ketones_add_button),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 CurveLegend(s.overlayLegend)
@@ -236,11 +271,20 @@ fun DashboardScreen(
     }
     if (workoutDialog) {
         WorkoutDialog(
-            onSave = { type ->
-                viewModel.recordWorkout(type)
+            onSave = { type, durationMinutes ->
+                viewModel.recordWorkout(type, durationMinutes)
                 workoutDialog = false
             },
             onDismiss = { workoutDialog = false },
+        )
+    }
+    if (ketoneDialog) {
+        KetoneDialog(
+            onSave = { value, at ->
+                viewModel.addKetoneMeasurement(value, at)
+                ketoneDialog = false
+            },
+            onDismiss = { ketoneDialog = false },
         )
     }
     if (carbDialog) {
@@ -590,8 +634,19 @@ private fun InsulinDialog(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
+                // Owner request 2026-11-28: checkbox rows are full-width toggleable —
+                // every checkbox in these dialogs aligns under the others.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = !useNow,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { useNow = !it },
+                        ),
+                ) {
+                    Checkbox(checked = !useNow, onCheckedChange = null)
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
                 }
                 // Owner request 2026-11-26: time via PICKERS (no ±15 min steppers).
@@ -841,8 +896,20 @@ private fun CarbDialog(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Checkbox(checked = !useNow, onCheckedChange = { useNow = !it })
+                // Owner request 2026-11-28: «галочки в модалке + Еда — друг под другом» —
+                // this row now matches the «Белки и жиры» row exactly (full-width
+                // toggleable), so the two checkboxes line up.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = !useNow,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { useNow = !it },
+                        ),
+                ) {
+                    Checkbox(checked = !useNow, onCheckedChange = null)
                     Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
                 }
                 // Owner request 2026-11-26: time via PICKERS.
@@ -1010,12 +1077,17 @@ private fun insulinKindLabel(kind: org.universalcgm.core.model.InsulinKind): Int
     org.universalcgm.core.model.InsulinKind.LONG -> R.string.insulin_kind_long
 }
 
-/** Records a workout (TD1 system 05): cardio drops now, lifting rises then drops 12–24 h later. */
+/**
+ * Records a workout (TD1 system 05): cardio drops now, lifting rises then drops 12–24 h
+ * later. Owner request 2026-11-28: the duration is chosen here and drawn as the band
+ * width on the chart.
+ */
 @Composable
 private fun WorkoutDialog(
-    onSave: (org.universalcgm.core.model.WorkoutType) -> Unit,
+    onSave: (type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var duration by remember { mutableStateOf(60) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1030,18 +1102,183 @@ private fun WorkoutDialog(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.workout_cardio_label), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.workout_cardio_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO, duration) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.workout_cardio))
                 }
                 Text(stringResource(R.string.workout_lifting_label), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.workout_lifting_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING, duration) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.workout_lifting))
+                }
+                Text(
+                    stringResource(R.string.workout_duration_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(30, 45, 60, 90, 120).forEach { minutes ->
+                        val selected = duration == minutes
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                )
+                                .clickable { duration = minutes },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(R.string.workout_duration_option, minutes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         },
         confirmButton = {},
     )
+}
+
+/**
+ * Records a blood-ketone measurement (owner request 2026-11-28): value in mmol/L plus
+ * the usual «другое время» checkbox. Elevated values surface the ketoacidosis banner
+ * above the chart.
+ */
+@Composable
+private fun KetoneDialog(
+    onSave: (valueMmolL: Double, at: java.time.Instant?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var valueText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    var useNow by remember { mutableStateOf(true) }
+    var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.ketones_add_button), modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dialog_close))
+                }
+            }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = valueText,
+                    onValueChange = {
+                        valueText = it
+                        error = false
+                    },
+                    label = { Text(stringResource(R.string.ketones_value_label)) },
+                    isError = error,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) {
+                    Text(
+                        stringResource(R.string.ketones_value_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    stringResource(R.string.ketones_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                )
+                // Owner request 2026-11-28: the checkbox row matches the food modal's
+                // rows exactly — both full-width toggleable, one under the other.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = !useNow,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { useNow = !it },
+                        ),
+                ) {
+                    Checkbox(checked = !useNow, onCheckedChange = null)
+                    Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!useNow) {
+                    OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
+                    }
+                    OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val value = valueText.trim().replace(',', '.').toDoubleOrNull()
+                if (value == null || value !in 0.1..8.0) {
+                    error = true
+                } else {
+                    val at = if (useNow) {
+                        null
+                    } else {
+                        java.time.LocalDate.of(dateState.year, dateState.monthValue, dateState.dayOfMonth)
+                            .atTime(timeState)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toInstant()
+                    }
+                    onSave(value, at)
+                }
+            }) { Text(stringResource(R.string.insulin_save)) }
+        },
+    )
+
+    if (showDatePicker) {
+        DatePickerHost(initial = dateState) { d -> dateState = d; showDatePicker = false }
+    }
+    if (showTimePicker) {
+        TimePickerHost(initial = timeState) { t -> timeState = t; showTimePicker = false }
+    }
+}
+
+/** One line: [dot] «Кардио» [dot] «Силовая» — the workout band colors (owner 2026-11-28). */
+@Composable
+private fun WorkoutBandLegend() {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(
+            MaterialTheme.colorScheme.tertiary to stringResource(R.string.workout_cardio),
+            MaterialTheme.colorScheme.secondary to stringResource(R.string.workout_lifting),
+        ).forEach { (color, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(color, androidx.compose.foundation.shape.CircleShape),
+                )
+                Text(label, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
 }
 
 

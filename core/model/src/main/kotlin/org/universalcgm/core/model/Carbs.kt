@@ -287,8 +287,15 @@ enum class WorkoutType(val label: String, val labelEn: String = label) {
 
 fun WorkoutType.displayLabel(english: Boolean): String = if (english) labelEn else label
 
-/** The last recorded workout (kept in prefs, not a full history). */
+/**
+ * One recorded workout: type + start + duration. Duration was added with the chart
+ * marks (owner request 2026-11-28): the workout is drawn as a band over its span, so
+ * its характер (type → band color) and длительность (band width) are both visible.
+ */
 data class Workout(
     val type: WorkoutType,
     val at: Instant,
+    /** Planned/actual duration in minutes; drawn as the band width on the chart. */
+    val durationMinutes: Int = 60,
+    val id: java.util.UUID = java.util.UUID.randomUUID(),
 )

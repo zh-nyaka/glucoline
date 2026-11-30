@@ -87,6 +87,10 @@ fun GlucoseChart(
     /** Target range band (owner request 2026-11-27): pale green behind the curve, mg/dL. */
     targetLowMgDl: Double? = null,
     targetHighMgDl: Double? = null,
+    /** Plot height in dp (owner request 2026-11-28: «высота графика» in Настройки). */
+    chartHeightDp: Int = 220,
+    /** Workouts drawn as tinted bands over their span (owner request 2026-11-28). */
+    workouts: List<org.universalcgm.core.model.Workout> = emptyList(),
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -97,6 +101,12 @@ fun GlucoseChart(
     // Owner request 2026-11-27: the target range in the APP's green, semi-transparent —
     // visible exactly when the curve leaves it.
     val targetBand = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    // Owner request 2026-11-28: workout bands — character by COLOR (cardio = tertiary,
+    // lifting = secondary), duration by width.
+    val workoutCardio = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f)
+    val workoutCardioLine = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+    val workoutLifting = MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f)
+    val workoutLiftingLine = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
     val surface = MaterialTheme.colorScheme.surface
     val colors = MeasurementSource.entries.associateWith { seriesColor(it) }
     val zone = ZoneId.systemDefault()
@@ -104,15 +114,26 @@ fun GlucoseChart(
         if (window == TimeWindow.D7 || window == TimeWindow.D30 || window == TimeWindow.M90) "dd.MM" else "HH:mm",
     )
     val demoText = stringResource(R.string.chart_watermark_demo)
-    val description = chartDescription(model, window)
+    val description = chartDescription(model, window, workouts)
     val showDemoWatermark = (model.series(MeasurementSource.DEMO)?.pointCount ?: 0) > 0
     val insulinColors = remember { InsulinCurveColors }
     val carbColors = remember { CarbCurveColors }
+    val plotHeight = chartHeightDp.coerceIn(120, 400).dp
+    // Workout band labels, resolved once (a Canvas can't call stringResource).
+    val cardioName = stringResource(R.string.workout_cardio)
+    val liftingName = stringResource(R.string.workout_lifting)
+    val workoutLabels = workouts.associateWith { w ->
+        stringResource(
+            R.string.workout_band_label,
+            if (w.type == org.universalcgm.core.model.WorkoutType.CARDIO) cardioName else liftingName,
+            w.durationMinutes,
+        )
+    }
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(220.dp + if (overlay != null && !curvesOnGlucoseChart) 64.dp else 0.dp)
+            .height(plotHeight + if (overlay != null && !curvesOnGlucoseChart) 64.dp else 0.dp)
             .pointerInput(model.start, model.end) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -127,7 +148,7 @@ fun GlucoseChart(
             }
             .clearAndSetSemantics { contentDescription = description },
     ) {
-        Canvas(Modifier.fillMaxWidth().height(220.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(plotHeight)) {
             // Symmetric horizontal margins (owner request 2026-11-26: "график не по
             // центру" — the y-axis labels made the plot sit off-center).
             val left = 36.dp.toPx()
@@ -159,7 +180,35 @@ fun GlucoseChart(
             }
 
             clipRect(left, top, left + plot.width, top + plot.height) {
-                // The target band FIRST, behind everything else in the plot.
+                // Owner request 2026-11-28: workout bands BEHIND everything else — the
+                // tint marks the span (duration), the start line + label mark the
+                // character (type). Color: cardio = tertiary, lifting = secondary.
+                for (w in workouts) {
+                    val x0 = x(w.at)
+                    val x1 = x(w.at.plusSeconds(w.durationMinutes * 60L))
+                    if (x1 <= left || x0 >= left + plot.width) continue
+                    val (band, line) = if (w.type == org.universalcgm.core.model.WorkoutType.CARDIO) {
+                        workoutCardio to workoutCardioLine
+                    } else {
+                        workoutLifting to workoutLiftingLine
+                    }
+                    val cx0 = x0.coerceAtLeast(left)
+                    val cx1 = x1.coerceAtMost(left + plot.width)
+                    if (cx1 > cx0) {
+                        drawRect(band, Offset(cx0, top), Size(cx1 - cx0, plot.height))
+                    }
+                    if (x0 in left..(left + plot.width)) {
+                        drawLine(line, Offset(x0, top), Offset(x0, top + plot.height), strokeWidth = 2.dp.toPx())
+                    }
+                    workoutLabels[w]?.let { text ->
+                        val layout = measurer.measure(text, labelStyle)
+                        val lx = (cx0 + 4.dp.toPx())
+                            .coerceAtMost(left + plot.width - layout.size.width - 2.dp.toPx())
+                            .coerceAtLeast(left + 2.dp.toPx())
+                        drawText(layout, topLeft = Offset(lx, top + 2.dp.toPx()))
+                    }
+                }
+                // The target band, behind everything else in the plot.
                 if (targetLowMgDl != null && targetHighMgDl != null && targetHighMgDl > targetLowMgDl) {
                     val bandTop = y(targetHighMgDl)
                     val bandBottom = y(targetLowMgDl)
@@ -354,17 +403,23 @@ private fun DrawScope.drawGap(x0: Float, x1: Float, top: Float, height: Float, f
 }
 
 @Composable
-private fun chartDescription(model: ChartModel, window: TimeWindow): String {
+private fun chartDescription(model: ChartModel, window: TimeWindow, workouts: List<org.universalcgm.core.model.Workout>): String {
     val parts = model.series.filter { it.pointCount > 0 }.map {
         stringResource(R.string.chart_series_description, sourceLabel(it.source, long = true), it.pointCount)
     }
-    return stringResource(
+    val base = stringResource(
         R.string.chart_description,
         windowLabel(window),
         unitLabel(model.unit),
         parts.joinToString("; ").ifEmpty { stringResource(R.string.chart_no_series) },
         model.gaps.size,
     )
+    // Owner request 2026-11-28: the workout bands are announced too (TalkBack).
+    return if (workouts.isEmpty()) {
+        base
+    } else {
+        base + " " + stringResource(R.string.chart_workouts_note, workouts.size)
+    }
 }
 
 @Composable
