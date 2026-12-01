@@ -37,11 +37,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        routeFrom(intent)
         setContent {
             UniversalCgmTheme {
                 UniversalCgmApp(container, BuildConfig.VERSION_NAME)
             }
         }
+    }
+
+    /** A plan reminder tap (singleTop: an open app gets it here). */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        routeFrom(intent)
+    }
+
+    private fun routeFrom(intent: android.content.Intent?) {
+        intent?.getStringExtra(PlanReminderScheduler.EXTRA_OPEN_ROUTE)?.let { container.pendingRoute.value = it }
     }
 
     override fun onResume() {

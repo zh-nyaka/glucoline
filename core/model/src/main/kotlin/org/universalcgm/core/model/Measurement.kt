@@ -99,6 +99,14 @@ data class Measurement(
         require(note == null || note.length <= MAX_NOTE_LENGTH) { "note too long" }
     }
 
+    /**
+     * Fit for charts and analyses: not [QualityStatus.INVALID] and inside [GlucoseBounds].
+     * The bounds catch rows stored before a driver learned to reject impossible values
+     * (owner's export 2026-12-01: two −0.5 mmol/L CGM rows from 2026-11-26 marked UNVERIFIED).
+     */
+    val usableForAnalysis: Boolean
+        get() = qualityStatus != QualityStatus.INVALID && GlucoseBounds.contains(valueMgDl)
+
     companion object {
         const val MAX_NOTE_LENGTH = 500
         const val MANUAL_DRIVER_ID = "manual"

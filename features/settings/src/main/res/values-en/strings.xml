@@ -22,6 +22,9 @@
     <string name="export_failed">Could not save the file</string>
     <string name="export_empty">No measurements in the selected range</string>
     <string name="export_range_invalid">Start date is after the end date</string>
+    <string name="export_records_count">Injections, meals and workouts in range: %1$d</string>
+    <string name="export_records_button">Export injections, meals and workouts…</string>
+    <string name="export_records_done">Exported records: %1$d</string>
 
     <string name="privacy_title">Privacy</string>
     <string name="privacy_body">• All data stays on this phone, in the app’s private storage.\n• The app has no internet permission, no analytics, no ads.\n• App-data backup is disabled.\n• NFC tag UIDs and Bluetooth addresses are not stored; per-install pseudonyms are used instead.</string>
@@ -42,8 +45,10 @@
     <string name="target_range_title">Target range</string>
     <string name="target_low_label">Low, %1$s</string>
     <string name="target_high_label">High, %1$s</string>
-    <string name="target_range_invalid">Low: 2.2–8.3 (40–150 mg/dL), high: 6.7–22.2 (120–400 mg/dL), low below high</string>
-    <string name="target_range_save">Save range</string>
+    <string name="target_range_invalid">Low: 2.2–8.3 (40–150 mg/dL), high: 6.7–22.2 (120–400 mg/dL), low below high, target inside the range</string>
+    <string name="target_value_label">Calculator target, %1$s</string>
+    <string name="target_value_hint">Blank = the middle of the range. The calculator brings glucose to this value.</string>
+    <string name="target_range_save">Save</string>
 
     <!-- Chart height (owner request 2026-11-28) -->
     <string name="chart_height_title">Chart height</string>

@@ -3,10 +3,10 @@
 package org.universalcgm.features.readings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -23,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -41,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.CarbKind
@@ -57,6 +61,8 @@ import org.universalcgm.core.ui.unitLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** What the «Добавить» button opens. */
 private enum class NewEntry { GLUCOSE, INSULIN, MEAL, WORKOUT }
@@ -67,11 +73,18 @@ private enum class NewEntry { GLUCOSE, INSULIN, MEAL, WORKOUT }
  * a new entry of the filtered kind (or asks which kind under «Все»).
  */
 @Composable
-fun ReadingsScreen(viewModel: ReadingsViewModel) {
+fun ReadingsScreen(
+    viewModel: ReadingsViewModel,
+    /** The bolus insulin from Настройки — preselected for «+ инсулин» (owner request 2026-12-01). */
+    defaultBolusId: () -> String? = { null },
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val pendingDelete by viewModel.pendingDelete.collectAsStateWithLifecycle()
+    val suspicious by viewModel.suspicious.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(JournalFilter.ALL) }
+    // «Удалить этот день» (owner request 2026-12-01): the rows shown under one date header.
+    var deleteDay by remember { mutableStateOf<Pair<LocalDate, List<JournalEntry>>?>(null) }
     var insulinEditorFor by remember { mutableStateOf<org.universalcgm.core.model.InsulinDose?>(null) }
     var insulinEditorOpen by remember { mutableStateOf(false) }
     var mealEditorFor by remember { mutableStateOf<org.universalcgm.core.model.CarbMeal?>(null) }
@@ -99,7 +112,7 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                     value = state.query,
                     onValueChange = viewModel::setQuery,
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    label = { Text(stringResource(R.string.readings_search)) },
+                    label = { Text(stringResource(R.string.readings_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
@@ -116,15 +129,28 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
                     if (date != lastDate) {
                         lastDate = date
                         item(key = "h$date") {
-                            Text(
-                                TimeFormat.date(e.at),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-                            )
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    TimeFormat.date(e.at),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f).semantics { heading() },
+                                )
+                                IconButton(onClick = {
+                                    deleteDay = date to entries.filter { it.at.atZone(ZoneId.systemDefault()).toLocalDate() == date }
+                                }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete_day_action, TimeFormat.date(e.at)))
+                                }
+                            }
                         }
                     }
                     item(key = e.key) {
-                        JournalRow(e, state.unit, now) {
+                        val id = when (e) {
+                            is JournalEntry.Glucose -> e.measurement.id
+                            is JournalEntry.Insulin -> e.dose.id
+                            is JournalEntry.Meal -> e.meal.id
+                            is JournalEntry.Training -> e.workout.id
+                        }
+                        JournalRow(e, state.unit, now, suspicious[id].orEmpty()) {
                             when (e) {
                                 is JournalEntry.Glucose -> viewModel.openEdit(e.measurement)
                                 is JournalEntry.Insulin -> { insulinEditorFor = e.dose; insulinEditorOpen = true }
@@ -143,6 +169,24 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     val focusManager = LocalFocusManager.current
     LaunchedEffect(editor == null) { if (editor == null) focusManager.clearFocus() }
 
+    deleteDay?.let { (date, rows) ->
+        val counts = listOfNotNull(
+            rows.count { it is JournalEntry.Glucose }.takeIf { it > 0 }?.let { stringResource(R.string.delete_day_glucose, it) },
+            rows.count { it is JournalEntry.Insulin }.takeIf { it > 0 }?.let { stringResource(R.string.delete_day_insulin, it) },
+            rows.count { it is JournalEntry.Meal }.takeIf { it > 0 }?.let { stringResource(R.string.delete_day_meals, it) },
+            rows.count { it is JournalEntry.Training }.takeIf { it > 0 }?.let { stringResource(R.string.delete_day_workouts, it) },
+        ).joinToString(" · ")
+        AlertDialog(
+            onDismissRequest = { deleteDay = null },
+            title = { Text(stringResource(R.string.delete_day_title, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)))) },
+            text = { Text(stringResource(R.string.delete_day_body, counts)) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.deleteEntries(rows); deleteDay = null }) { Text(stringResource(R.string.editor_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deleteDay = null }) { Text(stringResource(R.string.editor_cancel)) } },
+        )
+    }
+
     pendingDelete?.let { m ->
         AlertDialog(
             onDismissRequest = viewModel::cancelDelete,
@@ -158,7 +202,8 @@ fun ReadingsScreen(viewModel: ReadingsViewModel) {
     if (insulinEditorOpen) {
         InsulinEditorDialog(
             existing = insulinEditorFor,
-            defaultProfileId = null,
+            // Read when the dialog opens, so a change in Настройки applies right away.
+            defaultProfileId = defaultBolusId(),
             onSave = { existingId, profileId, units, at ->
                 viewModel.saveInsulinDose(existingId, profileId, units, at)
                 insulinEditorOpen = false
@@ -236,7 +281,7 @@ private fun FilterRow(selected: JournalFilter, onSelect: (JournalFilter) -> Unit
             FilterChip(
                 selected = selected == f,
                 onClick = { onSelect(f) },
-                label = { Text(stringResource(filterLabel(f))) },
+                label = { Text(stringResource(filterLabel(f)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = if (dots.isEmpty()) null else {
                     { Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { dots.forEach { ColorDot(it, size = 8.dp) } } }
                 },

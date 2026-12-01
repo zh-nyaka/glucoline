@@ -80,7 +80,7 @@
     <string name="ble_frames">Кадров получено/расшифровано: %1$d / %2$d</string>
     <string name="ble_calibration_title">Калибровка по глюкометру (необязательно)</string>
     <string name="ble_calibration_hint_optional">Без калибровки значения считаются по черновой шкале и помечаются «не откалибровано». Одна пара — сдвиг, вторая — наклон; калибровка заметно уточняет значения и включает тревоги.</string>
-    <string name="ble_calibration_value">Показание глюкометра, %1$s</string>
+    <string name="ble_calibration_value">Глюкометр, %1$s</string>
     <string name="ble_calibration_add">Добавить пару калибровки</string>
     <string name="ble_calibration_invalid">Введите число от 1,0 до 35,0 (ммоль/л) или 20–600 (мг/дл)</string>
     <string name="ble_calibration_pairs">Пар калибровки: %1$d</string>
@@ -145,8 +145,8 @@
     <string name="ble_alarm_settings_title">Тревоги (лучшее усилие)</string>
     <string name="ble_alarm_settings_hint">Сигнал при выходе за пороги — работает сразу, без калибровки (значения до калибровки приблизительные, возможны ложные срабатывания; калибровка повышает точность и порогов, и значений). Звук тревог идёт через громкость БУДИЛЬНИКА. Чтобы сигнал не заглушило режимом «Не беспокоить», выдайте доступ в блоке «Подготовка телефона».</string>
     <string name="ble_alarm_enabled">Включить тревоги</string>
-    <string name="ble_alarm_low_threshold">Порог низкого, %1$s</string>
-    <string name="ble_alarm_high_threshold">Порог высокого, %1$s</string>
+    <string name="ble_alarm_low_threshold">Низкий, %1$s</string>
+    <string name="ble_alarm_high_threshold">Высокий, %1$s</string>
     <string name="ble_alarm_invalid">Низкий %1$s: 2,2–8,3 (40–150 мг/дл), высокий 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
     <string name="ble_alarm_save_button">Сохранить пороги</string>
     <string name="ble_alarm_test_button">Проверить сигнал</string>

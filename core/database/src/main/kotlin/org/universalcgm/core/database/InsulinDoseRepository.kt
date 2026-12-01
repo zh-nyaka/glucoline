@@ -26,6 +26,10 @@ class RoomInsulinDoseRepository(private val dao: InsulinDoseDao) : InsulinDoseRe
 fun createInsulinDoseRepository(context: android.content.Context): InsulinDoseRepository =
     RoomInsulinDoseRepository(createInsulinDb(context).insulinDoses())
 
+/** «Моя еда» lives next to the meals it is measured by. */
+fun createMyFoodRepository(context: android.content.Context): MyFoodRepository =
+    createInsulinDb(context).let { RoomMyFoodRepository(it.myFoods(), it.carbMeals()) }
+
 /** Carb meals live in the same small DB as insulin doses. */
 fun createCarbMealRepository(context: android.content.Context): CarbMealRepository =
     RoomCarbMealRepository(createInsulinDb(context).carbMeals())
@@ -46,8 +50,9 @@ private fun createInsulinDb(context: android.content.Context): InsulinDoseDb =
         HealthEntryEntity::class,
         WorkoutEntity::class,
         KetoneEntity::class,
+        MyFoodEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
@@ -56,6 +61,7 @@ abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
     abstract fun healthEntries(): HealthEntryDao
     abstract fun workouts(): WorkoutDao
     abstract fun ketones(): KetoneDao
+    abstract fun myFoods(): MyFoodDao
 
     companion object {
         val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
@@ -115,6 +121,21 @@ abstract class InsulinDoseDb : androidx.room.RoomDatabase() {
                             "`value_mmol` REAL NOT NULL)",
                     )
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_ketone_entries_at_ms` ON `ketone_entries` (`at_ms`)")
+                }
+            },
+            // Version 7 (owner request 2026-11-30): «Моя еда» — habitual dishes.
+            object : androidx.room.migration.Migration(6, 7) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `my_foods` (" +
+                            "`id` TEXT NOT NULL PRIMARY KEY, " +
+                            "`name` TEXT NOT NULL, " +
+                            "`carbs_grams` REAL NOT NULL, " +
+                            "`protein_grams` REAL NOT NULL, " +
+                            "`fat_grams` REAL NOT NULL, " +
+                            "`carb_kind` TEXT NOT NULL, " +
+                            "`created_at_ms` INTEGER NOT NULL)",
+                    )
                 }
             },
         )

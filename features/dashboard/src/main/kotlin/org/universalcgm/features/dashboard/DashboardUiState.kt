@@ -15,6 +15,14 @@ import java.time.Instant
  */
 data class DashboardUiState(
     val now: Instant,
+    /**
+     * Where glucose is heading, 5-min points (owner request 2026-12-01): from the newest CGM
+     * value with the boluses on board, the meals absorbing, the basal drift and the learned
+     * corrections. Empty without a fresh CGM value or coefficients.
+     */
+    val forecast: List<Pair<Instant, Double>> = emptyList(),
+    /** How far ahead the chart may be dragged ([frontEdge]); now when nothing is ahead. */
+    val frontEdge: Instant? = null,
     val unit: GlucoseUnit,
     val window: TimeWindow,
     val selectedSources: Set<MeasurementSource>,
@@ -55,6 +63,8 @@ data class DashboardEntries(
     val doses: List<org.universalcgm.core.model.InsulinDose>,
     val meals: List<org.universalcgm.core.model.CarbMeal>,
     val workouts: List<org.universalcgm.core.model.Workout>,
+    /** «Моя еда» — a recent meal of a measured dish is predicted on its own curve (owner 2026-12-01). */
+    val foods: List<org.universalcgm.core.model.MyFood> = emptyList(),
 )
 
 /** Everything the state is built from — see [DashboardViewModel] for the sources. */

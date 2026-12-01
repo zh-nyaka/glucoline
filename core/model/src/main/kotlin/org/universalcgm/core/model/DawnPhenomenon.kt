@@ -45,7 +45,7 @@ object DawnPhenomenon {
         val points = cgm
             .filter {
                 it.sourceType == MeasurementSource.CGM &&
-                    it.qualityStatus != QualityStatus.INVALID &&
+                    it.usableForAnalysis &&
                     it.measuredAt >= from && it.measuredAt <= now
             }
             .sortedBy { it.measuredAt }

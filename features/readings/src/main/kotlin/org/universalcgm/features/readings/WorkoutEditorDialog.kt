@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.readings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,7 +77,7 @@ internal fun WorkoutEditorDialog(
                 OutlinedTextField(
                     value = minutesText,
                     onValueChange = { minutesText = it; error = false },
-                    label = { Text(stringResource(R.string.workout_minutes_label)) },
+                    label = { Text(stringResource(R.string.workout_minutes_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     isError = error,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,

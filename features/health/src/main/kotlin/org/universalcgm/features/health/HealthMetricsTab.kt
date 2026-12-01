@@ -19,22 +19,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.model.HealthCatalog
 import org.universalcgm.core.model.HealthEntry
 import org.universalcgm.core.model.HealthMetric
+import org.universalcgm.core.model.parseDecimal
 import org.universalcgm.core.ui.TimeFormat
 import java.util.UUID
-import org.universalcgm.core.model.parseDecimal
 
 /** The «Метрики» tab: metric cards, the rating dialog, the BMI card. */
 // ================================================================ Metrics tab
@@ -94,7 +96,7 @@ internal fun MetricsTab(viewModel: HealthViewModel, english: Boolean) {
     editing?.let { metric ->
         RatingDialog(
             metric = metric,
-            onSave = { score, value, unit -> viewModel.save(metric.id, score, value, unit); editing = null },
+            onSave = { score, value, unit, at -> viewModel.save(metric.id, score, value, unit, at); editing = null },
             onDismiss = { editing = null },
             english = english,
         )
@@ -149,11 +151,24 @@ internal fun HealthMetricCard(
             nextHint?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = dueColor)
             }
+            // Owner request 2026-12-01: values are ADDED, as many times as needed — each one
+            // stays in the history below, which is the dynamics.
             OutlinedButton(onClick = onRate, modifier = Modifier.fillMaxWidth()) {
-                Text(if (english) "Rate" else "Оценить")
+                Text(
+                    when {
+                        metric.isLabValue -> if (english) "Add a value" else "Добавить значение"
+                        else -> if (english) "Add a rating" else "Добавить оценку"
+                    },
+                )
             }
-            if (history.size > 1) {
-                history.take(5).forEachIndexed { i, entry ->
+            var showAll by rememberSaveable(metric.id) { mutableStateOf(false) }
+            if (history.isNotEmpty()) {
+                Text(
+                    (if (english) "History: " else "История: ") + history.size,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                (if (showAll) history else history.take(HISTORY_SHOWN)).forEachIndexed { i, entry ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                         Text(TimeFormat.date(entry.at), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         val value = entry.numericValue
@@ -162,16 +177,31 @@ internal fun HealthMetricCard(
                         val delta = history.getOrNull(i + 1)?.let { older ->
                             org.universalcgm.core.model.HealthSchedule.deltaHint(entry, older, english)
                         }
-                        Text("$value $delta", style = MaterialTheme.typography.labelSmall)
+                        Text(listOfNotNull(value, delta).joinToString(" "), style = MaterialTheme.typography.labelSmall)
                         IconButton(onClick = { onDelete(entry.id) }) {
-                            Icon(Icons.Filled.Close, contentDescription = "delete", modifier = Modifier.padding(0.dp))
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = (if (english) "Delete the entry of " else "Удалить запись от ") + TimeFormat.date(entry.at),
+                                modifier = Modifier.padding(0.dp),
+                            )
                         }
+                    }
+                }
+                if (history.size > HISTORY_SHOWN) {
+                    androidx.compose.material3.TextButton(onClick = { showAll = !showAll }) {
+                        Text(
+                            if (showAll) (if (english) "Show less" else "Свернуть")
+                            else (if (english) "Show all (${history.size})" else "Показать все (${history.size})"),
+                        )
                     }
                 }
             }
         }
     }
 }
+
+/** History rows shown before «Показать все». */
+private const val HISTORY_SHOWN = 5
 
 @Composable
 internal fun BmiCard(viewModel: HealthViewModel, entries: List<HealthEntry>, english: Boolean) {
@@ -196,7 +226,7 @@ internal fun BmiCard(viewModel: HealthViewModel, entries: List<HealthEntry>, eng
                 OutlinedTextField(
                     value = heightCm,
                     onValueChange = { heightCm = it },
-                    label = { Text(if (english) "Height, cm" else "Рост, см") },
+                    label = { Text(if (english) "Height, cm" else "Рост, см", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -205,7 +235,7 @@ internal fun BmiCard(viewModel: HealthViewModel, entries: List<HealthEntry>, eng
                 OutlinedTextField(
                     value = weightKg,
                     onValueChange = { weightKg = it },
-                    label = { Text(if (english) "Weight, kg" else "Вес, кг") },
+                    label = { Text(if (english) "Weight, kg" else "Вес, кг", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

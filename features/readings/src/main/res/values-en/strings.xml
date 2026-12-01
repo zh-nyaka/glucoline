@@ -27,6 +27,13 @@
     <string name="error_note_long">Note longer than %1$d characters</string>
 
     <string name="delete_title">Delete reading?</string>
+    <string name="delete_day_action">Delete the records of %1$s</string>
+    <string name="delete_day_title">Delete the records of %1$s?</string>
+    <string name="delete_day_body">Everything shown under this date will be deleted: %1$s. This can\'t be undone.</string>
+    <string name="delete_day_glucose">glucose: %1$d</string>
+    <string name="delete_day_insulin">injections: %1$d</string>
+    <string name="delete_day_meals">meals: %1$d</string>
+    <string name="delete_day_workouts">workouts: %1$d</string>
     <string name="delete_body">%1$s %2$s from %3$s will be deleted permanently.</string>
 
     <string name="tab_glucose">Glucose</string>

@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.health
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -52,7 +53,7 @@ internal fun KetoneDialog(
                         valueText = it
                         error = false
                     },
-                    label = { Text(stringResource(R.string.ketones_value_label)) },
+                    label = { Text(stringResource(R.string.ketones_value_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     isError = error,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,

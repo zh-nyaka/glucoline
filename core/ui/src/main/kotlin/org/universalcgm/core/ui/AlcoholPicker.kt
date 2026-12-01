@@ -1,5 +1,6 @@
 package org.universalcgm.core.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -90,7 +91,7 @@ fun AlcoholPickerSection(
         OutlinedTextField(
             value = volumeText,
             onValueChange = { volumeText = it },
-            label = { Text(if (english) "Volume, ml" else "Объём, мл") },
+            label = { Text(if (english) "Volume, ml" else "Объём, мл", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

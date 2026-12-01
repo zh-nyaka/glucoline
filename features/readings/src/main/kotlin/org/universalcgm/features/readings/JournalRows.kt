@@ -35,7 +35,14 @@ import java.time.Instant
  * detail line and the time. Tap = edit.
  */
 @Composable
-internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, onClick: () -> Unit) {
+internal fun JournalRow(
+    entry: JournalEntry,
+    unit: GlucoseUnit,
+    now: Instant,
+    /** Why this record looks wrong (owner request 2026-12-01: shown in red); empty = fine. */
+    warnings: List<String> = emptyList(),
+    onClick: () -> Unit,
+) {
     val english = currentLanguage(LocalContext.current) == "en"
     when (entry) {
         is JournalEntry.Glucose -> {
@@ -48,6 +55,7 @@ internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, on
                 at = m.measuredAt,
                 description = stringResource(R.string.readings_item_description, value, unitLabel(unit), TimeFormat.time(m.measuredAt), sourceLabel(m.sourceType)) +
                     (m.note?.let { ", $it" } ?: ""),
+                warnings = warnings,
                 onClick = onClick,
             )
         }
@@ -65,6 +73,7 @@ internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, on
                     if (active) " · ${stringResource(R.string.journal_active)}" else "",
                 detailColor = if (active) MaterialTheme.colorScheme.primary else null,
                 at = dose.injectedAt,
+                warnings = warnings,
                 onClick = onClick,
             )
         }
@@ -75,6 +84,7 @@ internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, on
                 title = "${formatAmount(meal.carbsGrams)} ${stringResource(R.string.carbs_unit)} · ${kindDisplayLabel(meal.kind)}",
                 detail = meal.foodName,
                 at = meal.eatenAt,
+                warnings = warnings,
                 onClick = onClick,
             )
         }
@@ -85,6 +95,7 @@ internal fun JournalRow(entry: JournalEntry, unit: GlucoseUnit, now: Instant, on
                 title = stringResource(R.string.workout_row, w.type.displayLabel(english).replaceFirstChar { it.uppercase() }, w.durationMinutes),
                 detail = null,
                 at = w.at,
+                warnings = warnings,
                 onClick = onClick,
             )
         }
@@ -100,18 +111,28 @@ private fun RowFrame(
     onClick: () -> Unit,
     detailColor: Color? = null,
     description: String? = null,
+    warnings: List<String> = emptyList(),
 ) {
+    val suspect = warnings.isNotEmpty()
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .let { if (description != null) it.clearAndSetSemantics { contentDescription = description } else it }
+            .let { m ->
+                if (description != null) {
+                    m.clearAndSetSemantics { contentDescription = (listOf(description) + warnings).joinToString(". ") }
+                } else m
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ColorDot(dot, Modifier.padding(end = 12.dp), size = 12.dp)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (suspect) MaterialTheme.colorScheme.error else Color.Unspecified,
+            )
             detail?.let {
                 Text(
                     it,
@@ -119,8 +140,15 @@ private fun RowFrame(
                     color = detailColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            warnings.forEach {
+                Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
         }
-        Text(TimeFormat.time(at), style = MaterialTheme.typography.titleSmall)
+        Text(
+            TimeFormat.time(at),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (suspect) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
     }
     HorizontalDivider()
 }

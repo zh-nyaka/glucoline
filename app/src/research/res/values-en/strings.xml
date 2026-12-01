@@ -80,7 +80,7 @@
     <string name="ble_frames">Frames received/decrypted: %1$d / %2$d</string>
     <string name="ble_calibration_title">Meter calibration (optional)</string>
     <string name="ble_calibration_hint_optional">Without calibration values use a rough scale and are marked “uncalibrated”. One pair sets the offset, a second the slope; calibration sharpens the values and enables alarms.</string>
-    <string name="ble_calibration_value">Meter reading, %1$s</string>
+    <string name="ble_calibration_value">Meter, %1$s</string>
     <string name="ble_calibration_add">Add calibration pair</string>
     <string name="ble_calibration_invalid">Enter a number from 1.0 to 35.0 (mmol/L) or 20–600 (mg/dL)</string>
     <string name="ble_calibration_pairs">Calibration pairs: %1$d</string>
@@ -142,8 +142,8 @@
     <string name="ble_alarm_settings_title">Alarms (best effort)</string>
     <string name="ble_alarm_settings_hint">Threshold crossing alert — works right away, without calibration (values before calibration are approximate; false alarms possible; calibration sharpens both thresholds and values). Alarm sound goes through the ALARM volume. So Do Not Disturb cannot silence it, grant the access in the “Phone setup” block.</string>
     <string name="ble_alarm_enabled">Enable alarms</string>
-    <string name="ble_alarm_low_threshold">Low threshold, %1$s</string>
-    <string name="ble_alarm_high_threshold">High threshold, %1$s</string>
+    <string name="ble_alarm_low_threshold">Low, %1$s</string>
+    <string name="ble_alarm_high_threshold">High, %1$s</string>
     <string name="ble_alarm_invalid">Low %1$s: 2.2–8.3 (40–150 mg/dL), high 6.7–22.2 (120–400 mg/dL), low below high</string>
     <string name="ble_alarm_save_button">Save thresholds</string>
     <string name="ble_alarm_test_button">Test the signal</string>

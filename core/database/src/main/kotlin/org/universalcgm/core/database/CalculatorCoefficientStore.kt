@@ -21,7 +21,19 @@ class CalculatorCoefficientStore(context: Context) {
         if (mgDl == null) remove(KEY_ISF) else putFloat(KEY_ISF, mgDl.toFloat())
     }.apply()
 
+    /**
+     * Manual insulin-effect factor for glucose band [band] ([org.universalcgm.core.model.GlucoseBands]),
+     * applied to both УК and ФЧИ; null = use the factor from the data (owner request
+     * 2026-11-30: «ФЧИ и УК могут меняться в зависимости от текущего уровня глюкозы»).
+     */
+    fun bandFactor(band: Int): Double? = prefs.getFloat(KEY_BAND + band, -1f).takeIf { it > 0 }?.toDouble()
+
+    fun setBandFactor(band: Int, factor: Double?) = prefs.edit().apply {
+        if (factor == null) remove(KEY_BAND + band) else putFloat(KEY_BAND + band, factor.toFloat())
+    }.apply()
+
     private companion object {
+        const val KEY_BAND = "band_factor_"
         const val KEY_CR = "carb_ratio_g_per_u"
         const val KEY_ISF = "isf_mgdl_per_u"
     }

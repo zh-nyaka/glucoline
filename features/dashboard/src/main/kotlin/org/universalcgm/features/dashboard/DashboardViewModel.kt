@@ -15,17 +15,26 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import org.universalcgm.core.charts.TimeWindow
+import org.universalcgm.core.database.CalculatorCoefficientStore
 import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.InsulinSelectionStore
 import org.universalcgm.core.database.MeasurementRepository
+import org.universalcgm.core.database.MyFoodRepository
 import org.universalcgm.core.database.SettingsRepository
 import org.universalcgm.core.database.WorkoutRepository
+import org.universalcgm.core.database.calculatorTargetMgDl
+import org.universalcgm.core.model.GlucoseBands
 import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.model.FoodResponseAnalyzer
+import org.universalcgm.core.model.PersonalModel
+import org.universalcgm.core.model.RecentCarbs
 import org.universalcgm.core.model.SensorWear
 import org.universalcgm.drivers.demo.DemoGlucoseGenerator
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -52,6 +61,9 @@ class DashboardViewModel(
     private val workouts: WorkoutRepository? = null,
     /** True when the app language is English — the advice text follows it. */
     private val englishAdvice: Boolean = false,
+    /** Typed УК/ФЧИ and band factors from the calculator — they win over the learned ones. */
+    private val coefficients: CalculatorCoefficientStore? = null,
+    private val myFoods: MyFoodRepository? = null,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
@@ -74,7 +86,8 @@ class DashboardViewModel(
     private val windowEnd = MutableStateFlow<Instant?>(null)
 
     /** The chart viewport: the selected window plus the panned right edge. */
-    private val viewport = ChartViewport(window, windowEnd, clock)
+    // Dragging ahead stops at the front edge of the latest built state (owner 2026-12-01).
+    private val viewport = ChartViewport(window, windowEnd, clock) { state.value?.frontEdge }
 
     /** Re-evaluated every minute so gaps grow and ages update; nothing is ever shown as "live". */
     private val now: Flow<Instant> = flow {
@@ -99,8 +112,9 @@ class DashboardViewModel(
         insulinDoses?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.InsulinDose>()),
         carbMeals?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.CarbMeal>()),
         workouts?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.Workout>()),
-    ) { doses, meals, workoutList ->
-        DashboardEntries(doses, meals, workoutList)
+        myFoods?.observeAll() ?: flowOf(emptyList<org.universalcgm.core.model.MyFood>()),
+    ) { doses, meals, workoutList, foods ->
+        DashboardEntries(doses, meals, workoutList, foods)
     }
 
     private data class WindowSel(
@@ -117,6 +131,7 @@ class DashboardViewModel(
         val targetHigh: Double,
         val chartHeightDp: Int,
         val chartTopMgDl: Double?,
+        val calculatorTargetMgDl: Double,
     )
 
     private val inputs = combine(
@@ -124,7 +139,7 @@ class DashboardViewModel(
             repository.observeAll(),
             settings.settings,
         ) { all, s ->
-            SettingsSel(s.unit, s.demoMode, s.targetLowMgDl, s.targetHighMgDl, s.chartHeightDp, s.chartTopMgDl) to all
+            SettingsSel(s.unit, s.demoMode, s.targetLowMgDl, s.targetHighMgDl, s.chartHeightDp, s.chartTopMgDl, s.calculatorTargetMgDl) to all
         },
         combine(window, selected, windowEnd, curvesOnGlucoseChart) { w, sel, wEnd, merged ->
             WindowSel(w, sel, wEnd, merged)
@@ -147,21 +162,66 @@ class DashboardViewModel(
             now = stage2.first,
             sensorWear = stage2.second,
             entries = stage2.third,
-        )
+        ) to settingsSel.calculatorTargetMgDl
     }
 
     val state: StateFlow<DashboardUiState?> = flow {
-        inputs.collect { i ->
+        inputs.collect { (ticked, target) ->
+            // «Now» is the minute tick — but a new value (NFC scan, meter entry) arrives
+            // between ticks and must show above the chart at once, not up to a minute later
+            // (owner request 2026-12-01: «после nfc скана или калибровки — то значение»).
+            val i = ticked.copy(now = maxOf(ticked.now, clock.instant()))
+            val learned = learned(i)
             emit(
                 buildDashboardState(
                     i,
                     demo,
                     englishAdvice,
-                    estimateIsf(i.entries, i.persisted, i.now),
+                    learned.isfMgDl,
+                    AdviceModel(learned.coefficients, learned.model.drift, target, learned.dishes, learned.model.forecastFactors),
                 ),
             )
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** What the advice learned from the records: the model, the coefficients in use, the recent dishes. */
+    private class Learned(
+        val at: Instant,
+        val entries: DashboardEntries,
+        val model: PersonalModel,
+        val isfMgDl: Double?,
+        val coefficients: org.universalcgm.core.model.GlucoseCoefficients?,
+        val dishes: List<FoodResponseAnalyzer.Response>,
+    )
+
+    private var learnedCache: Learned? = null
+    private val LEARNED_TTL: Duration = Duration.ofMinutes(15)
+
+    /**
+     * The learned model (owner 2026-12-01) — weeks of records, so rebuilt at most every
+     * [LEARNED_TTL] or when an entry changes, not on every minute tick. Typed УК/ФЧИ and
+     * band factors win over the learned ones; only dishes eaten in the last hours are
+     * analysed — the others don't touch the prediction.
+     */
+    private fun learned(i: DashboardInputs): Learned {
+        learnedCache?.let { if (it.entries === i.entries && Duration.between(it.at, i.now) < LEARNED_TTL) return it }
+        val since = i.now.minus(Duration.ofDays(30))
+        val cgm = i.persisted.filter { it.measuredAt >= since }
+        val meals = i.entries.meals.filter { it.eatenAt >= since }
+        val doses = i.entries.doses.filter { it.injectedAt >= since }
+        val model = PersonalModel.learn(cgm, meals, doses, i.entries.workouts.filter { it.at >= since }, ZoneId.systemDefault(), i.now)
+        val typedIsf = coefficients?.isfMgDl()
+        val coeffs = model.coefficients(
+            typedIsfMgDl = typedIsf,
+            typedCarbRatio = coefficients?.carbRatio(),
+            typedBandFactors = GlucoseBands.BANDS.indices.map { coefficients?.bandFactor(it) },
+        )
+        val recent = meals.filter { Duration.between(it.eatenAt, i.now).toMinutes() in -RecentCarbs.AHEAD_MIN..RecentCarbs.HOURS * 60 }
+        val dishes = if (coeffs == null) emptyList() else i.entries.foods
+            .filter { f -> recent.any(f::matches) }
+            .map { FoodResponseAnalyzer.analyze(it, meals, doses, cgm, coeffs::isfAt, i.now, model.drift, model.forecastFactors::profile) }
+        return Learned(i.now, i.entries, model, typedIsf ?: model.isfMgDl, coeffs, dishes).also { learnedCache = it }
+    }
 
     // ---------------------------------------------------------------- chart navigation
 

@@ -95,13 +95,13 @@ private fun CoefficientsEditor(
         DecimalField(
             value = state.ratioText,
             onValueChange = state::editRatio,
-            label = if (english) "CR (g/U)" else "УК (г/ЕД)",
+            label = if (english) "CR, g/U" else "УК, г/ЕД",
             modifier = Modifier.weight(1f),
         )
         DecimalField(
             value = state.isfText,
             onValueChange = { state.editIsf(it, now.unit) },
-            label = (if (english) "ISF (" else "ФЧИ (") + unitLabel(now.unit) + (if (english) "/U)" else "/ЕД)"),
+            label = (if (english) "ISF, " else "ФЧИ, ") + unitLabel(now.unit) + (if (english) "/U" else "/ЕД"),
             modifier = Modifier.weight(1f),
         )
     }
@@ -112,6 +112,7 @@ private fun CoefficientsEditor(
             "УК = сколько грамм углеводов покрывает 1 ЕД. ФЧИ = на сколько опускает 1 ЕД. Введённое вручную запоминается."
         },
     )
+    BandFactorsEditor(state, est, now, english)
     val hasEstimates = est.carbRatio != null || est.isfMgDl != null
     OutlinedButton(onClick = { state.fillFromData(est, now.unit) }, enabled = hasEstimates, modifier = Modifier.fillMaxWidth()) {
         Text(if (english) "Estimate from my data" else "Рассчитать по данным")

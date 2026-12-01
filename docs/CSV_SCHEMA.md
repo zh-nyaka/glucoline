@@ -37,3 +37,34 @@ Notes for analysis:
 
 Any incompatible change (renamed/removed column, changed meaning) must bump `schema_version`.
 Adding a column at the end is a compatible change but should still be documented here.
+
+---
+
+# Records CSV — version 1
+
+Injections, meals and workouts in ONE file, one row per record, sorted by `at_utc`.
+Produced by `core/export/RecordsCsvExporter` (Settings → Phone → «Экспортировать уколы,
+еду и тренировки…»). Same encoding, line endings, quoting and dialects as the measurements
+CSV above. Together the two files are everything the basal / ISF / carb-ratio analysis
+reads.
+
+A row fills only the columns of its `record_type`; the others are empty.
+
+| Column | Type | Description |
+|---|---|---|
+| `schema_version` | int | `1` |
+| `record_type` | enum | `insulin` · `meal` · `workout` |
+| `id` | UUID | Stable record id |
+| `at_utc` | ISO 8601 instant | Injected / eaten / workout start |
+| `at_local` | ISO 8601 with offset | The same moment in the device's zone at export time |
+| `insulin_id` | string | Catalog id (`aspart`, `fiasp`, `lantus`, `tresiba`, …; see `InsulinCatalog`) |
+| `insulin_kind` | enum | `RAPID` · `SHORT` · `INTERMEDIATE` · `LONG` |
+| `insulin_role` | enum | `bolus` (rapid/short) · `basal` (intermediate/long) |
+| `units` | decimal | Units injected |
+| `carbs_g` | decimal | Labelled carbs, g |
+| `carb_kind` | enum | `fast` · `medium` · `slow` |
+| `protein_g` | decimal | Protein, g (0 when not entered) |
+| `fat_g` | decimal | Fat, g (0 when not entered) |
+| `food_name` | string | Dish name, may be empty; matches a «Моя еда» dish by name. Formula-injection guarded |
+| `workout_type` | enum | `CARDIO` · `LIFTING` |
+| `duration_min` | int | Workout duration, minutes |

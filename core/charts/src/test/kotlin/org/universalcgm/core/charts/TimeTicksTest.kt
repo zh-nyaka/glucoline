@@ -25,4 +25,14 @@ class TimeTicksTest {
         assertEquals(7, ticks.size)
         ticks.forEach { assertEquals("00:00", it.atZone(msk).toLocalTime().toString()) }
     }
+
+    @Test
+    fun `a window stretched into the future widens its step instead of crowding`() {
+        val zone = java.time.ZoneId.of("Europe/Moscow")
+        val start = java.time.Instant.parse("2026-12-01T06:00:00Z")
+        // A 3 h window plus a 6 h insulin/forecast tail: 30-min ticks would give 19 labels.
+        val end = start.plusSeconds(9 * 3600)
+        val ticks = TimeTicks.ticks(start, end, TimeWindow.H3, zone, maxTicks = 6)
+        kotlin.test.assertTrue(ticks.size in 2..6, ticks.toString())
+    }
 }

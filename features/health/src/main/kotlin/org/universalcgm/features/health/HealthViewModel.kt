@@ -3,17 +3,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.universalcgm.core.database.CalculatorCoefficientStore
 import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.HealthEntryRepository
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.KetoneRepository
 import org.universalcgm.core.database.MeasurementRepository
+import org.universalcgm.core.database.WorkoutRepository
 import org.universalcgm.core.database.snapshotBlocking
+import org.universalcgm.core.model.BasalDrift
 import org.universalcgm.core.model.BasalRateTest
 import org.universalcgm.core.model.CarbMeal
+import org.universalcgm.core.model.DawnPhenomenon
 import org.universalcgm.core.model.GlucoseTrend
 import org.universalcgm.core.model.InsulinDose
 import org.universalcgm.core.model.KetoneAdvice
@@ -22,9 +28,12 @@ import org.universalcgm.core.model.HealthEntry
 import org.universalcgm.core.model.HealthMetric
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.model.PersonalModel
+import org.universalcgm.core.model.Workout
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -40,6 +49,10 @@ class HealthViewModel(
     private val measureRepo: MeasurementRepository? = null,
     /** Blood-ketone measurements for the «Кетоны» tab (owner request 2026-11-30). */
     private val ketoneRepo: KetoneRepository? = null,
+    /** Workouts are excluded from the basal-drift analysis (raised sensitivity). */
+    private val workoutRepo: WorkoutRepository? = null,
+    /** The saved ISF, if the owner set one in the calculator; else estimated from the data. */
+    private val coefficients: CalculatorCoefficientStore? = null,
 ) : ViewModel() {
     private val basalSession = HealthBasalSession(
         glucose = { latestGlucoseMgDl },
@@ -54,6 +67,34 @@ class HealthViewModel(
     val doses: List<InsulinDose> by lazy { doseRepo?.observeAll()?.snapshotBlocking(READ_TIMEOUT_MS) ?: emptyList() }
     val meals: List<CarbMeal> by lazy { mealRepo?.observeAll()?.snapshotBlocking(READ_TIMEOUT_MS) ?: emptyList() }
     val cgm: List<Measurement> by lazy { measureRepo?.observeAll()?.snapshotBlocking(READ_TIMEOUT_MS) ?: emptyList() }
+    private val workouts: List<Workout> by lazy { workoutRepo?.observeAll()?.snapshotBlocking(READ_TIMEOUT_MS) ?: emptyList() }
+
+    /** What the «Базал» tab shows. */
+    data class BasalView(
+        /** Basal judged from ordinary days' quiet stretches (owner request 2026-12-01). */
+        val drift: BasalDrift.Result,
+        /** Its dose suggestion, sized by the saved ISF, else the records' estimate (drift taken out). */
+        val suggestion: BasalDrift.Suggestion,
+        /** Dawn rise on fasted nights — a long basal can't target it without night lows. */
+        val dawn: DawnPhenomenon.Result,
+    )
+
+    /**
+     * Computed off the main thread: learning the model (forecast timing included) takes
+     * a noticeable moment on a phone — the tab must not freeze while it runs. Null until ready.
+     */
+    val basalView: StateFlow<BasalView?> = flow {
+        val now = clock.instant()
+        val zone = ZoneId.systemDefault()
+        val model = PersonalModel.learn(cgm, meals, doses, workouts, zone, now)
+        emit(
+            BasalView(
+                drift = model.basal,
+                suggestion = BasalDrift.suggest(model.basal, doses, coefficients?.isfMgDl() ?: model.isfMgDl, now),
+                dawn = DawnPhenomenon.detect(cgm, meals, doses, zone, now),
+            ),
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     val entries: StateFlow<List<HealthEntry>> = healthRepo.observeAll()
         .map { it.sortedByDescending { e -> e.at } }
@@ -69,9 +110,14 @@ class HealthViewModel(
         return monthsSince >= metric.checkIntervalMonths
     }
 
-    fun save(metricId: String, score: Int, numericValue: Double? = null, unit: String? = null) {
+    /**
+     * Adds one more entry — never replaces (owner request 2026-12-01: «значения можно
+     * добавлять сколько угодно раз», the history is the dynamics). [at] = when the value
+     * was measured (a lab result from last month), now by default.
+     */
+    fun save(metricId: String, score: Int, numericValue: Double? = null, unit: String? = null, at: Instant? = null) {
         viewModelScope.launch {
-            healthRepo.save(HealthEntry(UUID.randomUUID(), metricId, clock.instant(), score, numericValue, unit))
+            healthRepo.save(HealthEntry(UUID.randomUUID(), metricId, at ?: clock.instant(), score, numericValue, unit))
         }
     }
 

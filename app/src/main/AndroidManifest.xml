@@ -5,6 +5,8 @@
     <!-- Offline by design: strip network permissions even if a library ever declares them. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <!-- Dish-plan reminders (owner request 2026-12-01): «ещё укол через n минут». -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".UniversalCgmApplication"
@@ -29,5 +31,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Fired by AlarmManager at a dish plan's meal / later-shot time. -->
+        <receiver
+            android:name=".PlanReminderReceiver"
+            android:exported="false" />
     </application>
 </manifest>

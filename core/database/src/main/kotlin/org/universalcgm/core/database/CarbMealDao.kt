@@ -16,6 +16,10 @@ interface CarbMealDao {
     @Query("DELETE FROM carb_meals WHERE id = :id")
     suspend fun delete(id: String): Int
 
+    /** Re-labels the meals of a renamed «Моя еда» dish so its measurements stay attached. */
+    @Query("UPDATE carb_meals SET food_name = :newName WHERE TRIM(food_name) = :oldName COLLATE NOCASE")
+    suspend fun renameFood(oldName: String, newName: String): Int
+
     @Query("DELETE FROM carb_meals")
     suspend fun deleteAll()
 }

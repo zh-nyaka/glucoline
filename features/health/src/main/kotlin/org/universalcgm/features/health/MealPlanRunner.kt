@@ -1,0 +1,124 @@
+package org.universalcgm.features.health
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.universalcgm.core.database.ActivePlanStore
+import org.universalcgm.core.database.CarbMealRepository
+import org.universalcgm.core.database.InsulinDoseRepository
+import org.universalcgm.core.model.ActivePlan
+import org.universalcgm.core.model.BolusStrategy
+import org.universalcgm.core.model.InsulinDose
+import org.universalcgm.core.model.InsulinProfile
+import org.universalcgm.core.model.MyFood
+import org.universalcgm.core.model.formatAmount
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/** Notifications at a plan's later moments (owner request 2026-12-01); the app implements it. */
+interface PlanReminders {
+    fun schedule(id: Int, at: Instant, title: String, text: String)
+    fun cancel(id: Int)
+    fun cancelAll()
+}
+
+/**
+ * Carries out a dish's strategy (owner request 2026-12-01: «укол сейчас, потом ещё укол
+ * через n минут»). [start] records the first shot and the meal at its planned time and
+ * schedules a reminder for the meal and for every later shot; [give] records a later shot
+ * with the units actually given (re-counted on the fresh forecast by the screen).
+ */
+class MealPlanRunner(
+    private val store: ActivePlanStore?,
+    private val reminders: PlanReminders?,
+    private val doseRepo: InsulinDoseRepository?,
+    private val mealRepo: CarbMealRepository?,
+    private val scope: CoroutineScope,
+    private val clock: Clock,
+) {
+    private val _plan = MutableStateFlow(store?.load()?.takeUnless { it.finished(clock.instant()) })
+    val plan: StateFlow<ActivePlan?> = _plan.asStateFlow()
+
+    /** Shots due within this window of «now» count as given on start. */
+    private val NOW_WINDOW: Duration = Duration.ofMinutes(1)
+
+    fun start(food: MyFood, strategy: BolusStrategy.Plan, insulin: InsulinProfile, english: Boolean) {
+        val now = clock.instant()
+        reminders?.cancelAll()
+        var plan = ActivePlan.from(food.name, food.carbsGrams, insulin.id, strategy, now)
+        plan.steps.forEachIndexed { i, s ->
+            if (s.at <= now.plus(NOW_WINDOW)) {
+                plan = plan.withStep(i, s.copy(givenUnits = s.plannedUnits))
+                record(insulin.id, now, s.plannedUnits)
+            }
+        }
+        val meal = food.toMeal(plan.mealAt)
+        scope.launch { mealRepo?.save(meal) }
+        reminders?.let { scheduleAll(plan, it, english, now) }
+        update(plan)
+    }
+
+    fun give(index: Int, units: Double) {
+        val plan = _plan.value ?: return
+        val step = plan.steps.getOrNull(index)?.takeIf { it.pending } ?: return
+        if (units > 0) record(plan.insulinId, clock.instant(), units)
+        reminders?.cancel(STEP_ID + index)
+        update(plan.withStep(index, step.copy(givenUnits = units, skipped = units <= 0)))
+    }
+
+    fun skip(index: Int) = give(index, 0.0)
+
+    fun cancel() {
+        reminders?.cancelAll()
+        update(null)
+    }
+
+    /** Drops a plan that ran out (all steps done, or hours past the last one). */
+    fun refresh() {
+        _plan.value?.takeIf { it.finished(clock.instant()) }?.let { cancel() }
+    }
+
+    private fun update(plan: ActivePlan?) {
+        val live = plan?.takeUnless { it.finished(clock.instant()) }
+        if (plan != null && live == null) reminders?.cancelAll()
+        _plan.value = live
+        store?.save(live)
+    }
+
+    private fun record(insulinId: String, at: Instant, units: Double) {
+        scope.launch { doseRepo?.save(InsulinDose(UUID.randomUUID(), at, insulinId, units)) }
+    }
+
+    companion object {
+        const val MEAL_ID = 1
+        const val STEP_ID = 10
+
+        /**
+         * Reminders for everything still ahead in [plan]: the meal and each pending shot.
+         * Also called on app start — AlarmManager forgets its alarms on a reboot.
+         */
+        fun scheduleAll(plan: ActivePlan, reminders: PlanReminders, english: Boolean, now: Instant) {
+            if (plan.mealAt > now) {
+                reminders.schedule(
+                    MEAL_ID, plan.mealAt,
+                    if (english) "Time to eat" else "Пора есть",
+                    if (english) "«${plan.foodName}» — the bolus has had its head start." else "«${plan.foodName}» — укол уже начал работать.",
+                )
+            }
+            plan.steps.forEachIndexed { i, s ->
+                if (s.pending && s.at > now) {
+                    reminders.schedule(
+                        STEP_ID + i, s.at,
+                        if (english) "Next shot: ≈${formatAmount(s.plannedUnits)} U" else "Ещё укол: ≈${formatAmount(s.plannedUnits)} ЕД",
+                        if (english) "«${plan.foodName}». Open the calculator — the dose is re-counted on your current glucose."
+                        else "«${plan.foodName}». Открой калькулятор — доза пересчитается по текущей глюкозе.",
+                    )
+                }
+            }
+        }
+    }
+}

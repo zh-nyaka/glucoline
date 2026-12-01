@@ -3,7 +3,6 @@ package org.universalcgm.core.charts
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
-import org.universalcgm.core.model.QualityStatus
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.ceil
@@ -39,7 +38,7 @@ object ChartModelBuilder {
     ): ChartModel {
         val visible = measurements.filter {
             it.sourceType in sources &&
-                it.qualityStatus != QualityStatus.INVALID &&
+                it.usableForAnalysis &&
                 it.measuredAt >= start &&
                 it.measuredAt <= end
         }

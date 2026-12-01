@@ -113,4 +113,15 @@ class ExportTest {
         val included = DiagnosticReportFormatter.format(events, Instant.EPOCH, "0.1.0", 34, includePseudonyms = true)
         assertTrue(included.contains("tag=ab12cd34"))
     }
+
+    @Test
+    fun `the data summary goes into the header, one line each`() {
+        val text = DiagnosticReportFormatter.format(
+            emptyList(), Instant.EPOCH, "0.1.0", 34, includePseudonyms = false,
+            dataSummary = listOf("data_cgm_full_days_12h: 3", "data_meals: 7\nx"),
+        )
+        val header = text.substringBefore("---")
+        assertTrue("data_cgm_full_days_12h: 3\n" in header)
+        assertTrue("data_meals: 7 x\n" in header)
+    }
 }

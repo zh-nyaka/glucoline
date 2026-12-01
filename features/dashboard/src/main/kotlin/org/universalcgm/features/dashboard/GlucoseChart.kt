@@ -1,12 +1,13 @@
 package org.universalcgm.features.dashboard
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,8 @@ fun GlucoseChart(
     chartHeightDp: Int = 220,
     /** Workouts drawn as tinted bands over their span (owner request 2026-11-28). */
     workouts: List<org.universalcgm.core.model.Workout> = emptyList(),
+    /** The forecast ahead of now, drawn dashed (owner request 2026-12-01). */
+    forecast: List<Pair<java.time.Instant, Double>> = emptyList(),
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,18 +95,23 @@ fun GlucoseChart(
         )
     }
 
+    // The gesture detector must survive the model change every drag step causes: keyed on
+    // the model it restarted after the first delta and the drag died (owner report
+    // 2026-12-01: «хочу двигать график пальцем»). The current span is read through state.
+    val currentModel by androidx.compose.runtime.rememberUpdatedState(model)
+    val currentOnPan by androidx.compose.runtime.rememberUpdatedState(onPanMillis)
     Box(
         modifier
             .fillMaxWidth()
             .height(plotHeight + if (overlay != null && !curvesOnGlucoseChart) 64.dp else 0.dp)
-            .pointerInput(model.start, model.end) {
-                detectDragGestures { change, dragAmount ->
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, dragAmount ->
                     change.consume()
-                    if (dragAmount.x != 0f) {
-                        val spanMs = (model.end.toEpochMilli() - model.start.toEpochMilli())
+                    if (dragAmount != 0f) {
+                        val spanMs = (currentModel.end.toEpochMilli() - currentModel.start.toEpochMilli())
                         if (spanMs > 0) {
-                            val plotWidth = (size.width - (36 + 8) * density).coerceAtLeast(1f)
-                            onPanMillis((dragAmount.x * spanMs / plotWidth).toLong())
+                            val plotWidth = (size.width - 2 * 36 * density).coerceAtLeast(1f)
+                            currentOnPan((dragAmount * spanMs / plotWidth).toLong())
                         }
                     }
                 }
@@ -116,7 +124,10 @@ fun GlucoseChart(
             val left = 36.dp.toPx()
             val top = 8.dp.toPx()
             val frame = PlotFrame(model, left, top, Size(size.width - 2 * left, size.height - top - 22.dp.toPx()))
-            val ticks = TimeTicks.ticks(model.start, model.end, window, zone)
+            // As many time labels as fit: a label plus a gap each (owner report 2026-12-01: they overlapped).
+            val labelWidth = measurer.measure(timeFmt.format(model.end.atZone(zone)), labelStyle).size.width + 16.dp.toPx()
+            val maxTicks = (frame.size.width / labelWidth).toInt().coerceAtLeast(2)
+            val ticks = TimeTicks.ticks(model.start, model.end, window, zone, maxTicks)
             drawAxes(frame, model, ticks, { timeFmt.format(it.atZone(zone)) }, measurer, labelStyle, colors.grid)
 
             clipRect(frame.left, frame.top, frame.right, frame.bottom) {
@@ -125,6 +136,7 @@ fun GlucoseChart(
                 for (gap in model.gaps) drawGap(frame.x(gap.start), frame.x(gap.end), frame.top, frame.size.height, colors.gapFill, colors.gapHatch)
                 if (showDemoWatermark) drawDemoWatermark(frame, demoText, colors.watermark, measurer)
                 drawContinuousSeries(frame, model, colors.series)
+                drawForecast(frame, forecast, colors.series.getValue(MeasurementSource.CGM))
             }
             // Point markers are drawn outside the clip so a reading taken "now" (right edge)
             // is not cut in half; their timestamps are always inside the window.

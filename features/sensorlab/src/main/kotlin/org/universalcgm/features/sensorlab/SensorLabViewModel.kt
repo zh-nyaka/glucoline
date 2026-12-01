@@ -2,6 +2,7 @@ package org.universalcgm.features.sensorlab
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +36,14 @@ class SensorLabViewModel(
     private val documents: DocumentSink,
     private val appVersion: String,
     private val sdkInt: Int,
+    /**
+     * How much data the basal / ISF / carb-ratio analyses have, as report lines (owner
+     * request 2026-12-01). Reads the database — called off the main thread.
+     */
+    private val dataSummary: () -> List<String> = { emptyList() },
 ) : ViewModel() {
+    /** Computed once per opened report; the pseudonym toggle reuses it. */
+    private var summaryLines: List<String> = emptyList()
     val nfcState: StateFlow<NfcDiscoveryState> = nfc.state
     val bleState: StateFlow<BleScanState> = ble.state
     val bleDevices: StateFlow<List<SanitizedBleDevice>> = ble.devices
@@ -101,7 +109,10 @@ class SensorLabViewModel(
     }
 
     fun openReport() {
-        _report.value = buildReport(includePseudonyms = false)
+        viewModelScope.launch(Dispatchers.Default) {
+            summaryLines = runCatching(dataSummary).getOrElse { listOf("data_summary_error: ${it::class.simpleName}") }
+            _report.value = buildReport(includePseudonyms = false)
+        }
     }
 
     fun setIncludePseudonyms(include: Boolean) {
@@ -128,7 +139,7 @@ class SensorLabViewModel(
 
     private fun buildReport(includePseudonyms: Boolean) = ReportPreview(
         includePseudonyms,
-        DiagnosticReportFormatter.format(log.events.value, clock.instant(), appVersion, sdkInt, includePseudonyms),
+        DiagnosticReportFormatter.format(log.events.value, clock.instant(), appVersion, sdkInt, includePseudonyms, summaryLines),
     )
 
     override fun onCleared() {

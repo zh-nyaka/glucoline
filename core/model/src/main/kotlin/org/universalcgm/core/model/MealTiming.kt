@@ -29,19 +29,26 @@ object MealTiming {
         trendMgDlPerMin: Double?,
         insulin: InsulinProfile?,
         kind: CarbKind,
+        /** The class's absorption peak — personal when learned ([ForecastLearning.Factors.carbPeakMinutes]). */
+        carbPeakMinutes: Int = kind.peakMinutes,
     ): Int {
         val trend = trendMgDlPerMin ?: 0.0
         var base = glucoseMgDl?.roundToInt()?.div(10) ?: 15
         if (trend <= -1.0) base = (base * 0.6).toInt().coerceAtLeast(5)
         if (trend >= 1.0) base = (base * 1.5).toInt()
         val insulinShift = insulin?.let { (it.delayMinutes + it.peakMinutes - REFERENCE_INSULIN_PEAK_MIN) / 2.0 } ?: 0.0
-        val carbShift = (CarbKind.MEDIUM.peakMinutes - kind.peakMinutes) / 3.0
+        val carbShift = (CarbKind.MEDIUM.peakMinutes - carbPeakMinutes) / 3.0
         return (base + insulinShift + carbShift).roundToInt().coerceIn(MIN_WAIT_MIN, MAX_WAIT_MIN)
     }
 
     /** The wait for every carb speed, fast → slow. */
-    fun waitsByKind(glucoseMgDl: Double?, trendMgDlPerMin: Double?, insulin: InsulinProfile?): Map<CarbKind, Int> =
-        CarbKind.entries.associateWith { waitMinutes(glucoseMgDl, trendMgDlPerMin, insulin, it) }
+    fun waitsByKind(
+        glucoseMgDl: Double?,
+        trendMgDlPerMin: Double?,
+        insulin: InsulinProfile?,
+        carbPeakMinutes: (CarbKind) -> Int = { it.peakMinutes },
+    ): Map<CarbKind, Int> =
+        CarbKind.entries.associateWith { waitMinutes(glucoseMgDl, trendMgDlPerMin, insulin, it, carbPeakMinutes(it)) }
 
     /** «~15 мин» — one wait as text. */
     fun format(minutes: Int, english: Boolean): String =

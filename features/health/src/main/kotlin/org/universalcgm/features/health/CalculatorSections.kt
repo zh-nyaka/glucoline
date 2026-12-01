@@ -2,6 +2,7 @@
 package org.universalcgm.features.health
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,10 +12,13 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.CorrectionAdvisor
+import org.universalcgm.core.model.FoodResponseAnalyzer
 import org.universalcgm.core.model.GlucoseAdvice
 import org.universalcgm.core.model.displayLabel
 import org.universalcgm.core.model.formatAmount
@@ -23,49 +27,72 @@ import org.universalcgm.core.ui.DecimalField
 import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.ui.TreatmentColors
 import org.universalcgm.core.ui.unitLabel
+import kotlin.math.roundToInt
 
-/** «На еду»: grams + speed → the dose and when to eat, with the breakdown underneath. */
+/**
+ * «На еду»: a habitual dish or grams + speed → the dose and the strategy to give it
+ * (owner request 2026-11-30), with the forecast and the breakdown underneath.
+ */
 @Composable
-internal fun FoodSection(state: CalculatorState, now: CalculatorNow, est: CalculatorEstimates, english: Boolean) {
+internal fun FoodSection(
+    state: CalculatorState,
+    now: CalculatorNow,
+    est: CalculatorEstimates,
+    english: Boolean,
+    dishes: List<FoodResponseAnalyzer.Response> = emptyList(),
+) {
     if (isLow(now)) return LowCard(english)
+    if (dishes.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            dishes.forEach { d ->
+                FilterChip(
+                    selected = state.selectedFoodId == d.food.id,
+                    onClick = { state.selectFood(d.food.takeIf { state.selectedFoodId != it.id }) },
+                    label = { Text(d.food.name, maxLines = 1) },
+                    leadingIcon = { ColorDot(TreatmentColors.carbs(d.food.kind)) },
+                )
+            }
+        }
+    }
     DecimalField(
         value = state.carbsText,
         onValueChange = { state.carbsText = it },
         label = if (english) "Carbs, g" else "Углеводы, г",
         modifier = Modifier.fillMaxWidth(),
     )
-    // FlowRow: «быстрые / средние / медленные» wrap to a second line instead of clipping
-    // («медленные» was cut off — owner report 2026-11-30), the pattern ResearchSettings
-    // already uses for its poll-interval chips.
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CarbKind.entries.forEach { k ->
-            FilterChip(
-                selected = state.carbKind == k,
-                onClick = { state.carbKind = k },
-                label = { Text(k.displayLabel(english)) },
-                leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
-            )
+    val dish = dishes.firstOrNull { it.food.id == state.selectedFoodId }
+    if (dish?.risePerGramMgDl != null) {
+        Note(if (english) "Speed and dose from this dish's own measurements." else "Скорость и доза — по замерам этого блюда.")
+    } else {
+        // FlowRow: «быстрые / средние / медленные» wrap instead of clipping (owner report 2026-11-30).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CarbKind.entries.forEach { k ->
+                FilterChip(
+                    selected = state.carbKind == k,
+                    onClick = { state.carbKind = k },
+                    label = { Text(k.displayLabel(english)) },
+                    leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
+                )
+            }
         }
     }
     if (state.carbRatio(est) <= 0) return Note(if (english) "Enter the carb ratio below." else "Введите УК в карточке ниже.")
-    val r = state.foodDose(now, est, english) ?: return
-    ResultCard(r.units, english, headline = if (english) "eat in ~${r.waitMinutes} min" else "ем через ~${r.waitMinutes} мин") {
-        Note(
-            (if (english) "food " else "еда ") + formatAmount(roundTenth(r.foodUnits)) +
-                (if (r.correctionUnits + r.iobDeducted > 0.05) (if (english) " + correction " else " + коррекция ") + formatAmount(roundTenth(r.correctionUnits + r.iobDeducted)) else "") +
-                (if (r.iobDeducted > 0.05) (if (english) " − on board " else " − на борту ") + formatAmount(roundTenth(r.iobDeducted)) else "") +
-                (if (english) " U" else " ЕД"),
-        )
-        Note(
-            state.insulinName(english)?.let { if (english) "Wait for $it (Settings → insulin)" else "Ожидание для: $it (Настройки → инсулин)" }
-                ?: if (english) "No bolus insulin in Settings — wait as for a rapid analog" else "Болюсный инсулин не выбран в Настройках — ожидание как для ультракороткого",
-        )
-    }
+    if (state.isfMgDl(est) <= 0) return Note(if (english) "Enter the ISF below." else "Введите ФЧИ в карточке ниже.")
+    val plan = rememberInBackground(state.carbsText, state.carbKind, state.selectedFoodId, dish, dishes, now, est, state.coefficients(est)) {
+        state.mealPlan(now, est, dish, dishes)
+    }?.value ?: return
+    MealPlanCard(plan, now, state.carbKind, english, state.insulinName(english))
 }
 
 /** «Коррекция»: by default current glucose → target, minus insulin on board. */
 @Composable
-internal fun CorrectionSection(state: CalculatorState, now: CalculatorNow, est: CalculatorEstimates, english: Boolean) {
+internal fun CorrectionSection(
+    state: CalculatorState,
+    now: CalculatorNow,
+    est: CalculatorEstimates,
+    english: Boolean,
+    dishes: List<FoodResponseAnalyzer.Response> = emptyList(),
+) {
     if (isLow(now)) return LowCard(english)
     val unit = unitLabel(now.unit)
     DecimalField(
@@ -75,20 +102,47 @@ internal fun CorrectionSection(state: CalculatorState, now: CalculatorNow, est: 
         modifier = Modifier.fillMaxWidth(),
     )
     if (state.isfMgDl(est) <= 0) return Note(if (english) "Enter the ISF below." else "Введите ФЧИ в карточке ниже.")
-    val c = state.correction(now, est)
+    val computed = rememberInBackground(state.dropText, now, est, dishes, state.coefficients(est)) {
+        state.correction(now, est, dishes)
+    } ?: return
+    val c = computed.value
         ?: return Note(if (english) "Glucose is at or below target — no correction needed." else "Глюкоза не выше цели — коррекция не нужна.")
-    val headline = if (c.units <= 0.0 && c.iobUnits > 0) {
-        if (english) "insulin on board is enough — wait, don't add" else "инсулина на борту хватает — подожди, не добавляй"
-    } else {
-        (if (english) "to drop " else "чтобы снизить на ") + "${GlucoseFormat.value(c.dropMgDl, now.unit)} $unit"
+    fun v(mgDl: Double) = "${GlucoseFormat.value(mgDl, now.unit)} $unit"
+    val f = c.forecast
+    val headline = when {
+        f is CorrectionAdvisor.Decision.LowAhead ->
+            if (english) "forecast: ${v(f.minMgDl)} in ~${f.inMinutes} min — don't add; ~${f.carbsGrams} g of fast carbs if it keeps falling"
+            else "по прогнозу через ~${f.inMinutes} мин ${v(f.minMgDl)} — не добавляй; ~${f.carbsGrams} г быстрых углеводов, если продолжит падать"
+        f is CorrectionAdvisor.Decision.Enough ->
+            if (english) "forecast settles at ~${v(f.settledMgDl)} — wait, don't add" else "по прогнозу опустится до ~${v(f.settledMgDl)} — подожди, не добавляй"
+        f is CorrectionAdvisor.Decision.WaitHigh ->
+            if (english) "forecast stays at ~${v(f.settledMgDl)}, but more insulin now risks a low on the way — wait"
+            else "по прогнозу останется ~${v(f.settledMgDl)}, но добавка сейчас — риск гипо по пути, подожди"
+        f is CorrectionAdvisor.Decision.Add ->
+            if (english) "forecast ~${v(f.settledMgDl)} → ~${v(f.settledWithMgDl)}" else "по прогнозу ~${v(f.settledMgDl)} → ~${v(f.settledWithMgDl)}"
+        c.units <= 0.0 && c.iobUnits > 0 ->
+            if (english) "insulin on board is enough — wait, don't add" else "инсулина на борту хватает — подожди, не добавляй"
+        else -> (if (english) "to drop " else "чтобы снизить на ") + v(c.dropMgDl)
+    }
+    // Owner 2026-12-01: the dose is counted from the sensor; a sensor reading high overdoses.
+    now.sensorCheck?.takeIf { it.sensorReadsHigh && c.units > 0 }?.let { check ->
+        val pct = (check.relative * 100).roundToInt()
+        Note(
+            if (english) "The sensor read $pct% above your last meter check — confirm with a finger-stick before injecting."
+            else "Сенсор показывал на $pct % выше последнего замера глюкометром — проверь пальцем, прежде чем колоть.",
+            color = MaterialTheme.colorScheme.error,
+        )
     }
     ResultCard(c.units, english, headline = headline) {
         if (c.automatic && now.freshGlucoseMgDl != null) {
-            Note(
-                "${GlucoseFormat.value(now.freshGlucoseMgDl!!, now.unit)} → ${GlucoseFormat.value(now.targetMgDl, now.unit)} $unit",
-            )
+            Note("${GlucoseFormat.value(now.freshGlucoseMgDl!!, now.unit)} → ${v(now.targetMgDl)}")
         }
-        if (c.iobUnits > 0.05) {
+        if (f != null) {
+            Note(
+                if (english) "Counts the insulin on board, food still absorbing and your basal's drift. Plain formula: ${formatAmount(c.rawUnits)} − ${formatAmount(roundTenth(c.iobUnits))} on board."
+                else "С учётом инсулина на борту, еды, которая ещё всасывается, и дрейфа базала. По простой формуле: ${formatAmount(c.rawUnits)} − ${formatAmount(roundTenth(c.iobUnits))} на борту.",
+            )
+        } else if (c.iobUnits > 0.05) {
             Note(
                 (if (english) "needed " else "нужно ") + formatAmount(c.rawUnits) +
                     (if (english) " − on board " else " − на борту ") + formatAmount(roundTenth(c.iobUnits)) + (if (english) " U" else " ЕД"),

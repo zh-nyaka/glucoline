@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import org.universalcgm.core.database.ActivePlanStore
 import org.universalcgm.core.database.CalculatorCoefficientStore
 import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.CycleStore
@@ -19,9 +20,14 @@ import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.database.InsulinSelectionStore
 import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.WorkoutRepository
+import org.universalcgm.core.database.calculatorTargetMgDl
+import org.universalcgm.core.model.ActivePlan
+import org.universalcgm.core.model.BasalDriftRate
+import org.universalcgm.core.model.CarbEvent
+import org.universalcgm.core.model.GlucoseBands
+import org.universalcgm.core.model.InsulinEvent
 import org.universalcgm.core.model.CarbMeal
-import org.universalcgm.core.model.CarbRatioEstimator
-import org.universalcgm.core.model.CoefficientEstimates
 import org.universalcgm.core.model.DawnPhenomenon
 import org.universalcgm.core.model.GlucoseTrend
 import org.universalcgm.core.model.GlucoseUnit
@@ -29,10 +35,15 @@ import org.universalcgm.core.model.InsulinAction
 import org.universalcgm.core.model.InsulinCatalog
 import org.universalcgm.core.model.InsulinDose
 import org.universalcgm.core.model.InsulinProfile
-import org.universalcgm.core.model.InsulinSensitivityEstimator
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
+import org.universalcgm.core.model.ForecastLearning
+import org.universalcgm.core.model.MeterRecalibration
+import org.universalcgm.core.model.PersonalModel
+import org.universalcgm.core.model.RecentCarbs
+import org.universalcgm.core.model.SensorAgreement
 import org.universalcgm.core.model.TimeOfDaySegments
+import org.universalcgm.core.model.Workout
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -47,7 +58,16 @@ data class CalculatorEstimates(
     val isfBySegment: List<TimeOfDaySegments.SegmentMedian> = emptyList(),
     val carbRatioBySegment: List<TimeOfDaySegments.SegmentMedian> = emptyList(),
     val dawn: DawnPhenomenon.Result? = null,
-)
+    /** Per-glucose-band factors from the same events, [GlucoseBands.BANDS] order. */
+    val isfBands: List<GlucoseBands.BandFactor> = emptyList(),
+    val crBands: List<GlucoseBands.BandFactor> = emptyList(),
+    /** The basal's own drift — the strategy's prediction carries it (owner 2026-12-01). */
+    val drift: BasalDriftRate = BasalDriftRate.NONE,
+    /** The forecast's backtest and learned corrections (owner 2026-12-01). */
+    val forecast: ForecastLearning.Result? = null,
+) {
+    val factors: ForecastLearning.Factors get() = forecast?.factors ?: ForecastLearning.Factors()
+}
 
 /** What is true right now: glucose, its trend and age, insulin on board, target and unit. */
 data class CalculatorNow(
@@ -59,9 +79,18 @@ data class CalculatorNow(
     val unit: GlucoseUnit = GlucoseUnit.MMOL_L,
     val targetLowMgDl: Double = 70.0,
     val targetHighMgDl: Double = 180.0,
+    /** The calculator's aim — Настройки → Диабет → цель; by default the range middle. */
+    val targetMgDl: Double = (targetLowMgDl + targetHighMgDl) / 2,
+    /** Boluses still acting and meals still absorbing, relative to now — the prediction's starting state. */
+    val recentInsulin: List<InsulinEvent> = emptyList(),
+    val recentCarbs: List<CarbEvent> = emptyList(),
+    /** The meals behind [recentCarbs] — re-read on a measured dish's own curve when «Моя еда» knows it. */
+    val recentMeals: List<CarbMeal> = emptyList(),
+    /** Wall-clock time of this state — the basal drift depends on the time of day. */
+    val at: Instant = Instant.EPOCH,
+    /** The newest meter-vs-sensor check (owner 2026-12-01); null without a recent meter value. */
+    val sensorCheck: SensorAgreement.Check? = null,
 ) {
-    /** The calculator aims at the middle of the target range. */
-    val targetMgDl: Double get() = (targetLowMgDl + targetHighMgDl) / 2
     /** Glucose older than 15 min is not used for a dose. */
     val freshGlucoseMgDl: Double? get() = glucoseMgDl?.takeIf { (glucoseAgeMinutes ?: Long.MAX_VALUE) <= 15 }
 }
@@ -81,7 +110,14 @@ class CalculatorViewModel(
     private val insulinSelection: InsulinSelectionStore? = null,
     val coefficients: CalculatorCoefficientStore? = null,
     tickMillis: Long = 60_000,
+    /** Workouts are kept out of the basal-drift analysis (owner 2026-12-01). */
+    workoutRepo: WorkoutRepository? = null,
+    /** A dish strategy being carried out and its reminders (owner 2026-12-01). */
+    planStore: ActivePlanStore? = null,
+    reminders: PlanReminders? = null,
 ) : ViewModel() {
+    val planRunner = MealPlanRunner(planStore, reminders, doseRepo, mealRepo, viewModelScope, clock)
+    private val workouts: Flow<List<Workout>> = workoutRepo?.observeAll() ?: flowOf(emptyList())
     private val doses: Flow<List<InsulinDose>> = doseRepo?.observeAll() ?: flowOf(emptyList())
     private val meals: Flow<List<CarbMeal>> = mealRepo?.observeAll() ?: flowOf(emptyList())
     private val glucose: Flow<List<Measurement>> = measureRepo?.observeAll() ?: flowOf(emptyList())
@@ -92,14 +128,18 @@ class CalculatorViewModel(
         }
     }
 
-    val estimates: StateFlow<CalculatorEstimates> = combine(doses, meals, glucose) { d, m, g ->
-        estimate(d, m, g, clock.instant())
+    val estimates: StateFlow<CalculatorEstimates> = combine(doses, meals, glucose, workouts) { d, m, g, w ->
+        estimate(d, m, g, clock.instant(), w)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalculatorEstimates())
 
     val now: StateFlow<CalculatorNow> = combine(
-        doses, glucose, settings?.settings ?: flowOf(null), ticks,
-    ) { d, g, s, t ->
-        val cgm = g.filter { it.sourceType == MeasurementSource.CGM }.sortedBy { it.measuredAt }
+        doses, glucose, settings?.settings ?: flowOf(null), ticks, meals,
+    ) { d, raw, s, ticked, m ->
+        // A new record between ticks counts from the real now, not the last tick.
+        val t = maxOf(ticked, clock.instant())
+        // The meter is the truth (owner 2026-12-01): the dose starts from the recalibrated CGM.
+        val g = MeterRecalibration.apply(raw)
+        val cgm = g.filter { it.sourceType == MeasurementSource.CGM && it.usableForAnalysis }.sortedBy { it.measuredAt }
         val latest = cgm.lastOrNull()
         CalculatorNow(
             glucoseMgDl = latest?.valueMgDl,
@@ -109,11 +149,20 @@ class CalculatorViewModel(
             unit = s?.unit ?: GlucoseUnit.MMOL_L,
             targetLowMgDl = s?.targetLowMgDl ?: 70.0,
             targetHighMgDl = s?.targetHighMgDl ?: 180.0,
+            targetMgDl = s?.calculatorTargetMgDl ?: 125.0,
+            recentInsulin = recentInsulin(d, t),
+            recentCarbs = RecentCarbs.events(m, t),
+            recentMeals = m.filter { Duration.between(it.eatenAt, t).toMinutes() in -RecentCarbs.AHEAD_MIN..RecentCarbs.HOURS * 60 },
+            at = t,
+            sensorCheck = SensorAgreement.latest(g, t),
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalculatorNow())
 
     /** Cycle day, the on/off switch and the phase factors (owner request 2026-11-27). */
     val cycle = HealthCycle(cycleStore, clock)
+
+    /** The current plan; dropped by [MealPlanRunner.refresh] once it has run out. */
+    val activePlan: StateFlow<ActivePlan?> get() = planRunner.plan
 
     /** The bolus insulin chosen in Настройки; null = not chosen (a rapid analog is assumed). */
     val bolusInsulin: InsulinProfile?
@@ -126,18 +175,36 @@ class CalculatorViewModel(
             if (minutes < 0) 0.0 else InsulinAction.unitsOnBoard(profile, minutes, d.units)
         }
 
-        fun estimate(doses: List<InsulinDose>, meals: List<CarbMeal>, glucose: List<Measurement>, now: Instant): CalculatorEstimates {
+        fun estimate(
+            doses: List<InsulinDose>,
+            meals: List<CarbMeal>,
+            glucose: List<Measurement>,
+            now: Instant,
+            workouts: List<Workout> = emptyList(),
+        ): CalculatorEstimates {
             val zone = ZoneId.systemDefault()
-            val sensitivity = InsulinSensitivityEstimator.estimate(doses, meals, glucose, now)
-            val isf = sensitivity.medianIsfMgDl ?: CoefficientEstimates.isf1800(doses, now)
-            val crEvents = isf?.let { CarbRatioEstimator.estimate(meals, doses, glucose, it, now)?.events }.orEmpty()
+            val model = PersonalModel.learn(glucose, meals, doses, workouts, zone, now)
+            val crEvents = model.carbRatioEstimate?.events.orEmpty()
             return CalculatorEstimates(
-                isfMgDl = isf,
-                carbRatio = CoefficientEstimates.carbRatio(doses, meals, glucose, now, isf),
-                isfBySegment = TimeOfDaySegments.medianBySegment(sensitivity.events, { it.dose.injectedAt }, { it.isfMgDl }, zone),
+                isfMgDl = model.isfMgDl,
+                carbRatio = model.carbRatio,
+                isfBySegment = TimeOfDaySegments.medianBySegment(model.sensitivity.events, { it.dose.injectedAt }, { it.isfMgDl }, zone),
                 carbRatioBySegment = TimeOfDaySegments.medianBySegment(crEvents, { it.meal.eatenAt }, { it.carbRatio }, zone),
                 dawn = DawnPhenomenon.detect(glucose, meals, doses, zone, now),
+                isfBands = model.isfBands,
+                crBands = model.crBands,
+                drift = model.drift,
+                forecast = model.forecast,
             )
         }
+
+        /** Boluses of the last [RECENT_INSULIN_H] h as prediction events (negative offsets). */
+        fun recentInsulin(doses: List<InsulinDose>, at: Instant): List<InsulinEvent> = doses.mapNotNull { d ->
+            val profile = InsulinCatalog.byId(d.profileId)?.takeIf { it.kind.bolus } ?: return@mapNotNull null
+            val minutes = Duration.between(d.injectedAt, at).toMinutes()
+            if (minutes < 0 || minutes > RECENT_INSULIN_H * 60) null else InsulinEvent(-minutes.toDouble(), d.units, profile)
+        }
+
+        private const val RECENT_INSULIN_H = 8
     }
 }

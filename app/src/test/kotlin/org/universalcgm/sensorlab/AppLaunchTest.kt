@@ -42,14 +42,17 @@ class AppLaunchTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Единицы").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Устройства").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Bluetooth LE").fetchSemanticsNodes().isNotEmpty() }
-        // The settings' own PageTabs strip is scrollable too (4 tabs → ScrollableTabRow),
-        // so the vertical device list is the SECOND scrollable on the screen. While it
+        // The device list is the LAST scrollable on the screen (the settings tabs share the
+        // width since 2026-12-01, but a narrow screen may still make them scroll). While it
         // scrolls, Lazy recomposition replaces the list node — retry until the Libre 2
         // driver card is actually in the tree.
         compose.waitUntil(10_000) {
             val found = compose.onAllNodesWithText("FreeStyle Libre 2").fetchSemanticsNodes().isNotEmpty()
             if (!found) {
-                runCatching { compose.onAllNodes(hasScrollAction())[1].performScrollToNode(hasText("FreeStyle Libre 2")) }
+                runCatching {
+                    val scrollables = compose.onAllNodes(hasScrollAction())
+                    scrollables[scrollables.fetchSemanticsNodes().size - 1].performScrollToNode(hasText("FreeStyle Libre 2"))
+                }
             }
             found
         }

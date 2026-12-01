@@ -9,19 +9,22 @@ import java.time.Duration
  * The chart viewport ([SRP]): the selected time window plus its panned right edge (null =
  * live "now"). Horizontal dragging pans back through history (owner request 2026-11-26);
  * selecting a window resets to live; paging jumps the whole window. Panning is clamped to
- * the past 400 days and never into the future.
+ * the past 400 days and, ahead, to [frontEdge] — the end of the last bolus / meal action or
+ * of the forecast (owner request 2026-12-01: «двигать график вперёд-назад пальцем»).
  */
 internal class ChartViewport(
     val window: MutableStateFlow<TimeWindow>,
     val windowEnd: MutableStateFlow<java.time.Instant?>,
     private val clock: Clock,
+    /** The latest front edge from the built state; null = now. */
+    private val frontEdge: () -> java.time.Instant? = { null },
 ) {
     fun select(w: TimeWindow) {
         window.value = w
         windowEnd.value = null
     }
 
-    /** Positive millis pan further into the past; clamped, never into the future. */
+    /** Positive millis pan further into the past, negative towards the front edge; clamped. */
     fun panBy(deltaMillis: Long) {
         if (deltaMillis == 0L) return
         val now = clock.instant()
@@ -46,8 +49,9 @@ internal class ChartViewport(
 
     private fun clamp(target: java.time.Instant, now: java.time.Instant): java.time.Instant {
         val floor = now.minus(Duration.ofDays(400))
+        val ceiling = maxOf(now, frontEdge() ?: now)
         return when {
-            target >= now -> now
+            target >= ceiling -> ceiling
             target <= floor -> floor
             else -> target
         }

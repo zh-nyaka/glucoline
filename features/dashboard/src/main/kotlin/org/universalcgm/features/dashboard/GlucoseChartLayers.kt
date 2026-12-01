@@ -65,12 +65,16 @@ internal fun DrawScope.drawAxes(
         val layout = measurer.measure(tick.toInt().toString(), labelStyle) // ticks are whole numbers
         drawText(layout, topLeft = Offset(frame.left - layout.size.width - 4.dp.toPx(), yy - layout.size.height / 2))
     }
+    var lastRight = Float.NEGATIVE_INFINITY
     for (t in timeTicks) {
         val xx = frame.x(t)
         drawLine(grid, Offset(xx, frame.top), Offset(xx, frame.bottom), strokeWidth = 1f)
         val layout = measurer.measure(timeLabel(t), labelStyle)
         val lx = (xx - layout.size.width / 2).coerceIn(0f, size.width - layout.size.width)
+        // Never draw a label over the previous one — the grid line stays, the text is skipped.
+        if (lx < lastRight + 4.dp.toPx()) continue
         drawText(layout, topLeft = Offset(lx, frame.bottom + 4.dp.toPx()))
+        lastRight = lx + layout.size.width
     }
 }
 
@@ -153,6 +157,20 @@ internal fun DrawScope.drawContinuousSeries(frame: PlotFrame, model: ChartModel,
             }
         }
     }
+}
+
+/** The forecast: a thinner dashed line in the CGM colour, so it reads as «not measured yet». */
+internal fun DrawScope.drawForecast(frame: PlotFrame, forecast: List<Pair<Instant, Double>>, color: Color) {
+    if (forecast.size < 2) return
+    val path = Path()
+    forecast.forEachIndexed { i, (at, mgDl) ->
+        if (i == 0) path.moveTo(frame.x(at), frame.y(mgDl)) else path.lineTo(frame.x(at), frame.y(mgDl))
+    }
+    drawPath(
+        path,
+        color.copy(alpha = 0.6f),
+        style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())), cap = StrokeCap.Round),
+    )
 }
 
 /** Finger-stick readings as unconnected diamonds with a surface-coloured halo. */

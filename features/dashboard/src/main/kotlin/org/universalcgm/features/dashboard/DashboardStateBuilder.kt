@@ -17,28 +17,29 @@ import org.universalcgm.core.model.GlucoseTrend
  * their own.
  */
 internal fun buildDashboardState(
-    i: DashboardInputs,
+    raw: DashboardInputs,
     demo: DemoGlucoseGenerator,
     englishAdvice: Boolean,
     isfMgDl: Double?,
+    adviceModel: AdviceModel? = null,
 ): DashboardUiState {
+    // «Любое значение глюкометра — истина» (owner 2026-12-01): the chart, TIR and the advice
+    // see the CGM moved onto the meter values; the stored rows stay as the sensor said them.
+    val i = raw.copy(persisted = org.universalcgm.core.model.MeterRecalibration.apply(raw.persisted))
     val liveEnd = i.windowEnd ?: i.now
-    // Owner request 2026-11-26: the chart must NOT end at "now" — it extends to the end of
-    // still-active FOOD and BOLUS insulin action, so the tail is visible on the plot
-    // itself. Basal is deliberately excluded: its 20–42 h span would flatten short
-    // windows; the tail is capped at 12 h.
-    val tailEnd = if (i.windowEnd == null) {
-        val insulinEnds = i.entries.doses.mapNotNull { d ->
-            val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
-            d.injectedAt.plusSeconds(((p.delayMinutes + p.durationMinutes) * 60L))
-        }
-        val carbEnds = i.entries.meals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
-        val rawTail = (insulinEnds + carbEnds).filter { it > i.now }.maxOrNull() ?: i.now
-        val cap = i.now.plusSeconds(12 * 3600)
-        if (rawTail > cap) cap else rawTail
-    } else {
-        liveEnd
-    }
+    val cgm = i.persisted
+        .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
+        .sortedBy { it.measuredAt }
+    // The forecast from the newest fresh CGM value (owner 2026-12-01).
+    val forecast = cgm.lastOrNull()
+        ?.takeIf { Duration.between(it.measuredAt, i.now).toMinutes() <= 15 }
+        ?.let { latest -> forecastCurve(i, adviceModel, latest.valueMgDl, GlucoseTrend.rateOf(cgm, fallbackToOldest = true)) }
+        .orEmpty()
+    // Owner request 2026-11-26: the chart must NOT end at "now" — live, it runs on to the
+    // front edge (the end of the last bolus / meal action or of the forecast), so the tail
+    // is visible on the plot itself. Panned, it shows exactly the window.
+    val front = frontEdge(i, forecast)
+    val tailEnd = if (i.windowEnd == null) front else liveEnd
     val chartEnd = maxOf(liveEnd, tailEnd)
     val demoData = if (i.demoMode) demo.series(i.now.minus(TimeWindow.D7.duration), i.now) else emptyList()
     val visibleSources = if (i.demoMode) i.selected else i.selected - MeasurementSource.DEMO
@@ -76,9 +77,6 @@ internal fun buildDashboardState(
         val end = w.at.plusSeconds(w.durationMinutes * 60L)
         end > chart.start && w.at < chart.end
     }
-    val cgm = i.persisted
-        .filter { it.sourceType == MeasurementSource.CGM && it.measuredAt <= i.now }
-        .sortedBy { it.measuredAt }
     return DashboardUiState(
         now = i.now,
         unit = i.unit,
@@ -96,7 +94,7 @@ internal fun buildDashboardState(
         timeInRange = org.universalcgm.core.charts.TimeInRange.compute(
             i.persisted.filter {
                 it.sourceType == MeasurementSource.CGM &&
-                    it.qualityStatus != org.universalcgm.core.model.QualityStatus.INVALID &&
+                    it.usableForAnalysis &&
                     // TIR stays on the LIVE window — the future tail (chart extension for
                     // insulin/food) has no samples and must not slide the band.
                     it.measuredAt >= liveEnd.minus(i.window.duration) && it.measuredAt <= liveEnd
@@ -104,11 +102,13 @@ internal fun buildDashboardState(
             i.targetLow,
             i.targetHigh,
         ),
-        advice = buildGlucoseAdvice(i, cgm, englishAdvice, isfMgDl),
+        advice = buildGlucoseAdvice(i, cgm, englishAdvice, isfMgDl, adviceModel, forecast),
+        forecast = forecast.map { i.now.plusSeconds(it.minute * 60L) to it.mgDl },
+        frontEdge = front,
         hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
             i.persisted.filter {
                 it.sourceType == MeasurementSource.CGM &&
-                    it.qualityStatus != org.universalcgm.core.model.QualityStatus.INVALID &&
+                    it.usableForAnalysis &&
                     it.measuredAt >= liveEnd.minus(i.window.duration) && it.measuredAt <= liveEnd
             }.map { it.valueMgDl },
         ),
@@ -126,23 +126,107 @@ private fun cgmTrend(sorted: List<Measurement>, now: Instant): org.universalcgm.
     GlucoseTrend.rateOf(sorted, fallbackToOldest = true)?.let(org.universalcgm.core.model.TrendDirection::fromRateMgDlPerMin)
 
 /**
- * ISF for the IOB-based advice (owner request 2026-11-28): the correction-test median when
- * the data has one, else the 1800-rule over the recorded TDD. Bounded to the last 30 days
- * so the per-minute rebuild stays cheap.
+ * What the prediction-based «добавлять или нет» needs from the records (owner request
+ * 2026-12-01): УК/ФЧИ with band factors (typed, else learned) and the basal's drift.
  */
-internal fun estimateIsf(
-    entries: DashboardEntries,
-    cgm: List<Measurement>,
-    now: Instant,
-): Double? {
-    val since = now.minus(Duration.ofDays(30))
-    val result = org.universalcgm.core.model.InsulinSensitivityEstimator.estimate(
-        doses = entries.doses.filter { it.injectedAt >= since },
-        meals = entries.meals.filter { it.eatenAt >= since },
-        glucose = cgm.filter { it.measuredAt >= since },
-        now = now,
+internal class AdviceModel(
+    val coefficients: org.universalcgm.core.model.GlucoseCoefficients?,
+    val drift: org.universalcgm.core.model.BasalDriftRate,
+    /** The calculator's aim — corrections are counted to it. */
+    val targetMgDl: Double,
+    /** Recently eaten measured dishes — their meals run on the dish's own curve. */
+    val dishes: List<org.universalcgm.core.model.FoodResponseAnalyzer.Response> = emptyList(),
+    /** The forecast's learned corrections (owner 2026-12-01). */
+    val factors: org.universalcgm.core.model.ForecastLearning.Factors = org.universalcgm.core.model.ForecastLearning.Factors(),
+)
+
+private const val RECENT_INSULIN_H = 8L
+
+/**
+ * How far ahead the chart may go (owner request 2026-12-01: «передний край — граница
+ * действия последнего инсулина или прогноза»): the end of the last BOLUS or meal action,
+ * or of the forecast, whichever is later; never before now, at most 12 h ahead. Basal is
+ * left out — its 20–42 h would flatten every short window.
+ */
+internal fun frontEdge(i: DashboardInputs, forecast: List<org.universalcgm.core.model.GlucosePoint>): Instant {
+    val insulinEnds = i.entries.doses.mapNotNull { d ->
+        val p = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)?.takeIf { it.kind.bolus } ?: return@mapNotNull null
+        d.injectedAt.plusSeconds((p.delayMinutes + p.durationMinutes) * 60L)
+    }
+    val carbEnds = i.entries.meals.map { it.eatenAt.plusSeconds(it.kind.durationMinutes * 60L) }
+    val forecastEnd = forecast.lastOrNull()?.let { i.now.plusSeconds(it.minute * 60L) }
+    val edge = (insulinEnds + carbEnds + listOfNotNull(forecastEnd)).filter { it > i.now }.maxOrNull() ?: i.now
+    return minOf(edge, i.now.plusSeconds(FRONT_CAP_H * 3600))
+}
+
+private const val FRONT_CAP_H = 12L
+
+/** What every forecast starts from: the boluses still acting and the meals absorbing (or just planned). */
+private class ForecastStart(
+    val onBoard: List<org.universalcgm.core.model.InsulinEvent>,
+    val carbs: List<org.universalcgm.core.model.CarbEvent>,
+    /** УК/ФЧИ with the learned corrections applied. */
+    val coefficients: org.universalcgm.core.model.GlucoseCoefficients,
+)
+
+private fun forecastStart(i: DashboardInputs, model: AdviceModel?, g: Double): ForecastStart? {
+    val coefficients = model?.coefficients ?: return null
+    val onBoard = i.entries.doses.mapNotNull { d ->
+        val profile = org.universalcgm.core.model.InsulinCatalog.byId(d.profileId)?.takeIf { it.kind.bolus } ?: return@mapNotNull null
+        val minutes = Duration.between(d.injectedAt, i.now).toMinutes()
+        if (minutes < 0 || minutes > RECENT_INSULIN_H * 60) null
+        else org.universalcgm.core.model.InsulinEvent(-minutes.toDouble(), d.units, profile)
+    }
+    val carbs = org.universalcgm.core.model.RecentCarbs.events(
+        i.entries.meals, i.now, model.dishes, coefficients, g, model.factors::carb, model.factors::carbCurve,
     )
-    return result.medianIsfMgDl ?: result.reference1800
+    // Each insulin on the owner's own time scale (owner request 2026-12-01).
+    return ForecastStart(model.factors.events(onBoard), carbs, model.factors.applyTo(coefficients))
+}
+
+/** Forecast horizon for the chart line and the «через 1 / 2 ч» text. */
+private const val FORECAST_MIN = 180
+
+/**
+ * Where glucose is heading with what was injected and eaten (owner request 2026-12-01:
+ * «прогноз над графиком … должен учитывать введённый инсулин и употреблённые углеводы»).
+ */
+private fun forecastCurve(i: DashboardInputs, model: AdviceModel?, g: Double?, trend: Double?): List<org.universalcgm.core.model.GlucosePoint> {
+    val start = g?.let { forecastStart(i, model, it) } ?: return emptyList()
+    return org.universalcgm.core.model.GlucosePredictor.predict(
+        g, trend, start.onBoard, start.carbs, start.coefficients, FORECAST_MIN, model!!.drift, i.now,
+    )
+}
+
+/** Boluses still acting and meals still absorbing → [org.universalcgm.core.model.CorrectionAdvisor]. */
+private fun correctionDecision(
+    i: DashboardInputs,
+    model: AdviceModel?,
+    glucoseMgDl: Double?,
+    trend: Double?,
+    lastBolusInsulin: org.universalcgm.core.model.InsulinProfile?,
+): org.universalcgm.core.model.CorrectionAdvisor.Decision? {
+    val g = glucoseMgDl ?: return null
+    val start = forecastStart(i, model, g) ?: return null
+    val insulin = model!!.factors.profile(
+        i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId)
+            ?: lastBolusInsulin ?: org.universalcgm.core.model.InsulinCatalog.byId("aspart")!!,
+    )
+    return org.universalcgm.core.model.CorrectionAdvisor.decide(
+        org.universalcgm.core.model.CorrectionAdvisor.Input(
+            startMgDl = g,
+            trendMgDlPerMin = trend,
+            onBoard = start.onBoard,
+            recentCarbs = start.carbs,
+            coefficients = start.coefficients,
+            insulin = insulin,
+            lowMgDl = i.targetLow,
+            highMgDl = i.targetHigh,
+            targetMgDl = model!!.targetMgDl,
+            drift = model.drift,
+            now = i.now,
+        ),
+    )
 }
 
 private fun buildGlucoseAdvice(
@@ -150,7 +234,10 @@ private fun buildGlucoseAdvice(
     cgmSorted: List<Measurement>,
     englishAdvice: Boolean,
     isfMgDl: Double?,
+    adviceModel: AdviceModel?,
+    forecast: List<org.universalcgm.core.model.GlucosePoint>,
 ): org.universalcgm.core.model.GlucoseAdvice.Advice {
+    val timing = adviceModel?.factors ?: org.universalcgm.core.model.ForecastLearning.Factors()
     val latestCgm = cgmSorted.lastOrNull()
     val ageMin = latestCgm?.let { Duration.between(it.measuredAt, i.now).toMinutes() }
     // Trend: the rate between the newest CGM point and one 3-15 min back.
@@ -191,7 +278,19 @@ private fun buildGlucoseAdvice(
         isfMgDl = isfMgDl,
         targetHighMgDl = i.targetHigh,
         insulinEndsInMinutes = insulinEndsInMinutes,
-        bolusInsulin = i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId),
-        lastBolusInsulin = lastBolus?.let { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId) },
+        // The «ешь через» wait on the owner's own insulin and carb timing (owner 2026-12-01).
+        bolusInsulin = i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId)?.let { timing.profile(it) },
+        lastBolusInsulin = lastBolus?.let { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId) }?.let { timing.profile(it) },
+        carbPeakMinutes = timing::carbPeakMinutes,
+        sensorCheck = org.universalcgm.core.model.SensorAgreement.latest(i.persisted, i.now),
+        mealMinutesAgo = i.entries.meals.filter { it.eatenAt <= i.now }.maxByOrNull { it.eatenAt }
+            ?.let { Duration.between(it.eatenAt, i.now).toMinutes() },
+        forecastMgDl = forecast.filter { it.minute == 60 || it.minute == 120 }.associate { it.minute to it.mgDl },
+        correction = correctionDecision(
+            i, adviceModel,
+            latestCgm?.takeIf { (ageMin ?: Long.MAX_VALUE) <= 15 }?.valueMgDl,
+            trend,
+            lastBolus?.let { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId) },
+        ),
     )
 }

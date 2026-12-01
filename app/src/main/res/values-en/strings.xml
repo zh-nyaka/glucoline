@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GlucoLine</string>
+    <string name="plan_reminder_channel">Meal plan reminders</string>
 
     <string name="nav_dashboard">Home</string>
     <string name="nav_readings">Journal</string>

@@ -7,12 +7,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.universalcgm.core.database.MeasurementRepository
 import org.universalcgm.core.database.SettingsRepository
+import org.universalcgm.core.database.calculatorTargetMgDl
+import org.universalcgm.core.model.CoefficientEstimates
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
@@ -22,7 +25,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import org.universalcgm.core.model.CoefficientEstimates
 
 class ReadingsViewModel(
     private val repository: MeasurementRepository,
@@ -42,6 +44,8 @@ class ReadingsViewModel(
     private val carbMeals: org.universalcgm.core.database.CarbMealRepository? = null,
     /** Workouts for the Тренировки tab (owner request 2026-11-30: delete + change time). */
     private val workouts: org.universalcgm.core.database.WorkoutRepository? = null,
+    /** The bolus / basal insulin chosen in Настройки — «not that insulin» is a suspect. */
+    private val chosenInsulins: () -> Pair<String?, String?> = { null to null },
 ) : ViewModel() {
     private val query = MutableStateFlow("")
     private val unit = settings.settings.map { it.unit }
@@ -69,6 +73,25 @@ class ReadingsViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadingsUiState())
 
 
+
+    /**
+     * Records that look wrong, by id, with the reasons (owner request 2026-12-01: red in
+     * the Журнал) — [org.universalcgm.core.model.SuspiciousRecords], off the main thread.
+     */
+    val suspicious: StateFlow<Map<java.util.UUID, List<String>>> = combine(
+        repository.observeAll(),
+        entries,
+        settings.settings,
+    ) { all, (doses, meals, _), s ->
+        val now = clock.instant()
+        val isf = org.universalcgm.core.model.InsulinSensitivityEstimator.estimate(doses, meals, all, now).medianIsfMgDl
+            ?: org.universalcgm.core.model.CoefficientEstimates.isf1800(doses, now)
+        val (bolus, basal) = chosenInsulins()
+        org.universalcgm.core.model.SuspiciousRecords.find(
+            all, meals, doses, isf, s.calculatorTargetMgDl, bolus, basal, now, english = locale().language == "en",
+        ).mapValues { (_, flags) -> flags.map { it.text } }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _editor = MutableStateFlow<EditorState?>(null)
     val editor: StateFlow<EditorState?> = _editor.asStateFlow()
@@ -180,6 +203,21 @@ class ReadingsViewModel(
     fun deleteWorkout(id: java.util.UUID) {
         val repo = workouts ?: return
         viewModelScope.launch { repo.delete(id) }
+    }
+
+    /**
+     * Deletes the given feed rows at once — the day-header «delete this day» (owner request
+     * 2026-12-01). The screen passes exactly what it showed under that date.
+     */
+    fun deleteEntries(entries: List<JournalEntry>) {
+        viewModelScope.launch {
+            for (e in entries) when (e) {
+                is JournalEntry.Glucose -> repository.delete(e.measurement.id)
+                is JournalEntry.Insulin -> insulinDoses?.delete(e.dose.id)
+                is JournalEntry.Meal -> carbMeals?.delete(e.meal.id)
+                is JournalEntry.Training -> workouts?.delete(e.workout.id)
+            }
+        }
     }
 
     fun cancelDelete() {

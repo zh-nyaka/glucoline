@@ -103,6 +103,7 @@ fun DashboardScreen(
                 targetHighMgDl = s.targetHighMgDl,
                 chartHeightDp = s.chartHeightDp,
                 workouts = s.workouts,
+                forecast = s.forecast,
             )
             // Owner request 2026-11-28: which band color means which workout type.
             if (s.workouts.isNotEmpty()) {

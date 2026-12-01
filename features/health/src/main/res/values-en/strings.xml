@@ -2,7 +2,6 @@
 <resources>
     <string name="health_title">Health</string>
     <string name="h_tab_metrics">Metrics</string>
-    <string name="h_tab_basal">Basal test</string>
     <!-- Ketones (moved from Home, owner request 2026-11-30) -->
     <string name="h_tab_ketones">Ketones</string>
     <string name="ketones_add_button">＋ Ketones</string>
@@ -16,5 +15,5 @@
     <string name="ketones_empty">No ketone measurements yet.</string>
     <string name="ketones_row">%1$s mmol/L</string>
     <string name="ketones_delete">Delete</string>
-    <string name="health_hint">«Health» is your body over time: «Metrics» — check-ups and tests with reminders, «Ketones» — blood ketones and the ketoacidosis warning, «Basal test» — checking the basal dose. Meal and correction doses are on the «Calculator» page.</string>
+    <string name="health_hint">«Health» is your body over time: «Metrics» — check-ups and tests with reminders, «Ketones» — blood ketones and the ketoacidosis warning. Meal and correction doses and the basal check are on the «Calculator» page.</string>
 </resources>

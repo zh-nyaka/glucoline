@@ -15,8 +15,14 @@ object CoefficientEstimates {
     }
 
     /** Correction-test median ISF, else the 1800 rule, mg/dL/U. */
-    fun isf(doses: List<InsulinDose>, meals: List<CarbMeal>, cgm: List<Measurement>, now: Instant): Double? =
-        InsulinSensitivityEstimator.estimate(doses, meals, cgm, now).let { it.medianIsfMgDl ?: it.reference1800 }
+    fun isf(
+        doses: List<InsulinDose>,
+        meals: List<CarbMeal>,
+        cgm: List<Measurement>,
+        now: Instant,
+        drift: BasalDriftRate = BasalDriftRate.NONE,
+    ): Double? =
+        InsulinSensitivityEstimator.estimate(doses, meals, cgm, now, drift = drift).let { it.medianIsfMgDl ?: it.reference1800 }
 
     /** Meal-analysis median carb ratio (g/U) through [isfMgDl]; null when unsupported by the data. */
     fun carbRatio(
@@ -25,8 +31,10 @@ object CoefficientEstimates {
         cgm: List<Measurement>,
         now: Instant,
         isfMgDl: Double? = isf(doses, meals, cgm, now),
+        /** Pass the matching [isfMgDl] too — the default one is estimated without the drift. */
+        drift: BasalDriftRate = BasalDriftRate.NONE,
     ): Double? {
         val isf = isfMgDl ?: return null
-        return CarbRatioEstimator.estimate(meals, doses, cgm, isf, now)?.medianCarbRatio
+        return CarbRatioEstimator.estimate(meals, doses, cgm, isf, now, drift = drift)?.medianCarbRatio
     }
 }

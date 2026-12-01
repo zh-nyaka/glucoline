@@ -2,7 +2,6 @@
 <resources>
     <string name="health_title">Здоровье</string>
     <string name="h_tab_metrics">Показатели</string>
-    <string name="h_tab_basal">Базальный тест</string>
     <!-- Ketones (moved from «Главная», owner request 2026-11-30) -->
     <string name="h_tab_ketones">Кетоны</string>
     <string name="ketones_add_button">＋ Кетоны</string>
@@ -16,5 +15,5 @@
     <string name="ketones_empty">Измерений кетонов пока нет.</string>
     <string name="ketones_row">%1$s ммоль/л</string>
     <string name="ketones_delete">Удалить</string>
-    <string name="health_hint">«Здоровье» — состояние организма во времени: «Показатели» — осмотры и анализы с напоминаниями, «Кетоны» — кетоны крови и предупреждение о кетоацидозе, «Базальный тест» — проверка базальной дозы. Дозу на еду и коррекцию считает страница «Калькулятор».</string>
+    <string name="health_hint">«Здоровье» — состояние организма во времени: «Показатели» — осмотры и анализы с напоминаниями, «Кетоны» — кетоны крови и предупреждение о кетоацидозе. Дозу на еду, коррекцию и проверку базальной дозы — на странице «Калькулятор».</string>
 </resources>

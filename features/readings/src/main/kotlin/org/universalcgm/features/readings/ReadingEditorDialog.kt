@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.readings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,7 +85,7 @@ internal fun EditorDialog(state: EditorState, unit: GlucoseUnit, viewModel: Read
                 OutlinedTextField(
                     value = state.valueText,
                     onValueChange = { t -> viewModel.updateEditor { it.copy(valueText = t) } },
-                    label = { Text(stringResource(R.string.editor_value)) },
+                    label = { Text(stringResource(R.string.editor_value), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     suffix = { Text(unitLabel(unit)) },
                     isError = state.valueError != null,
                     supportingText = { Text(state.valueError?.let { valueErrorText(it) } ?: hint) },
@@ -105,7 +106,7 @@ internal fun EditorDialog(state: EditorState, unit: GlucoseUnit, viewModel: Read
                 OutlinedTextField(
                     value = state.note,
                     onValueChange = { t -> viewModel.updateEditor { it.copy(note = t) } },
-                    label = { Text(stringResource(R.string.editor_note)) },
+                    label = { Text(stringResource(R.string.editor_note), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     isError = state.noteError != null,
                     supportingText = state.noteError?.let { { Text(stringResource(R.string.error_note_long, Measurement.MAX_NOTE_LENGTH)) } },
                     modifier = Modifier.fillMaxWidth(),

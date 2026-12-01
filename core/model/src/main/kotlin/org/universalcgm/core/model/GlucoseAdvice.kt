@@ -25,11 +25,13 @@ object GlucoseAdvice {
         val headline: String? = null,
     )
 
-    enum class Kind { TREAT_LOW, NO_STACKING, WAIT_TO_EAT, KETONES, NO_DATA }
+    enum class Kind { TREAT_LOW, NO_STACKING, CORRECT, FORECAST, WAIT_TO_EAT, KETONES, NO_DATA }
 
     const val LOW_MG_DL = 70.0
     const val FAST_FALL_MG_DL_PER_MIN = 2.0
     const val NO_STACK_MINUTES = 180L
+    /** A meal this recent is still being dealt with: no new «ешь через» hint. */
+    const val RECENT_MEAL_MINUTES = 120L
 
     /** Carb equivalents for the low-treatment text (owner request 2026-11-28). */
     const val SUGAR_TEASPOON_G = 4.0
@@ -82,6 +84,19 @@ object GlucoseAdvice {
         bolusInsulin: InsulinProfile? = null,
         /** The insulin of the last bolus, for the «укол сделан — жди» branch. */
         lastBolusInsulin: InsulinProfile? = null,
+        /**
+         * The prediction-based «добавлять или нет» (owner request 2026-12-01). When given,
+         * it replaces the IOB × ISF check (system 06b).
+         */
+        correction: CorrectionAdvisor.Decision? = null,
+        /** The newest meter-vs-sensor check; a sensor reading high blocks «доколи» (owner 2026-12-01). */
+        sensorCheck: SensorAgreement.Check? = null,
+        /** Each carb class's absorption peak — personal when learned (owner 2026-12-01). */
+        carbPeakMinutes: (CarbKind) -> Int = { it.peakMinutes },
+        /** Minutes since the last recorded meal; null = none. */
+        mealMinutesAgo: Long? = null,
+        /** The forecast with what was injected and eaten: minutes ahead → mg/dL (60 and 120). */
+        forecastMgDl: Map<Int, Double> = emptyMap(),
     ): Advice {
         if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
@@ -137,7 +152,20 @@ object GlucoseAdvice {
         // указать, что надо подождать, а не добавлять»). Bolus IOB × ISF is the
         // expected drop; when it covers the excess above target, the hint says WAIT.
         val targetHigh = targetHighMgDl ?: 180.0
-        if (iobUnits != null && isfMgDl != null && isfMgDl > 0 && iobUnits > 0 && g > targetHigh) {
+        val waitNote = insulinEndsInMinutes?.takeIf { it > 0 }?.let { mins ->
+            val h = mins / 60
+            val m = mins % 60
+            when {
+                english && h > 0 -> " another ~$h h $m min"
+                english -> " another ~$m min"
+                h > 0 -> " ещё ~$h ч $m мин"
+                else -> " ещё ~$m мин"
+            }
+        }
+        if (correction != null) {
+            predictionAdvice(correction, glucoseMgDl, targetHigh, bolusMinutesAgo, iobUnits, waitNote, displayMmolL, english, sensorCheck)
+                ?.let { return it }
+        } else if (iobUnits != null && isfMgDl != null && isfMgDl > 0 && iobUnits > 0 && g > targetHigh) {
             val expectedDropMgDl = iobUnits * isfMgDl
             val excessMgDl = g - targetHigh
             if (expectedDropMgDl >= excessMgDl) {
@@ -155,16 +183,6 @@ object GlucoseAdvice {
                     "−${num(mgDlToMmol(excessMgDl), english)} mmol/L"
                 } else {
                     "−${excessMgDl.roundToInt()} mg/dL"
-                }
-                val waitNote = insulinEndsInMinutes?.takeIf { it > 0 }?.let { mins ->
-                    val h = mins / 60
-                    val m = mins % 60
-                    when {
-                        english && h > 0 -> "another ~$h h $m min"
-                        english -> "another ~$m min"
-                        h > 0 -> "ещё ~$h ч $m мин"
-                        else -> "ещё ~$m мин"
-                    }
                 }
                 return if (english) {
                     Advice(
@@ -234,18 +252,97 @@ object GlucoseAdvice {
         val riseNote = if (falling >= 1.0) {
             if (english) " (rising — longer wait)" else " (растёт — ждать дольше)"
         } else ""
+        // Owner request 2026-12-01: right after a bolus or a meal «укол сейчас, ешь через…»
+        // is the wrong hint — the forecast with that insulin and food is the useful one.
+        val recentlyTreated = (bolusMinutesAgo != null && bolusMinutesAgo in 15 until NO_STACK_MINUTES) ||
+            (mealMinutesAgo != null && mealMinutesAgo < RECENT_MEAL_MINUTES)
+        if (recentlyTreated && forecastMgDl.isNotEmpty()) {
+            val parts = forecastMgDl.toSortedMap().map { (min, mg) ->
+                val v = if (displayMmolL) num(mgDlToMmol(mg), english) else mg.roundToInt().toString()
+                if (english) "in ${min / 60} h ~$v" else "через ${min / 60} ч ~$v"
+            }.joinToString(", ")
+            return if (english) {
+                Advice(Kind.FORECAST, "Glucose ${fmt()}; with the recorded insulin and food the forecast is $parts")
+            } else {
+                Advice(Kind.FORECAST, "Глюкоза ${fmt()}; с учётом записанных уколов и еды прогноз $parts")
+            }
+        }
         return when {
             bolusMinutesAgo != null && bolusMinutesAgo < 15 -> {
                 // The 15-min minimum counts from the injection, so «remaining» may reach 0.
-                val waits = MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, lastBolusInsulin ?: bolusInsulin)
+                val waits = MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, lastBolusInsulin ?: bolusInsulin, carbPeakMinutes)
                     .mapValues { (_, w) -> (w - bolusMinutesAgo.toInt()).coerceAtLeast(0) }
                 mealAdvice(if (english) "Bolus done — eat in:" else "Укол сделан — ешь через:", waits, english)
             }
             else -> mealAdvice(
                 if (english) "Glucose ${fmt()} — bolus now, eat in:$fallNote$riseNote" else "Глюкоза ${fmt()} — укол сейчас, ешь через:$fallNote$riseNote",
-                MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, bolusInsulin),
+                MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, bolusInsulin, carbPeakMinutes),
                 english,
             )
+        }
+    }
+
+    /** Margin above the range before a settled-high prediction speaks up while glucose is still in range. */
+    private const val SETTLED_MARGIN_MG_DL = 18.0
+
+    /** The prediction's verdict as advice; null = nothing to say, the other systems go on. */
+    private fun predictionAdvice(
+        d: CorrectionAdvisor.Decision,
+        glucoseMgDl: Double,
+        targetHigh: Double,
+        bolusMinutesAgo: Long?,
+        iobUnits: Double?,
+        waitNote: String?,
+        displayMmolL: Boolean,
+        english: Boolean,
+        sensorCheck: SensorAgreement.Check?,
+    ): Advice? {
+        fun v(mgDl: Double): String =
+            if (displayMmolL) num(mgDlToMmol(mgDl), english) else mgDl.roundToInt().toString()
+        fun u(units: Double): String =
+            if (units == units.toInt().toDouble()) "${units.toInt()}" else num(units, english)
+        val now = v(glucoseMgDl)
+        val onBoard = iobUnits?.takeIf { it >= 0.1 }?.let { if (english) " with ≈${u(it)} U on board" else " с учётом ≈${u(it)} ЕД на борту" }.orEmpty()
+        val high = glucoseMgDl > targetHigh
+        return when (d) {
+            is CorrectionAdvisor.Decision.LowAhead -> if (english) {
+                Advice(Kind.TREAT_LOW, "Glucose $now, but the forecast drops to ${v(d.minMgDl)} in ~${d.inMinutes} min — don't add insulin. If it keeps falling: ~${d.carbsGrams} g of fast carbs ${carbEquivalents(d.carbsGrams, true)}")
+            } else {
+                Advice(Kind.TREAT_LOW, "Глюкоза $now, но по прогнозу через ~${d.inMinutes} мин опустится до ${v(d.minMgDl)} — инсулин не добавляй. Если продолжит падать: ~${d.carbsGrams} г быстрых углеводов ${carbEquivalents(d.carbsGrams, false)}")
+            }
+            is CorrectionAdvisor.Decision.Enough -> if (!high) null else if (english) {
+                Advice(Kind.NO_STACKING, "Glucose $now, the forecast$onBoard settles at ~${v(d.settledMgDl)}. Wait${waitNote ?: ""}, don't add more insulin")
+            } else {
+                Advice(Kind.NO_STACKING, "Глюкоза $now, по прогнозу$onBoard опустится до ~${v(d.settledMgDl)}. Подожди${waitNote ?: ""}, не добавляй")
+            }
+            is CorrectionAdvisor.Decision.Add -> when {
+                !high && d.settledMgDl < targetHigh + SETTLED_MARGIN_MG_DL -> null
+                // The dose would be counted from a sensor that reads high: check first.
+                sensorCheck?.sensorReadsHigh == true -> {
+                    val pct = (sensorCheck.relative * 100).roundToInt()
+                    if (english) {
+                        Advice(Kind.NO_STACKING, "The forecast stays at ~${v(d.settledMgDl)}, but the sensor read $pct% above your last meter check — confirm with a finger-stick before adding insulin")
+                    } else {
+                        Advice(Kind.NO_STACKING, "По прогнозу останется ~${v(d.settledMgDl)}, но сенсор показывал на $pct % выше последнего замера глюкометром — проверь пальцем, прежде чем доколоть")
+                    }
+                }
+                // System 06 stays: no redose before the last correction has peaked.
+                bolusMinutesAgo != null && bolusMinutesAgo < 90 -> if (english) {
+                    Advice(Kind.NO_STACKING, "Bolus $bolusMinutesAgo min ago — wait for its peak (60–90 min). The forecast still settles at ~${v(d.settledMgDl)}: then about ${u(d.units)} U will be needed")
+                } else {
+                    Advice(Kind.NO_STACKING, "Укол был $bolusMinutesAgo мин назад — дождись пика (60–90 мин). По прогнозу всё равно останется ~${v(d.settledMgDl)}: тогда понадобится ≈${u(d.units)} ЕД")
+                }
+                else -> if (english) {
+                    Advice(Kind.CORRECT, "Glucose $now, the forecast$onBoard stays at ~${v(d.settledMgDl)} — you can add ≈${u(d.units)} U (→ ~${v(d.settledWithMgDl)})")
+                } else {
+                    Advice(Kind.CORRECT, "Глюкоза $now, по прогнозу$onBoard останется ~${v(d.settledMgDl)} — можно доколоть ≈${u(d.units)} ЕД (→ ~${v(d.settledWithMgDl)})")
+                }
+            }
+            is CorrectionAdvisor.Decision.WaitHigh -> if (!high) null else if (english) {
+                Advice(Kind.NO_STACKING, "Glucose $now, the forecast settles at ~${v(d.settledMgDl)}, but extra insulin now risks a low on the way. Wait and recheck in 30–60 min")
+            } else {
+                Advice(Kind.NO_STACKING, "Глюкоза $now, по прогнозу останется ~${v(d.settledMgDl)}, но доколоть сейчас — риск гипо по пути. Подожди и перепроверь через 30–60 мин")
+            }
         }
     }
 

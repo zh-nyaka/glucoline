@@ -46,7 +46,9 @@ class InsulinSensitivityEstimatorTest {
         )
         assertEquals(1, r.events.size)
         assertEquals((200.0 - 120.0) / 2.0, r.events[0].isfMgDl!!, 1e-9)
-        assertEquals(40.0, r.medianIsfMgDl!!, 1e-9)
+        assertEquals(40.0, r.rawMedianIsfMgDl!!, 1e-9)
+        // One event is not enough to dose with.
+        assertNull(r.medianIsfMgDl)
     }
 
     @Test
@@ -77,17 +79,21 @@ class InsulinSensitivityEstimatorTest {
     @Test
     fun `tiny drop is unusable and median works over several events`() {
         val now = t0.plusSeconds(40 * 3600)
-        // Two usable corrections 10h apart: drops 60/2=30 and 90/3=30 → median 30.
-        val doses = listOf(bolus(0, 2.0), bolus(600, 3.0), bolus(1200, 1.0))
+        // Three usable corrections 10h apart: 60/2, 90/3, 70/2 = 30, 30, 35 → median 30.
+        val doses = listOf(bolus(0, 2.0), bolus(600, 3.0), bolus(1200, 1.0), bolus(1800, 2.0))
         val glucose = listOf(
             glucose(0, 180.0), glucose(240, 120.0), // 60/2
             glucose(600, 190.0), glucose(840, 100.0), // 90/3
             glucose(1200, 150.0), glucose(1440, 145.0), // drop 5 → unusable
+            glucose(1800, 200.0), glucose(2040, 130.0), // 70/2
         )
-        val r = InsulinSensitivityEstimator.estimate(doses, emptyList(), glucose, now)
-        assertEquals(3, r.events.size)
+        val r = InsulinSensitivityEstimator.estimate(doses, emptyList(), glucose, t0.plusSeconds(50 * 3600))
+        assertEquals(4, r.events.size)
         assertNull(r.events[2].isfMgDl)
-        assertEquals(30.0, r.medianIsfMgDl!!, 1e-9)
+        assertEquals(3, r.usableCount)
+        assertEquals(30.0, r.rawMedianIsfMgDl!!, 1e-9)
+        // Only 8 U over these days: the 1800 rule says ~450 mg/dL/U, so 30 is lifted to half of it.
+        assertEquals(r.reference1800!! * InsulinSensitivityEstimator.MIN_OF_1800, r.medianIsfMgDl!!, 1e-9)
     }
 
     @Test

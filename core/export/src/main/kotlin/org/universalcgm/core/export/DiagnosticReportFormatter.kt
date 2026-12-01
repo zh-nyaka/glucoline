@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Plain-text diagnostic report for bug reports. Events never contain raw identifiers; with
  * [includePseudonyms] = false even per-install pseudonyms are replaced with "[redacted]".
- * No glucose values are included.
+ * No glucose values are included — [dataSummary] carries counts only ([org.universalcgm.core.model.DataSufficiency]).
  */
 object DiagnosticReportFormatter {
     const val FORMAT_VERSION = "1"
@@ -18,6 +18,8 @@ object DiagnosticReportFormatter {
         appVersion: String,
         androidSdk: Int,
         includePseudonyms: Boolean,
+        /** «key: value» lines on how much data the analyses have (owner 2026-12-01). */
+        dataSummary: List<String> = emptyList(),
     ): String = buildString {
         appendLine("GlucoLine — diagnostic report")
         appendLine("format: $FORMAT_VERSION")
@@ -25,6 +27,7 @@ object DiagnosticReportFormatter {
         appendLine("app_version: ${sanitize(appVersion)}")
         appendLine("android_sdk: $androidSdk")
         appendLine("pseudonyms: ${if (includePseudonyms) "included" else "redacted"}")
+        dataSummary.forEach { appendLine(sanitize(it)) }
         appendLine("events: ${events.size}")
         appendLine("---")
         for (e in events.sortedBy { it.at }) {

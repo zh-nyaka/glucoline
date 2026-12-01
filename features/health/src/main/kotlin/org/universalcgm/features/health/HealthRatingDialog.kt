@@ -4,24 +4,36 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.HealthMetric
 import org.universalcgm.core.model.parseDecimal
+import org.universalcgm.core.ui.DatePickerHost
 import org.universalcgm.core.ui.DialogTitle
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /**
  * The metric rating dialog: stars + value + note, and the auto-star thresholds per
@@ -30,13 +42,17 @@ import org.universalcgm.core.ui.DialogTitle
 @Composable
 internal fun RatingDialog(
     metric: HealthMetric,
-    onSave: (Int, Double?, String?) -> Unit,
+    /** score, value, unit, and when it was measured (null = now). */
+    onSave: (Int, Double?, String?, java.time.Instant?) -> Unit,
     onDismiss: () -> Unit,
     english: Boolean,
 ) {
     var score by remember { mutableFloatStateOf(5f) }
     var valueText by remember { mutableStateOf("") }
     var starsTouched by remember { mutableStateOf(false) }
+    // When the value was measured (owner 2026-12-01): a lab result can be entered later.
+    var date by remember { mutableStateOf(LocalDate.now()) }
+    var pickDate by remember { mutableStateOf(false) }
     val name = if (english) metric.nameEn else metric.name
 
     val numericValue = valueText.parseDecimal()
@@ -54,22 +70,39 @@ internal fun RatingDialog(
                     OutlinedTextField(
                         value = valueText,
                         onValueChange = { valueText = it; starsTouched = false },
-                        label = { Text(if (english) "Value" else "Значение") },
+                        label = { Text(if (english) "Value" else "Значение", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        (if (english) "Date: " else "Дата: ") +
+                            date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                    )
+                }
+                // Tap a star to set the score (owner report 2026-12-01: the stars could not be set by hand);
+                // a hand-set score is kept even when the lab value would suggest another.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(10) { i ->
                         Text(
                             if (i < score.toInt()) "★" else "☆",
                             style = MaterialTheme.typography.headlineMedium,
                             color = if (i < score.toInt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.weight(1f).let { m ->
-                                m.then(Modifier.padding(0.dp))
-                            },
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .selectable(
+                                    selected = score.toInt() == i + 1,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        score = (i + 1).toFloat()
+                                        starsTouched = true
+                                    },
+                                )
+                                .semantics { contentDescription = if (english) "${i + 1} of 10" else "${i + 1} из 10" },
                         )
                     }
                 }
@@ -77,10 +110,15 @@ internal fun RatingDialog(
         },
         confirmButton = {
             Button(onClick = {
-                onSave(score.toInt(), numericValue, null)
+                // Today = the exact moment; an earlier day = its noon (the order inside a day is unknown).
+                val at = if (date == LocalDate.now()) null else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
+                onSave(score.toInt(), numericValue, null, at)
             }) { Text(if (english) "Save" else "Сохранить") }
         },
     )
+    if (pickDate) {
+        DatePickerHost(initial = date) { d -> date = d; pickDate = false }
+    }
 }
 
 @Composable

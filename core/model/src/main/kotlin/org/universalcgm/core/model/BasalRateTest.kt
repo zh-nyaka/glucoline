@@ -119,7 +119,7 @@ object BasalRateTest {
         english: Boolean = false,
     ): Result {
         val sorted = glucose
-            .filter { it.sourceType == MeasurementSource.CGM && it.qualityStatus != QualityStatus.INVALID }
+            .filter { it.sourceType == MeasurementSource.CGM && it.usableForAnalysis }
             .filter { it.measuredAt >= startedAt && it.measuredAt <= endedAt }
             .sortedBy { it.measuredAt }
         if (sorted.isEmpty()) {

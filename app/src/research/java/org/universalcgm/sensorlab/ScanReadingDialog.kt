@@ -1,5 +1,6 @@
 package org.universalcgm.sensorlab
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,12 @@ internal fun ScanReadingDialog(
     nfcError: String?,
     scanning: Boolean,
     onDismiss: () -> Unit,
+    /**
+     * The finger-stick value just used to calibrate — saved as a meter reading too (owner
+     * report 2026-12-01: «возле часов правильно, над графиком нет»: the calibration reached
+     * the driver, but the dashboard never saw the meter value).
+     */
+    onMeterValue: (Double) -> Unit = {},
 ) {
     var calibrationInput by remember { mutableStateOf("") }
     var calibrationError by remember { mutableStateOf(false) }
@@ -124,7 +131,7 @@ internal fun ScanReadingDialog(
                         calibrationInput = it
                         calibrationError = false
                     },
-                    label = { Text(stringResource(R.string.ble_calibration_value, unitName)) },
+                    label = { Text(stringResource(R.string.ble_calibration_value, unitName), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     isError = calibrationError,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,
@@ -145,6 +152,7 @@ internal fun ScanReadingDialog(
                                         meterMgDl = parsed.mgDl,
                                         sensorMinute = status.sensorMinute,
                                     )
+                                    onMeterValue(parsed.mgDl)
                                     calibrationInput = ""
                                 }
                             }

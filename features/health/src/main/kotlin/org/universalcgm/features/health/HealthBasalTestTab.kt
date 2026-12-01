@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +11,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,7 +21,11 @@ import org.universalcgm.core.database.currentLanguage
 import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.model.GlucoseUnit
 
-/** The «Базальный тест» tab (mySugr method): preconditions, live timer, analysis. */
+/**
+ * The «Базал» tab of the calculator (moved from Здоровье, owner request 2026-12-01): the
+ * basal judged from ordinary days, then the planned test (mySugr method). No own scroll —
+ * the calculator page scrolls.
+ */
 
 @Composable
 internal fun BasalTestTab(viewModel: HealthViewModel) {
@@ -31,10 +34,15 @@ internal fun BasalTestTab(viewModel: HealthViewModel) {
     val running = viewModel.basalTestStart != null
     var result by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
 
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val basal by viewModel.basalView.collectAsStateWithLifecycle()
+        basal?.let { BasalDriftCard(it.drift, it.suggestion, it.dawn, english) }
+            ?: Text(
+                if (english) "Analysing your records…" else "Считаю по вашим данным…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
         Text(if (english) "Basal rate test" else "Тест базальной дозы", style = MaterialTheme.typography.titleMedium)
 
         if (!running && result == null) {

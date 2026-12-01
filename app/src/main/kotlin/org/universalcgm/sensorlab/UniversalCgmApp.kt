@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
+import org.universalcgm.core.database.snapshotBlocking
 import org.universalcgm.core.ui.DisclaimerCard
 import org.universalcgm.core.ui.uniformLabelSize
 import org.universalcgm.features.dashboard.DashboardScreen
@@ -110,6 +112,14 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
             }
         },
     ) { padding ->
+        // A plan reminder asked for a screen (owner 2026-12-01): go there once.
+        val pendingRoute by container.pendingRoute.collectAsState()
+        LaunchedEffect(pendingRoute) {
+            pendingRoute?.let { route ->
+                nav.navigate(route) { launchSingleTop = true }
+                container.pendingRoute.value = null
+            }
+        }
         NavHost(nav, startDestination = Destination.DASHBOARD.route, modifier = Modifier.padding(padding)) {
             composable(Destination.DASHBOARD.route) {
                 DashboardScreen(
@@ -125,6 +135,8 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             insulinSelection = container.insulinSelection,
                             workouts = container.workouts,
                             englishAdvice = container.language.language() == "en",
+                            coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
+                            myFoods = container.myFoods,
                         )
                     },
                     rowCard = { FlavorBle.DashboardScanCard(container) },
@@ -142,8 +154,10 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             insulinDoses = container.insulinDoses,
                             carbMeals = container.carbMeals,
                             workouts = container.workouts,
+                            chosenInsulins = { container.insulinSelection.bolusId() to container.insulinSelection.basalId() },
                         )
                     },
+                    defaultBolusId = { container.insulinSelection.bolusId() },
                 )
             }
             composable(Destination.CALCULATOR.route) {
@@ -158,22 +172,29 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             cycleStore = org.universalcgm.core.database.CycleStore(container.appContext),
                             insulinSelection = container.insulinSelection,
                             coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
+                            workoutRepo = container.workouts,
+                            planStore = container.activePlans,
+                            reminders = container.planReminders,
                         )
                     },
+                    viewModel {
+                        org.universalcgm.features.health.MyFoodViewModel(
+                            foodRepo = container.myFoods,
+                            mealRepo = container.carbMeals,
+                            doseRepo = container.insulinDoses,
+                            measureRepo = container.measurements,
+                            coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
+                            clock = container.clock,
+                            workoutRepo = container.workouts,
+                        )
+                    },
+                    // The «Базал» tab (owner request 2026-12-01: moved here from Здоровье).
+                    basalViewModel = viewModel { healthViewModel(container) },
                 )
             }
             composable(Destination.HEALTH.route) {
                 org.universalcgm.features.health.HealthScreen(
-                    viewModel {
-                        org.universalcgm.features.health.HealthViewModel(
-                            healthRepo = container.healthEntries,
-                            clock = container.clock,
-                            doseRepo = container.insulinDoses,
-                            mealRepo = container.carbMeals,
-                            measureRepo = container.measurements,
-                            ketoneRepo = container.ketones,
-                        )
-                    },
+                    viewModel { healthViewModel(container) },
                 )
             }
             composable(Destination.SETTINGS.route) {
@@ -189,6 +210,9 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                                 if (container.language.language() == "en") java.util.Locale.ENGLISH
                                 else java.util.Locale("ru")
                             },
+                            doseRepo = container.insulinDoses,
+                            mealRepo = container.carbMeals,
+                            workoutRepo = container.workouts,
                         )
                     },
                     appVersion = appVersion,
@@ -206,6 +230,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                                 documents = container.documents,
                                 appVersion = appVersion,
                                 sdkInt = Build.VERSION.SDK_INT,
+                                dataSummary = { diagnosticDataSummary(container) },
                             )
                         }
                         DevicesContent(
@@ -240,3 +265,32 @@ private fun Onboarding(onAccept: () -> Unit) {
         }
     }
 }
+
+/**
+ * The diagnostic report's «how much data» lines (owner request 2026-12-01): reads the
+ * diary once (1 s budget per table, like the Здоровье page) and counts.
+ */
+private fun diagnosticDataSummary(container: AppContainer): List<String> {
+    fun <T> read(flow: kotlinx.coroutines.flow.Flow<List<T>>): List<T> = flow.snapshotBlocking(1_000L)
+    val report = org.universalcgm.core.model.DataSufficiency.summarize(
+        cgm = read(container.measurements.observeAll()),
+        meals = read(container.carbMeals.observeAll()),
+        doses = read(container.insulinDoses.observeAll()),
+        workouts = read(container.workouts.observeAll()),
+        zone = java.time.ZoneId.systemDefault(),
+        now = container.clock.instant(),
+    )
+    return org.universalcgm.core.model.DataSufficiency.lines(report)
+}
+
+/** Здоровье and the calculator's «Базал» tab read the same records. */
+private fun healthViewModel(container: AppContainer) = org.universalcgm.features.health.HealthViewModel(
+    healthRepo = container.healthEntries,
+    clock = container.clock,
+    doseRepo = container.insulinDoses,
+    mealRepo = container.carbMeals,
+    measureRepo = container.measurements,
+    ketoneRepo = container.ketones,
+    workoutRepo = container.workouts,
+    coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
+)

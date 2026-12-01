@@ -5,7 +5,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.universalcgm.core.model.CarbCurve
+import org.universalcgm.core.model.CarbEvent
+import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.CorrectionAdvisor
+import org.universalcgm.core.model.InsulinCatalog
 import org.universalcgm.core.model.InsulinDose
+import org.universalcgm.core.model.InsulinEvent
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -14,6 +20,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -34,20 +41,48 @@ class CalculatorStateTest {
 
     private val est = CalculatorEstimates(isfMgDl = 40.0, carbRatio = 10.0)
 
+    private val aspart = InsulinCatalog.byId("aspart")!!
+
     @Test
-    fun correctionGoesToTargetMinusInsulinOnBoard() {
-        // 200 → target 125 (70..180 midpoint) = 75 mg/dL ÷ 40 = 1.875 → 2.0 U; − 1 U on board → 1.0 U
-        val now = CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2, iobUnits = 1.0)
-        val c = state.correction(now, est)!!
+    fun correctionGoesToTargetByTheForecast() {
+        // 200 → target 125 (70..180 midpoint) = 75 mg/dL ÷ 40 = 1.875: the formula rounds to
+        // 2.0 U, the forecast rounds DOWN to a safe 1.5 U.
+        val c = state.correction(CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2), est)!!
         assertTrue(c.automatic)
         assertEquals(2.0, c.rawUnits, 1e-9)
-        assertEquals(1.0, c.units, 1e-9)
+        assertIs<CorrectionAdvisor.Decision.Add>(c.forecast)
+        assertEquals(1.5, c.units, 1e-9)
     }
 
     @Test
     fun enoughInsulinOnBoardMeansZero() {
-        val c = state.correction(CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2, iobUnits = 3.0), est)!!
+        val now = CalculatorNow(
+            glucoseMgDl = 200.0, glucoseAgeMinutes = 2, iobUnits = 2.0,
+            recentInsulin = listOf(InsulinEvent(-30.0, 2.0, aspart)),
+        )
+        val c = state.correction(now, est)!!
+        assertIs<CorrectionAdvisor.Decision.Enough>(c.forecast)
         assertEquals(0.0, c.units, 1e-9)
+    }
+
+    @Test
+    fun aMealStillAbsorbingRaisesTheCorrection() {
+        val now = CalculatorNow(
+            glucoseMgDl = 150.0, glucoseAgeMinutes = 2,
+            recentCarbs = listOf(CarbEvent(-30.0, 30.0, CarbCurve.of(CarbKind.MEDIUM))),
+        )
+        // In range now, but 30 g with no bolus will push it far above the target.
+        val c = state.correction(now, est)!!
+        assertTrue(c.units >= 2.5, "units=${c.units}")
+    }
+
+    @Test
+    fun aTypedDropKeepsThePlainFormula() {
+        state.dropText = "2"
+        val c = state.correction(CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2, iobUnits = 0.5), est)!!
+        assertNull(c.forecast)
+        // 2 mmol/L = 36 mg/dL ÷ 40 = 0.9 → 1.0 U; − 0.5 on board → 0.5 U.
+        assertEquals(0.5, c.units, 1e-9)
     }
 
     @Test
@@ -56,11 +91,46 @@ class CalculatorStateTest {
     }
 
     @Test
-    fun foodDoseUsesTheSelectedSpeedAndNeverLessThan15Min() {
+    fun mealPlanKeepsTheTotalAndNeverEatsSoonerThan15Min() {
         state.carbsText = "50"
-        val r = state.foodDose(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 1), est, english = false)!!
-        assertEquals(5.0, r.units, 1e-9)
-        assertTrue(r.waitMinutes >= 15)
+        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 1, targetMgDl = 110.0), est, null)!!
+        assertEquals(5.0, plan.totalUnits, 1e-9)
+        val strategy = plan.strategy!!
+        assertEquals(5.0, strategy.plan.totalUnits, 1e-9)
+        assertTrue(strategy.plan.mealOffsetMinutes >= 15)
+    }
+
+    @Test
+    fun theWaitStaysWithTheDashboardRule() {
+        // Owner report 2026-12-01: at 5.4 mmol/L with fast carbs the calculator said 45 min
+        // while the dashboard rule said 15. Now it starts from the rule and adds ≤ 10 min.
+        state.carbsText = "30"
+        state.carbKind = CarbKind.FAST
+        val now = CalculatorNow(glucoseMgDl = 97.0, glucoseAgeMinutes = 1, trendMgDlPerMin = 0.0)
+        val plan = state.mealPlan(now, est, null)!!
+        val rule = org.universalcgm.core.model.MealTiming.waitMinutes(97.0, 0.0, null, CarbKind.FAST)
+        assertEquals(rule, plan.fallbackWaitMinutes)
+        val wait = plan.strategy!!.plan.mealOffsetMinutes
+        assertTrue(wait in rule..rule + MealPlanning.WAIT_REFINE_MIN, "wait=$wait rule=$rule")
+    }
+
+    @Test
+    fun withoutFreshGlucoseThereIsNoStrategyButStillADose() {
+        state.carbsText = "50"
+        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 40), est, null)!!
+        assertNull(plan.strategy)
+        assertEquals(5.0, plan.totalUnits, 1e-9)
+        assertTrue(plan.fallbackWaitMinutes >= 15)
+    }
+
+    @Test
+    fun highGlucoseBandFactorStrengthensTheCorrection() {
+        // 300 → 125 at ISF 40 = 4.4 U; with ×0.5 above 14 mmol/L (252) the top 48 mg/dL cost double.
+        val plain = state.correction(CalculatorNow(glucoseMgDl = 300.0, glucoseAgeMinutes = 1), est)!!
+        state.editBand(3, "0,5")
+        val banded = state.correction(CalculatorNow(glucoseMgDl = 300.0, glucoseAgeMinutes = 1), est)!!
+        assertEquals(4.0, plain.units, 1e-9) // 4.375 → down to 4.0
+        assertEquals(5.5, banded.units, 1e-9) // 48/20 + 127/40 = 2.4 + 3.175 = 5.575 → 5.5
     }
 
     @Test

@@ -66,6 +66,7 @@ fun SettingsScreen(
         viewModel.messages.collect { m ->
             val text = when (m) {
                 is SettingsMessage.Exported -> context.getString(R.string.export_done, m.count)
+                is SettingsMessage.RecordsExported -> context.getString(R.string.export_records_done, m.count)
                 SettingsMessage.ExportFailed -> context.getString(R.string.export_failed)
                 SettingsMessage.PseudonymsRotated -> context.getString(R.string.privacy_rotated)
                 SettingsMessage.AllDeleted -> context.getString(R.string.privacy_deleted)
@@ -75,6 +76,9 @@ fun SettingsScreen(
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let { viewModel.export(it.toString()) }
+    }
+    val recordsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri?.let { viewModel.exportRecords(it.toString()) }
     }
 
     // Owner request 2026-11-30: four tabs, each about ONE thing — diabetes (units, target,
@@ -164,7 +168,12 @@ fun SettingsScreen(
                     HorizontalDivider()
 
                     Section(stringResource(R.string.export_title))
-                    ExportSection(state, viewModel) { exportLauncher.launch(viewModel.suggestedFileName()) }
+                    ExportSection(
+                        state,
+                        viewModel,
+                        onExport = { exportLauncher.launch(viewModel.suggestedFileName()) },
+                        onExportRecords = { recordsLauncher.launch(viewModel.suggestedRecordsFileName()) },
+                    )
                     HorizontalDivider()
 
                     Section(stringResource(R.string.privacy_title))

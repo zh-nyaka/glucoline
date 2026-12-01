@@ -58,8 +58,26 @@ class AppContainer(app: Application) {
     val carbMeals: CarbMealRepository = createCarbMealRepository(app)
     val insulinSelection = InsulinSelectionStore(app)
 
+    /** «Моя еда» — habitual dishes measured by their meals (owner request 2026-11-30). */
+    val myFoods: org.universalcgm.core.database.MyFoodRepository =
+        org.universalcgm.core.database.createMyFoodRepository(app)
+
     /** In-app language: ru / en (owner request 2026-11-26). */
     val language = org.universalcgm.core.database.LanguageStore(app)
+
+    /** The dish plan being carried out and its reminders (owner request 2026-12-01). */
+    val activePlans = org.universalcgm.core.database.ActivePlanStore(app)
+    val planReminders = PlanReminderScheduler(app)
+
+    /** A screen to open, set by MainActivity from a reminder tap; the nav host consumes it. */
+    val pendingRoute = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    init {
+        // AlarmManager forgets its alarms on a reboot: re-arm what the stored plan still has ahead.
+        activePlans.load()?.takeUnless { it.finished(clock.instant()) }?.let {
+            org.universalcgm.features.health.MealPlanRunner.scheduleAll(it, planReminders, language.language() == "en", clock.instant())
+        }
+    }
 
     /** The workout history for the chart bands + advice engine (owner request 2026-11-28). */
     val workouts: org.universalcgm.core.database.WorkoutRepository =

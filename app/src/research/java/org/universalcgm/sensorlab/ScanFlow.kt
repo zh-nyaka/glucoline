@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.drivers.libre2ble.NfcScanOutcome
+import kotlinx.coroutines.launch
 
 /**
  * The «Сканировать датчик» flow used by the dashboard card (owner redesign 2026-11-26):
@@ -221,6 +222,26 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
             nfcError = scanArming.error,
             scanning = scanArming.pending,
             onDismiss = { showReading = false },
+            // The meter value is the truth: stored like a Журнал finger-stick, so the dashboard
+            // shows it at once and the history is recalibrated onto it. Not via onMeterSaved —
+            // the pair was just added above, a second one would duplicate it.
+            onMeterValue = { mgDl ->
+                val now = container.clock.instant()
+                container.appScope.launch {
+                    container.measurements.save(
+                        org.universalcgm.core.model.Measurement(
+                            id = java.util.UUID.randomUUID(),
+                            measuredAt = now,
+                            measuredAtOffset = java.time.ZoneId.systemDefault().rules.getOffset(now),
+                            receivedAt = now,
+                            valueMgDl = mgDl,
+                            sourceType = org.universalcgm.core.model.MeasurementSource.MANUAL_METER,
+                            sourceDriverId = org.universalcgm.core.model.Measurement.MANUAL_DRIVER_ID,
+                            qualityStatus = org.universalcgm.core.model.QualityStatus.UNVERIFIED,
+                        ),
+                    )
+                }
+            },
         )
     }
 }

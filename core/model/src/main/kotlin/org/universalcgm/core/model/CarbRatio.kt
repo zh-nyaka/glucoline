@@ -19,7 +19,7 @@ object InsulinSensitivityEstimator {
         val dose: InsulinDose,
         val glucoseStartMgDl: Double,
         val glucoseEndMgDl: Double,
-        /** BG drop over the action window, mg/dL (start − end). */
+        /** The insulin's drop over the action window, mg/dL: start − end, + the basal drift. */
         val dropMgDl: Double,
         /** This event's ISF, mg/dL per unit (null when unusable). */
         val isfMgDl: Double?,
@@ -27,13 +27,25 @@ object InsulinSensitivityEstimator {
 
     data class Result(
         val events: List<Event>,
-        /** Median of the usable per-event sensitivities, mg/dL/U; null when none. */
+        /**
+         * The ISF fit for dosing, mg/dL/U: the median of the usable events once there are
+         * [MIN_EVENTS], kept within [MIN_OF_1800]..[MAX_OF_1800] × the 1800 rule; null
+         * before that (owner's data 2026-12-01: ONE correction gave 8.2 mmol/L per unit
+         * against the rule's 2.4, and a calculator on it would under-dose badly).
+         */
         val medianIsfMgDl: Double?,
         /** Mean total daily insulin over recorded days, units. */
         val tdd: Double,
         /** The 1800-rule reference, mg/dL/U (null when tdd == 0). */
         val reference1800: Double?,
+        /** The plain median of the usable events, however few — for display only. */
+        val rawMedianIsfMgDl: Double? = medianIsfMgDl,
+        val usableCount: Int = 0,
     )
+
+    const val MIN_EVENTS = 3
+    const val MIN_OF_1800 = 0.5
+    const val MAX_OF_1800 = 2.0
 
     private val CHECK_END = Duration.ofHours(4)
     private val GLUCOSE_TOLERANCE = Duration.ofMinutes(15)
@@ -47,9 +59,11 @@ object InsulinSensitivityEstimator {
         glucose: List<Measurement>,
         now: Instant,
         bolusKinds: Set<InsulinKind> = setOf(InsulinKind.RAPID, InsulinKind.SHORT),
+        /** The basal's own drift over the window is not the bolus's doing (owner 2026-12-01). */
+        drift: BasalDriftRate = BasalDriftRate.NONE,
     ): Result {
         val sortedGlucose = glucose
-            .filter { it.sourceType == MeasurementSource.CGM && it.qualityStatus != QualityStatus.INVALID }
+            .filter { it.sourceType == MeasurementSource.CGM && it.usableForAnalysis }
             .sortedBy { it.measuredAt }
         val boluses = doses.mapNotNull { d ->
             val p = InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
@@ -72,7 +86,8 @@ object InsulinSensitivityEstimator {
             val endAt = dose.injectedAt + CHECK_END
             if (endAt > now) return@mapIndexedNotNull null
             val end = nearestGlucose(sortedGlucose, endAt, GLUCOSE_END_TOLERANCE) ?: return@mapIndexedNotNull null
-            val drop = start.valueMgDl - end.valueMgDl
+            // A too-weak basal would have lifted glucose meanwhile: the insulin did more.
+            val drop = start.valueMgDl - end.valueMgDl + drift.accumulated(dose.injectedAt, endAt)
             // A tiny drop says "nothing happened" (basal covered it); a huge one is an
             // outlier (missed carbs earlier, exercise…). Small doses are too noisy.
             val usable = drop in 20.0..150.0 && dose.units >= 0.5
@@ -80,11 +95,17 @@ object InsulinSensitivityEstimator {
         }
         val values = events.mapNotNull { it.isfMgDl }.sorted()
         val tdd = CarbRatioEstimator.tdd(doses, now)
+        val reference = if (tdd > 0) 1800.0 / tdd else null
+        val raw = values.getOrNull(values.size / 2)
+        val trusted = raw?.takeIf { values.size >= MIN_EVENTS }
+            ?.let { m -> reference?.let { m.coerceIn(it * MIN_OF_1800, it * MAX_OF_1800) } ?: m }
         return Result(
             events = events,
-            medianIsfMgDl = values.getOrNull(values.size / 2),
+            medianIsfMgDl = trusted,
             tdd = tdd,
-            reference1800 = if (tdd > 0) 1800.0 / tdd else null,
+            reference1800 = reference,
+            rawMedianIsfMgDl = raw,
+            usableCount = values.size,
         )
     }
 
@@ -130,7 +151,7 @@ object CarbRatioEstimator {
         val glucoseStartMgDl: Double,
         /** Glucose ~4 h later, mg/dL. */
         val glucoseEndMgDl: Double,
-        /** ΔBG, mg/dL (end − start). */
+        /** The meal's ΔBG, mg/dL: end − start, − the basal drift. */
         val deltaMgDl: Double,
         /** This event's carb ratio, g/U (null when the correction leaves no usable bolus). */
         val carbRatio: Double?,
@@ -167,9 +188,11 @@ object CarbRatioEstimator {
         isfMgDl: Double,
         now: Instant,
         bolusKinds: Set<InsulinKind> = setOf(InsulinKind.RAPID, InsulinKind.SHORT),
+        /** The basal's own drift over the 4 h is not the meal's doing (owner 2026-12-01). */
+        drift: BasalDriftRate = BasalDriftRate.NONE,
     ): Result {
         val sortedGlucose = glucose
-            .filter { it.sourceType == MeasurementSource.CGM && it.qualityStatus != QualityStatus.INVALID }
+            .filter { it.sourceType == MeasurementSource.CGM && it.usableForAnalysis }
             .sortedBy { it.measuredAt }
         val boluses = doses.mapNotNull { d ->
             val p = InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
@@ -183,7 +206,7 @@ object CarbRatioEstimator {
             val start = nearestGlucose(sortedGlucose, meal.eatenAt, GLUCOSE_TOLERANCE) ?: return@mapNotNull null
             val end = nearestGlucose(sortedGlucose, meal.eatenAt + CHECK_END, GLUCOSE_TOLERANCE) ?: return@mapNotNull null
             if (end.measuredAt > now) return@mapNotNull null // not finished yet
-            val delta = end.valueMgDl - start.valueMgDl
+            val delta = end.valueMgDl - start.valueMgDl - drift.accumulated(meal.eatenAt, meal.eatenAt + CHECK_END)
             if (abs(delta) > 100.0) return@mapNotNull null // outlier: missed carbs or something else
             val corrected = bolus.units + delta / isfMgDl
             val ratio = if (corrected > 0.2) meal.carbsGrams / corrected else null

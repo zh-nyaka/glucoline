@@ -27,6 +27,13 @@
     <string name="error_note_long">Заметка длиннее %1$d символов</string>
 
     <string name="delete_title">Удалить измерение?</string>
+    <string name="delete_day_action">Удалить записи за\u00A0%1$s</string>
+    <string name="delete_day_title">Удалить записи за\u00A0%1$s?</string>
+    <string name="delete_day_body">Будет удалено то, что показано под этой датой: %1$s. Восстановить будет нельзя.</string>
+    <string name="delete_day_glucose">глюкоза: %1$d</string>
+    <string name="delete_day_insulin">уколы: %1$d</string>
+    <string name="delete_day_meals">еда: %1$d</string>
+    <string name="delete_day_workouts">тренировки: %1$d</string>
     <string name="delete_body">%1$s %2$s от %3$s будет удалено без возможности восстановления.</string>
 
     <!-- Data tabs + carb ratio (owner 2026-11-26) -->

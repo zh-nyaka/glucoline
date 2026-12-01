@@ -74,8 +74,26 @@ internal fun LatestValueCard(s: DashboardUiState) {
                 Text(time, style = MaterialTheme.typography.titleSmall)
             }
             SourceTag(m.sourceType, long = true)
+            // Owner request 2026-12-01: where it is heading with the recorded insulin and food.
+            forecastLine(s)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
+}
+
+/** «прогноз: через 1 ч ~6,8, через 2 ч ~7,4 ммоль/л» from [DashboardUiState.forecast]; null without one. */
+@Composable
+private fun forecastLine(s: DashboardUiState): String? {
+    if (s.forecast.isEmpty()) return null
+    val parts = listOf(60L, 120L).mapNotNull { min ->
+        s.forecast.firstOrNull { it.first == s.now.plusSeconds(min * 60) }?.let { min to it.second }
+    }.ifEmpty { return null }
+    val english = org.universalcgm.core.database.currentLanguage(androidx.compose.ui.platform.LocalContext.current) == "en"
+    val values = parts.joinToString(", ") { (min, mg) ->
+        (if (english) "in ${min / 60} h ~" else "через ${min / 60} ч ~") + GlucoseFormat.value(mg, s.unit)
+    }
+    return (if (english) "forecast: " else "прогноз: ") + values + " " + unitLabel(s.unit)
 }
 
 /** Calendar arrows + colored period chips: selected is marked by COLOR only, no checkmark. */

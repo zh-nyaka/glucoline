@@ -1,5 +1,6 @@
 package org.universalcgm.sensorlab
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,7 +62,7 @@ internal fun OttaiResearchSection(container: AppContainer) {
                 macInput = it
                 OttaiResearch.setMac(it)
             },
-            label = { Text(stringResource(R.string.ottai_mac_label)) },
+            label = { Text(stringResource(R.string.ottai_mac_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth(),

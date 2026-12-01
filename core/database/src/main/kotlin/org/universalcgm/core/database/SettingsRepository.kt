@@ -22,6 +22,11 @@ data class UserSettings(
     /** Target band for Time-in-Range, mg/dL (owner request 2026-11-26). */
     val targetLowMgDl: Double = 70.0,
     val targetHighMgDl: Double = 180.0,
+    /**
+     * The glucose the calculator aims at, mg/dL (owner request 2026-11-30: «целевой
+     * уровень глюкозы можно установить в настройках»). Null = the middle of the range.
+     */
+    val targetMgDl: Double? = null,
     /** Glucose chart plot height, dp (owner request 2026-11-28). 120–400. */
     val chartHeightDp: Int = 220,
     /**
@@ -38,6 +43,8 @@ interface SettingsRepository {
     suspend fun acceptDisclaimer()
     suspend fun setCsvDialect(name: String)
     suspend fun setTargetRange(lowMgDl: Double, highMgDl: Double)
+    /** Null = aim at the middle of the target range. */
+    suspend fun setTarget(mgDl: Double?) {}
     suspend fun setChartHeight(heightDp: Int)
     /** Null resets to the automatic Y-axis top. */
     suspend fun setChartTop(mgDl: Double?)
@@ -56,6 +63,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
             csvDialect = p[CSV_DIALECT],
             targetLowMgDl = p[TARGET_LOW] ?: 70.0,
             targetHighMgDl = p[TARGET_HIGH] ?: 180.0,
+            targetMgDl = p[TARGET],
             chartHeightDp = (p[CHART_HEIGHT] ?: 220).coerceIn(120, 400),
             chartTopMgDl = p[CHART_TOP]?.coerceIn(CHART_TOP_MIN_MGDL, CHART_TOP_MAX_MGDL),
         )
@@ -84,6 +92,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         }
     }
 
+    override suspend fun setTarget(mgDl: Double?) {
+        store.edit { if (mgDl == null) it.remove(TARGET) else it[TARGET] = mgDl }
+    }
+
     override suspend fun setChartHeight(heightDp: Int) {
         store.edit { it[CHART_HEIGHT] = heightDp.coerceIn(120, 400) }
     }
@@ -101,10 +113,15 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val CSV_DIALECT = stringPreferencesKey("csv_dialect")
         val TARGET_LOW = doublePreferencesKey("target_low_mgdl")
         val TARGET_HIGH = doublePreferencesKey("target_high_mgdl")
+        val TARGET = doublePreferencesKey("target_mgdl")
         val CHART_HEIGHT = intPreferencesKey("chart_height_dp")
         val CHART_TOP = doublePreferencesKey("chart_top_mgdl")
     }
 }
+
+/** The calculator's aim: the typed target kept inside the range, else the range middle. */
+val UserSettings.calculatorTargetMgDl: Double
+    get() = targetMgDl?.coerceIn(targetLowMgDl, targetHighMgDl) ?: (targetLowMgDl + targetHighMgDl) / 2
 
 /** Allowed range of [UserSettings.chartTopMgDl]: 8–30 mmol/L ≈ 144–540 mg/dL. */
 const val CHART_TOP_MIN_MGDL = 140.0

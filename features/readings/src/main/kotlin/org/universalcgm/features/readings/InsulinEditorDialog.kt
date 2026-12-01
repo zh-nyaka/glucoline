@@ -1,5 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.readings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,7 +68,7 @@ internal fun InsulinEditorDialog(
                 OutlinedTextField(
                     value = unitsText,
                     onValueChange = { unitsText = it; error = false },
-                    label = { Text(stringResource(R.string.insulin_units_label)) },
+                    label = { Text(stringResource(R.string.insulin_units_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     isError = error,
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium,

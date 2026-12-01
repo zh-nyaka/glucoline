@@ -1,4 +1,5 @@
 package org.universalcgm.features.settings
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -48,7 +49,12 @@ import org.universalcgm.core.model.parseDecimal
  * rows and the small shared composables.
  */
 @Composable
-internal fun ExportSection(state: SettingsUiState, viewModel: SettingsViewModel, onExport: () -> Unit) {
+internal fun ExportSection(
+    state: SettingsUiState,
+    viewModel: SettingsViewModel,
+    onExport: () -> Unit,
+    onExportRecords: () -> Unit = {},
+) {
     val fmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DateButton(stringResource(R.string.export_from, state.range.from.format(fmt)), state.range.from) { viewModel.setRange(from = it) }
@@ -64,6 +70,11 @@ internal fun ExportSection(state: SettingsUiState, viewModel: SettingsViewModel,
         else -> Text(stringResource(R.string.export_count, state.rangeCount), style = MaterialTheme.typography.bodyMedium)
     }
     Button(onClick = onExport, enabled = state.range.isValid && state.rangeCount > 0) { Text(stringResource(R.string.export_button)) }
+    // Owner request 2026-12-01: the diary too — with the glucose CSV it is the whole picture.
+    Text(stringResource(R.string.export_records_count, state.recordsCount), style = MaterialTheme.typography.bodyMedium)
+    Button(onClick = onExportRecords, enabled = state.range.isValid && state.recordsCount > 0) {
+        Text(stringResource(R.string.export_records_button))
+    }
     Text(stringResource(R.string.export_note), style = MaterialTheme.typography.bodySmall)
 }
 
@@ -117,12 +128,16 @@ internal fun TargetRangeSection(state: SettingsUiState, viewModel: SettingsViewM
     var highText by remember(state.settings.targetHighMgDl) {
         mutableStateOf(formatTarget(state.settings.targetHighMgDl, unit))
     }
+    // The calculator's aim (owner request 2026-11-30); blank = the middle of the range.
+    var targetText by remember(state.settings.targetMgDl) {
+        mutableStateOf(state.settings.targetMgDl?.let { formatTarget(it, unit) } ?: "")
+    }
     var error by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = lowText,
             onValueChange = { lowText = it; error = false },
-            label = { Text(stringResource(R.string.target_low_label, unitLabel(unit))) },
+            label = { Text(stringResource(R.string.target_low_label, unitLabel(unit)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             isError = error,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
@@ -131,13 +146,23 @@ internal fun TargetRangeSection(state: SettingsUiState, viewModel: SettingsViewM
         OutlinedTextField(
             value = highText,
             onValueChange = { highText = it; error = false },
-            label = { Text(stringResource(R.string.target_high_label, unitLabel(unit))) },
+            label = { Text(stringResource(R.string.target_high_label, unitLabel(unit)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             isError = error,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
     }
+    OutlinedTextField(
+        value = targetText,
+        onValueChange = { targetText = it; error = false },
+        label = { Text(stringResource(R.string.target_value_label, unitLabel(unit)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingText = { Text(stringResource(R.string.target_value_hint)) },
+        isError = error,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.fillMaxWidth(),
+    )
     if (error) {
         Text(stringResource(R.string.target_range_invalid), style = MaterialTheme.typography.bodySmall)
     }
@@ -150,11 +175,14 @@ internal fun TargetRangeSection(state: SettingsUiState, viewModel: SettingsViewM
         }
         val lowMg = unit.toMgDl(low)
         val highMg = unit.toMgDl(high)
-        if (lowMg !in 40.0..150.0 || highMg !in 120.0..400.0 || lowMg >= highMg) {
+        val targetMg = targetText.takeIf { it.isNotBlank() }?.let { t -> t.parseDecimal()?.let(unit::toMgDl) ?: Double.NaN }
+        if (lowMg !in 40.0..150.0 || highMg !in 120.0..400.0 || lowMg >= highMg ||
+            (targetMg != null && (targetMg.isNaN() || targetMg !in lowMg..highMg))
+        ) {
             error = true
             return@OutlinedButton
         }
-        viewModel.setTargetRange(lowMg, highMg)
+        viewModel.setTargetRange(lowMg, highMg, targetMg)
     }) {
         Text(stringResource(R.string.target_range_save))
     }

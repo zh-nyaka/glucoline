@@ -1,5 +1,6 @@
 package org.universalcgm.sensorlab
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.app.Activity
 import android.media.RingtoneManager
 import android.net.Uri
@@ -84,7 +85,7 @@ internal fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
         OutlinedTextField(
             value = lowText,
             onValueChange = { lowText = it; error = false },
-            label = { Text(stringResource(R.string.ble_alarm_low_threshold, unitName)) },
+            label = { Text(stringResource(R.string.ble_alarm_low_threshold, unitName), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             isError = error,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
@@ -93,7 +94,7 @@ internal fun AlarmSection(driver: Libre2BleDriver, unit: GlucoseUnit) {
         OutlinedTextField(
             value = highText,
             onValueChange = { highText = it; error = false },
-            label = { Text(stringResource(R.string.ble_alarm_high_threshold, unitName)) },
+            label = { Text(stringResource(R.string.ble_alarm_high_threshold, unitName), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             isError = error,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,

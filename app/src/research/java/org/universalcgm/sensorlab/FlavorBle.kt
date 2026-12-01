@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.universalcgm.drivers.libre2ble.Libre2BleDriver
 import org.universalcgm.drivers.libre2ble.NfcScanOutcome
 
@@ -45,20 +47,61 @@ object FlavorBle {
             s.sensorMinute?.let { org.universalcgm.core.model.SensorWear(Libre2BleDriver.WEAR_LIMIT_MINUTES - it.toLong()) }
         }
 
+    /** A meter value still waiting for a sensor frame to pair with (see [addMeterCalibration]). */
+    private var pendingCalibration: kotlinx.coroutines.Job? = null
+
     /**
      * Every newly saved finger-stick reading becomes a calibration pair (owner request
-     * 2026-11-26: "любое значение с глюкометра считать калибровкой") — bound to the
-     * sensor's CURRENT raw, and only when that raw is fresh (< 5 min); a stale stream
-     * would poison the fit, so such pairs are skipped silently.
+     * 2026-11-26: "любое значение с глюкометра считать калибровкой"), bound to the
+     * sensor's raw at that moment.
+     *
+     * With a fresh frame (< 5 min) the pair is made at once. Without one it used to be
+     * skipped SILENTLY — with the owner's frequent BLE drop-outs 7 of 8 meter values never
+     * calibrated (export 2026-12-01). Now it waits for the next frame, a stream packet or an
+     * NFC scan, for up to [PENDING_CALIBRATION_MIN] minutes; a newer meter value replaces a
+     * waiting one. Both the wait and its expiry are logged for the diagnostic report.
      */
     fun addMeterCalibration(container: AppContainer, meterMgDl: Double) {
         val driver = driver(container)
+        pendingCalibration?.cancel()
+        if (!driver.provisioned) {
+            logCalibration(container, "ble.calibration_skipped", meterMgDl, "not_provisioned")
+            return
+        }
+        val now = container.clock.instant()
         val status = driver.streamStatus.value
-        val raw = status.currentRawAdc ?: return
-        val lastFrame = status.lastFrameAt ?: return
-        val fresh = java.time.Duration.between(lastFrame, container.clock.instant()).toMinutes() < 5
-        if (!fresh || !driver.provisioned) return
-        driver.addCalibrationPair(rawAdc = raw, meterMgDl = meterMgDl, sensorMinute = status.sensorMinute)
+        val raw = status.currentRawAdc
+        val lastFrame = status.lastFrameAt
+        if (raw != null && lastFrame != null && java.time.Duration.between(lastFrame, now).toMinutes() < 5) {
+            driver.addCalibrationPair(rawAdc = raw, meterMgDl = meterMgDl, sensorMinute = status.sensorMinute)
+            return
+        }
+        logCalibration(container, "ble.calibration_pending", meterMgDl, "no_fresh_frame")
+        pendingCalibration = container.appScope.launch {
+            val next = kotlinx.coroutines.withTimeoutOrNull(PENDING_CALIBRATION_MIN * 60_000L) {
+                driver.streamStatus.first { s -> s.currentRawAdc != null && s.lastFrameAt?.isAfter(now) == true }
+            }
+            if (next != null) {
+                driver.addCalibrationPair(rawAdc = next.currentRawAdc!!, meterMgDl = meterMgDl, sensorMinute = next.sensorMinute)
+            } else {
+                logCalibration(container, "ble.calibration_expired", meterMgDl, "no_frame_in_${PENDING_CALIBRATION_MIN}_min")
+            }
+        }
+    }
+
+    private const val PENDING_CALIBRATION_MIN = 15L
+
+    private fun logCalibration(container: AppContainer, code: String, meterMgDl: Double, reason: String) {
+        container.diagnosticLog.record(
+            org.universalcgm.core.model.DiagnosticEvent(
+                at = container.clock.instant(),
+                category = org.universalcgm.core.model.DiagnosticCategory.BLE,
+                severity = if (code.endsWith("pending")) org.universalcgm.core.model.DiagnosticSeverity.INFO
+                else org.universalcgm.core.model.DiagnosticSeverity.WARNING,
+                code = code,
+                details = mapOf("meter_mgdl" to meterMgDl.toInt().toString(), "reason" to reason),
+            ),
+        )
     }
 
     /** Research-only «Сканировать датчик» card for the dashboard (owner request 2026-11-26). */

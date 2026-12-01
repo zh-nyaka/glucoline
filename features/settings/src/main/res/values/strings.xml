@@ -22,6 +22,9 @@
     <string name="export_failed">Не удалось сохранить файл</string>
     <string name="export_empty">За выбранный период нет измерений</string>
     <string name="export_range_invalid">Дата начала позже даты окончания</string>
+    <string name="export_records_count">Уколов, приёмов еды и\u00A0тренировок за\u00A0период: %1$d</string>
+    <string name="export_records_button">Экспортировать уколы, еду и\u00A0тренировки…</string>
+    <string name="export_records_done">Экспортировано записей: %1$d</string>
 
     <string name="privacy_title">Конфиденциальность</string>
     <string name="privacy_body">• Все данные хранятся только на этом телефоне, в закрытом хранилище приложения.\n• У приложения нет разрешения на доступ в интернет, нет аналитики и рекламы.\n• Резервное копирование данных приложения отключено.\n• UID меток NFC и адреса Bluetooth не сохраняются; вместо них используются псевдонимы, уникальные для этой установки.</string>
@@ -43,8 +46,10 @@
     <string name="target_range_title">Целевой диапазон</string>
     <string name="target_low_label">Низ, %1$s</string>
     <string name="target_high_label">Верх, %1$s</string>
-    <string name="target_range_invalid">Низ: 2,2–8,3 (40–150 мг/дл), верх: 6,7–22,2 (120–400 мг/дл), низ меньше верха</string>
-    <string name="target_range_save">Сохранить диапазон</string>
+    <string name="target_range_invalid">Низ: 2,2–8,3 (40–150 мг/дл), верх: 6,7–22,2 (120–400 мг/дл), низ меньше верха, цель — внутри диапазона</string>
+    <string name="target_value_label">Цель для калькулятора, %1$s</string>
+    <string name="target_value_hint">Пусто — середина диапазона. Калькулятор доводит глюкозу до этого значения.</string>
+    <string name="target_range_save">Сохранить</string>
 
     <!-- Chart height (owner request 2026-11-28) -->
     <string name="chart_height_title">Высота графика</string>

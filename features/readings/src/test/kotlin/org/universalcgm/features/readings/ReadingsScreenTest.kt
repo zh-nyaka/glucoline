@@ -1,6 +1,7 @@
 package org.universalcgm.features.readings
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -119,5 +120,25 @@ class ReadingsScreenTest {
         assertEquals(2, all.size)
         assertTrue(all.first() is JournalEntry.Insulin) // newest first
         assertEquals(2, Journal.entries(state, JournalFilter.GLUCOSE).size) // CGM lives here
+    }
+
+    @Test
+    fun deleteDayRemovesOnlyThatDaysRows() {
+        fun meter(at: String) = Measurement(
+            id = UUID.randomUUID(), measuredAt = Instant.parse(at), measuredAtOffset = null,
+            receivedAt = Instant.parse(at), valueMgDl = 110.0, sourceType = MeasurementSource.MANUAL_METER,
+            sourceDriverId = Measurement.MANUAL_DRIVER_ID, qualityStatus = org.universalcgm.core.model.QualityStatus.UNVERIFIED,
+        )
+        val today = meter("2026-11-24T08:00:00Z")
+        val yesterday1 = meter("2026-11-23T08:00:00Z")
+        val yesterday2 = meter("2026-11-23T15:00:00Z")
+        repo.data.value = listOf(today, yesterday1, yesterday2)
+        setUp()
+        // Newest day first: the second trash icon is 23 November's.
+        compose.onAllNodesWithContentDescription("Удалить записи за", substring = true)[1].performClick()
+        compose.onNodeWithText("глюкоза: 2", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Удалить").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(today.id), repo.data.value.map { it.id })
     }
 }
