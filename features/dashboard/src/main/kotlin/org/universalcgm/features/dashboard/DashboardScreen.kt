@@ -51,6 +51,7 @@ fun DashboardScreen(
     val insulinDialog = remember { androidx.compose.runtime.mutableStateOf<InsulinDialogRequest?>(null) }
     val carbDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
     val workoutDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val meterDialog = remember { androidx.compose.runtime.mutableStateOf(false) }
     val basalTestResult = remember { androidx.compose.runtime.mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
     ScreenScaffold(title = stringResource(R.string.dashboard_title)) { padding ->
         val s = state ?: return@ScreenScaffold
@@ -108,6 +109,16 @@ fun DashboardScreen(
             // Owner request 2026-11-28: which band color means which workout type.
             if (s.workouts.isNotEmpty()) {
                 WorkoutBandLegend()
+            }
+            // «+ Замер глюкометром» (owner request 2026-12-01): a finger-stick value right from here.
+            OutlinedButton(onClick = { meterDialog.value = true }, modifier = Modifier.fillMaxWidth()) {
+                ButtonDot(MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.meter_add_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
             // Insulin / carbs (owner 2026-11-26): basal LEFT, bolus RIGHT (owner request),
             // food on its OWN row below.
@@ -178,6 +189,16 @@ fun DashboardScreen(
         basalTestResult,
         state,
     )
+    if (meterDialog.value) {
+        MeterDialog(
+            unit = state?.unit ?: org.universalcgm.core.model.GlucoseUnit.MMOL_L,
+            onSave = { mgDl ->
+                viewModel.addMeterReading(mgDl)
+                meterDialog.value = false
+            },
+            onDismiss = { meterDialog.value = false },
+        )
+    }
 }
 
 /** The color marker inside an entry button: same color as that entry's chart curve. */

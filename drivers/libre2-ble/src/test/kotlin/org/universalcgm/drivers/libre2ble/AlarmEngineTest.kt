@@ -97,4 +97,19 @@ class AlarmEngineTest {
         val raised = engine.evaluate(60.0, at(1))
         assertIs<AlarmEngine.AlarmEvent.Raised>(raised)
     }
+
+    @Test
+    fun `a gate can hold repeats back but never a new excursion`() {
+        val engine = AlarmEngine(lowThresholdMgDl = 70.0, highThresholdMgDl = 180.0)
+        val t0 = java.time.Instant.parse("2026-12-01T06:00:00Z")
+        var allow = false
+        engine.refireGate = { _, _, _ -> allow }
+        kotlin.test.assertIs<AlarmEngine.AlarmEvent.Raised>(engine.evaluate(200.0, t0))
+        // 20 min later the repeat is due, but the gate holds it.
+        kotlin.test.assertNull(engine.evaluate(205.0, t0.plusSeconds(20 * 60)))
+        kotlin.test.assertNull(engine.evaluate(205.0, t0.plusSeconds(21 * 60)))
+        // A breakthrough: the gate opens and the very next value rings.
+        allow = true
+        kotlin.test.assertIs<AlarmEngine.AlarmEvent.Refired>(engine.evaluate(290.0, t0.plusSeconds(22 * 60)))
+    }
 }

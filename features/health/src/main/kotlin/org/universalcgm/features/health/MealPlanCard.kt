@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.BolusStrategy
 import org.universalcgm.core.model.CarbKind
 import org.universalcgm.core.model.InsulinCatalog
+import org.universalcgm.core.model.displayLabel
 import org.universalcgm.core.model.formatAmount
 import org.universalcgm.core.ui.GlucoseFormat
 import org.universalcgm.core.ui.TimeFormat
@@ -29,7 +30,14 @@ import java.time.Instant
  * range, how smooth it is, and what the dose was made of.
  */
 @Composable
-internal fun MealPlanCard(plan: MealPlan, now: CalculatorNow, kind: CarbKind, english: Boolean, insulinName: String?) {
+internal fun MealPlanCard(
+    plan: MealPlan,
+    now: CalculatorNow,
+    english: Boolean,
+    insulinName: String?,
+    /** «Начать»: record the first shot and the meal, remind about the rest; null = not offered. */
+    onStart: (() -> Unit)? = null,
+) {
     val u = if (english) "U" else "ЕД"
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -51,7 +59,7 @@ internal fun MealPlanCard(plan: MealPlan, now: CalculatorNow, kind: CarbKind, en
                         MaterialTheme.colorScheme.error,
                     )
                 }
-                ForecastChart(strategy, now, kind, english)
+                ForecastChart(strategy, now, plan.mainKind, english)
                 Note(forecastLine(strategy.plan.score, now, english))
                 if (strategy.plan !== strategy.singleShot) {
                     Note((if (english) "One shot instead: " else "Одним уколом: ") + forecastLine(strategy.singleShot.score, now, english))
@@ -59,7 +67,23 @@ internal fun MealPlanCard(plan: MealPlan, now: CalculatorNow, kind: CarbKind, en
             }
             Note(breakdown(plan, english, u))
             Note(coefficientLine(plan, now, english))
-            plan.dish?.let { Note(dishLine(it, english)) }
+            if (onStart != null && strategy != null) {
+                androidx.compose.material3.Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        (if (english) "Start: inject " else "Начать: укол ") +
+                            "${formatAmount(strategy.plan.shots.minByOrNull { it.offsetMinutes }?.units ?: 0.0)} $u " + (if (english) "now" else "сейчас"),
+                        maxLines = 1,
+                    )
+                }
+            }
+            partsLine(plan, english)?.let { Note(it) }
+            plan.fatProtein?.let { fp ->
+                Note(
+                    if (english) "Protein & fat: ≈${"%.0f".format(fp.hiddenCarbsGrams)} g of late carbs from ~1.5 h on — in the forecast and the strategy (FPU ${"%.1f".format(fp.fpu)})."
+                    else "Белки и жиры: ≈${"%.0f".format(fp.hiddenCarbsGrams)} г поздних углеводов примерно через 1,5 ч — учтены в прогнозе и тактике (FPU ${"%.1f".format(fp.fpu)}).",
+                )
+            }
+            plan.dishes.forEach { Note(dishLine(it, english)) }
             insulinName?.let { Note((if (english) "Insulin: " else "Инсулин: ") + it) }
         }
     }
@@ -119,8 +143,14 @@ private fun forecastLine(s: BolusStrategy.Score, now: CalculatorNow, english: Bo
     }
 }
 
+/** «быстрые 20 г + медленные 40 г» — only for a meal of several parts. */
+private fun partsLine(plan: MealPlan, english: Boolean): String? = plan.parts.takeIf { it.size > 1 }?.joinToString(" + ") { p ->
+    (p.dish?.food?.name ?: p.kind.displayLabel(english)) + " " + formatAmount(p.carbsGrams) + if (english) " g" else " г"
+}
+
 private fun breakdown(plan: MealPlan, english: Boolean, u: String): String =
     (if (english) "food " else "еда ") + formatAmount(roundTenth(plan.foodUnits)) +
+        (if (plan.fatProteinUnits > 0.05) (if (english) " + protein & fat " else " + белки и жиры ") + formatAmount(roundTenth(plan.fatProteinUnits)) else "") +
         (if (plan.correctionUnits > 0.05) (if (english) " + correction " else " + коррекция ") + formatAmount(roundTenth(plan.correctionUnits)) else "") +
         (if (plan.iobDeducted > 0.05) (if (english) " − on board " else " − на борту ") + formatAmount(roundTenth(plan.iobDeducted)) else "") +
         " $u"

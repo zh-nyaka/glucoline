@@ -115,8 +115,10 @@ class CalculatorViewModel(
     /** A dish strategy being carried out and its reminders (owner 2026-12-01). */
     planStore: ActivePlanStore? = null,
     reminders: PlanReminders? = null,
+    /** The forecast & advice log (owner request 2026-12-02). */
+    private val adviceLog: org.universalcgm.core.database.AdviceLogStore? = null,
 ) : ViewModel() {
-    val planRunner = MealPlanRunner(planStore, reminders, doseRepo, mealRepo, viewModelScope, clock)
+    val planRunner = MealPlanRunner(planStore, reminders, doseRepo, mealRepo, viewModelScope, clock, adviceLog)
     private val workouts: Flow<List<Workout>> = workoutRepo?.observeAll() ?: flowOf(emptyList())
     private val doses: Flow<List<InsulinDose>> = doseRepo?.observeAll() ?: flowOf(emptyList())
     private val meals: Flow<List<CarbMeal>> = mealRepo?.observeAll() ?: flowOf(emptyList())
@@ -128,8 +130,19 @@ class CalculatorViewModel(
         }
     }
 
+    /** The logged forecasts against the CGM that followed (owner request 2026-12-02). */
+    val audit: StateFlow<List<org.universalcgm.core.model.ForecastAudit.Row>> = combine(
+        adviceLog?.version ?: flowOf(0), glucose,
+    ) { _, g -> org.universalcgm.core.model.ForecastAudit.evaluate(adviceLog?.all().orEmpty(), g) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val estimates: StateFlow<CalculatorEstimates> = combine(doses, meals, glucose, workouts) { d, m, g, w ->
-        estimate(d, m, g, clock.instant(), w)
+        estimate(
+            d, m, g, clock.instant(), w,
+            typedIsfMgDl = coefficients?.isfMgDl(),
+            typedCarbRatio = coefficients?.carbRatio(),
+            typedBandFactors = GlucoseBands.BANDS.indices.map { coefficients?.bandFactor(it) },
+        )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalculatorEstimates())
 
     val now: StateFlow<CalculatorNow> = combine(
@@ -168,6 +181,10 @@ class CalculatorViewModel(
     val bolusInsulin: InsulinProfile?
         get() = insulinSelection?.bolusId()?.let(InsulinCatalog::byId)
 
+    /** The pen's step, U — every advised dose is a whole number of them. */
+    val doseStep: Double
+        get() = insulinSelection?.doseStep() ?: org.universalcgm.core.model.DoseStep.DEFAULT
+
     companion object {
         fun bolusOnBoard(doses: List<InsulinDose>, at: Instant): Double = doses.sumOf { d ->
             val profile = InsulinCatalog.byId(d.profileId)?.takeIf { it.kind.bolus } ?: return@sumOf 0.0
@@ -181,9 +198,12 @@ class CalculatorViewModel(
             glucose: List<Measurement>,
             now: Instant,
             workouts: List<Workout> = emptyList(),
+            typedIsfMgDl: Double? = null,
+            typedCarbRatio: Double? = null,
+            typedBandFactors: List<Double?> = emptyList(),
         ): CalculatorEstimates {
             val zone = ZoneId.systemDefault()
-            val model = PersonalModel.learn(glucose, meals, doses, workouts, zone, now)
+            val model = PersonalModel.learn(glucose, meals, doses, workouts, zone, now, typedIsfMgDl, typedCarbRatio, typedBandFactors)
             val crEvents = model.carbRatioEstimate?.events.orEmpty()
             return CalculatorEstimates(
                 isfMgDl = model.isfMgDl,

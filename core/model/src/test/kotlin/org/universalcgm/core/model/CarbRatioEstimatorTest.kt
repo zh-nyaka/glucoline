@@ -48,9 +48,11 @@ class CarbRatioEstimatorTest {
             now = now,
         )
         assertEquals(1, r.events.size)
-        // start = 122 (nearest to t0), end = 121 (nearest to t0+4h): CR = 48/(6 + (121-122)/40)
-        assertEquals(48.0 / (6.0 + (121.0 - 122.0) / 40.0), r.events[0].carbRatio!!, 1e-9)
-        assertEquals(48.0 / (6.0 + (121.0 - 122.0) / 40.0), r.medianCarbRatio!!, 1e-9)
+        // start = 122 (nearest to t0), end = 121 (nearest to t0+4h); only the insulin that has
+        // acted by 4 h counts: CR = 48/(6·(1 − IOB(240)) + (121-122)/40)
+        val acted = 6.0 * (1 - InsulinAction.iobRemaining(InsulinCatalog.byId("aspart")!!, 240.0))
+        assertEquals(48.0 / (acted + (121.0 - 122.0) / 40.0), r.events[0].carbRatio!!, 1e-9)
+        assertEquals(48.0 / (acted + (121.0 - 122.0) / 40.0), r.medianCarbRatio!!, 1e-9)
     }
 
     @Test
@@ -78,6 +80,36 @@ class CarbRatioEstimatorTest {
     }
 
     @Test
+    fun `a pre-bolus 30 min ahead and a split second shot both count`() {
+        val now = t0.plusSeconds(30 * 3600)
+        val r = CarbRatioEstimator.estimate(
+            meals = listOf(meal(0, 40.0)),
+            doses = listOf(bolus(-30, 3.0), bolus(90, 1.0)),
+            glucose = listOf(glucose(0, 100.0), glucose(240, 100.0)),
+            isfMgDl = isf,
+            now = now,
+        )
+        assertEquals(1, r.events.size)
+        val aspart = InsulinCatalog.byId("aspart")!!
+        val acted = 3.0 * (1 - InsulinAction.iobRemaining(aspart, 270.0)) + 1.0 * (1 - InsulinAction.iobRemaining(aspart, 150.0))
+        assertEquals(40.0 / acted, r.medianCarbRatio!!, 1e-9)
+    }
+
+    @Test
+    fun `parts of one meal recorded separately share one bolus`() {
+        val now = t0.plusSeconds(30 * 3600)
+        val r = CarbRatioEstimator.estimate(
+            meals = listOf(meal(0, 10.0, CarbKind.FAST), meal(0, 30.0, CarbKind.SLOW)),
+            doses = listOf(bolus(-20, 4.0)),
+            glucose = listOf(glucose(0, 100.0), glucose(240, 100.0)),
+            isfMgDl = isf,
+            now = now,
+        )
+        assertEquals(1, r.events.size)
+        assertEquals(40.0, r.events[0].meal.carbsGrams, 1e-9)
+    }
+
+    @Test
     fun `huge deviation is treated as an outlier`() {
         val now = t0.plusSeconds(30 * 3600)
         val r = CarbRatioEstimator.estimate(
@@ -94,7 +126,7 @@ class CarbRatioEstimatorTest {
     @Test
     fun `median over several events and rule references`() {
         val now = t0.plusSeconds(30 * 3600)
-        // 24 h of insulin: 8 U basal + 2×6 U bolus = 20 U/day → 500/20 = 25 g/U, 1800/20 = 90.
+        // 8 U basal + 2×6 U bolus = 20 U recorded.
         val doses = listOf(
             bolus(0, 6.0), bolus(600, 6.0),
             InsulinDose(UUID.randomUUID(), t0, "tresiba", 8.0),
@@ -108,9 +140,11 @@ class CarbRatioEstimatorTest {
             now = now,
         )
         assertEquals(2, r.events.size)
-        assertEquals(5.0, r.medianCarbRatio!!, 1e-9) // both 30/6
-        assertEquals(25.0, r.reference500!!, 1e-9)
-        assertEquals(90.0, r.defaultIsfMgDl!!, 1e-9)
+        val acted = 6.0 * (1 - InsulinAction.iobRemaining(InsulinCatalog.byId("aspart")!!, 240.0))
+        assertEquals(30.0 / acted, r.medianCarbRatio!!, 1e-9) // both 30 g on the acted part of 6 U
+        // 20 U over 30 h of history = 1.25 days → 16 U/day.
+        assertEquals(500.0 / 16.0, r.reference500!!, 1e-9)
+        assertEquals(1800.0 / 16.0, r.defaultIsfMgDl!!, 1e-9)
         assertNotNull(r.tdd)
     }
 }

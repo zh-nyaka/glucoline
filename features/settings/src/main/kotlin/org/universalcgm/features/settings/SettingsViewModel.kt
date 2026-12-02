@@ -21,14 +21,17 @@ import org.universalcgm.core.database.UserSettings
 import org.universalcgm.core.database.WorkoutRepository
 import org.universalcgm.core.export.CsvDialect
 import org.universalcgm.core.export.DocumentSink
+import org.universalcgm.core.export.FileSharer
 import org.universalcgm.core.export.MeasurementCsvExporter
 import org.universalcgm.core.export.RecordsCsvExporter
+import org.universalcgm.core.export.SharedFile
 import org.universalcgm.core.model.CarbMeal
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.InsulinDose
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.model.Workout
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.time.Clock
 import java.time.Instant
@@ -57,6 +60,7 @@ data class SettingsUiState(
 sealed interface SettingsMessage {
     data class Exported(val count: Int) : SettingsMessage
     data class RecordsExported(val count: Int) : SettingsMessage
+    data class Shared(val glucose: Int, val records: Int, val forecasts: Int = 0) : SettingsMessage
     data object ExportFailed : SettingsMessage
     data object PseudonymsRotated : SettingsMessage
     data object AllDeleted : SettingsMessage
@@ -75,6 +79,10 @@ class SettingsViewModel(
     private val doseRepo: InsulinDoseRepository? = null,
     private val mealRepo: CarbMealRepository? = null,
     private val workoutRepo: WorkoutRepository? = null,
+    /** Share sheet for «glucose + diary» in one go (owner request 2026-12-02); null = no button. */
+    private val sharer: FileSharer? = null,
+    /** The forecast & advice log, shared as a third file (owner request 2026-12-02). */
+    private val forecastLog: (suspend () -> List<org.universalcgm.core.model.AdviceLogEntry>)? = null,
 ) : ViewModel() {
     private data class Records(val doses: List<InsulinDose>, val meals: List<CarbMeal>, val workouts: List<Workout>) {
         fun inRange(start: Instant, end: Instant) = Records(
@@ -138,20 +146,17 @@ class SettingsViewModel(
 
     fun suggestedFileName(): String = "universal-cgm-${range.value.from}_${range.value.to}.csv"
 
+    fun suggestedForecastsFileName(): String = "universal-cgm-forecasts-${range.value.from}_${range.value.to}.csv"
+
     fun suggestedRecordsFileName(): String = "universal-cgm-records-${range.value.from}_${range.value.to}.csv"
+
+    val canShare: Boolean get() = sharer != null
 
     /** Doses, meals and workouts of the range as one CSV ([RecordsCsvExporter]). */
     fun exportRecords(target: String) = launch {
-        val r = range.value
-        val z = zone()
         val result = runCatching {
-            val dialect = dialectOf(settings.settings.first())
-            val rows = records.first().inRange(r.start(z), r.end(z))
-            documents.write(target) { out ->
-                val writer = OutputStreamWriter(out, Charsets.UTF_8)
-                RecordsCsvExporter(dialect, z).write(rows.doses, rows.meals, rows.workouts, writer)
-                writer.flush()
-            }
+            val (dialect, rows) = recordsOfRange()
+            documents.write(target) { writeRecords(dialect, rows, it) }
             rows.size
         }
         _messages.send(result.fold({ SettingsMessage.RecordsExported(it) }, { SettingsMessage.ExportFailed }))
@@ -159,19 +164,73 @@ class SettingsViewModel(
 
     /** [target] is the SAF document URI the user just created. */
     fun export(target: String) = launch {
-        val r = range.value
-        val z = zone()
         val result = runCatching {
-            val dialect = dialectOf(settings.settings.first())
-            val rows = exportable(repository.between(r.start(z), r.end(z)), r)
-            documents.write(target) { out ->
-                val writer = OutputStreamWriter(out, Charsets.UTF_8)
-                MeasurementCsvExporter(dialect, z, locale()).write(rows, writer)
-                writer.flush()
-            }
+            val (dialect, rows) = glucoseOfRange()
+            documents.write(target) { writeGlucose(dialect, rows, it) }
             rows.size
         }
         _messages.send(result.fold({ SettingsMessage.Exported(it) }, { SettingsMessage.ExportFailed }))
+    }
+
+    /**
+     * Glucose readings and the diary (doses, meals, workouts) of the range as two CSVs, handed
+     * to the system share sheet — Bluetooth, messengers, mail (owner request 2026-12-02).
+     */
+    fun shareAll() = launch {
+        val share = sharer ?: return@launch
+        val result = runCatching {
+            val (dialect, glucose) = glucoseOfRange()
+            val (_, records) = recordsOfRange()
+            val forecasts = forecastsOfRange()
+            val files = buildList {
+                if (glucose.isNotEmpty()) add(SharedFile(suggestedFileName()) { writeGlucose(dialect, glucose, it) })
+                if (records.size > 0) add(SharedFile(suggestedRecordsFileName()) { writeRecords(dialect, records, it) })
+                if (forecasts.isNotEmpty()) add(SharedFile(suggestedForecastsFileName()) { writeForecasts(dialect, forecasts, it) })
+            }
+            if (files.isNotEmpty()) share.share(files)
+            SettingsMessage.Shared(glucose.size, records.size, forecasts.map { it.entry }.distinct().size)
+        }
+        _messages.send(result.getOrElse { SettingsMessage.ExportFailed })
+    }
+
+    private suspend fun glucoseOfRange(): Pair<CsvDialect, List<Measurement>> {
+        val r = range.value
+        val z = zone()
+        return dialectOf(settings.settings.first()) to exportable(repository.between(r.start(z), r.end(z)), r)
+    }
+
+    private suspend fun recordsOfRange(): Pair<CsvDialect, Records> {
+        val r = range.value
+        val z = zone()
+        return dialectOf(settings.settings.first()) to records.first().inRange(r.start(z), r.end(z))
+    }
+
+    /** Logged forecasts of the range, each point next to the CGM that came (all of it, not just the range). */
+    private suspend fun forecastsOfRange(): List<org.universalcgm.core.model.ForecastAudit.Point> {
+        val log = forecastLog ?: return emptyList()
+        val r = range.value
+        val z = zone()
+        val entries = log().filter { it.at >= r.start(z) && it.at <= r.end(z) }
+        if (entries.isEmpty()) return emptyList()
+        return org.universalcgm.core.model.ForecastAudit.points(entries, repository.between(r.start(z), r.end(z).plusSeconds(6 * 3600)))
+    }
+
+    private fun writeForecasts(dialect: CsvDialect, points: List<org.universalcgm.core.model.ForecastAudit.Point>, out: OutputStream) {
+        val writer = OutputStreamWriter(out, Charsets.UTF_8)
+        org.universalcgm.core.export.ForecastLogCsvExporter(dialect, zone()).write(points, writer)
+        writer.flush()
+    }
+
+    private fun writeGlucose(dialect: CsvDialect, rows: List<Measurement>, out: OutputStream) {
+        val writer = OutputStreamWriter(out, Charsets.UTF_8)
+        MeasurementCsvExporter(dialect, zone(), locale()).write(rows, writer)
+        writer.flush()
+    }
+
+    private fun writeRecords(dialect: CsvDialect, rows: Records, out: OutputStream) {
+        val writer = OutputStreamWriter(out, Charsets.UTF_8)
+        RecordsCsvExporter(dialect, zone()).write(rows.doses, rows.meals, rows.workouts, writer)
+        writer.flush()
     }
 
     fun rotatePseudonyms() {

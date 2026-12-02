@@ -83,6 +83,8 @@ data class DashboardInputs(
     val chartTopMgDl: Double? = null,
     /** The default bolus insulin (Настройки) — sets the «ешь через» wait (owner 2026-11-30). */
     val bolusInsulinId: String? = null,
+    /** The pen's step, U ([org.universalcgm.core.model.DoseStep]). */
+    val doseStep: Double = org.universalcgm.core.model.DoseStep.DEFAULT,
     val now: Instant,
     val sensorWear: SensorWear?,
     val entries: DashboardEntries,

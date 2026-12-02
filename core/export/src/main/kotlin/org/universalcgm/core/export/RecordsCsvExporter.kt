@@ -65,7 +65,7 @@ class RecordsCsvExporter(
             "record_type" to kind,
             "id" to id,
             "at_utc" to DateTimeFormatter.ISO_INSTANT.format(at),
-            "at_local" to DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(at.atZone(zone).toOffsetDateTime()),
+            "at_local" to Csv.localTime(at, zone),
         ) + cells
         return HEADER.map { byColumn[it].orEmpty() }
     }

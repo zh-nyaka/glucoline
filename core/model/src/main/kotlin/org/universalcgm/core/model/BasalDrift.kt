@@ -270,7 +270,7 @@ object BasalDrift {
     }
 
     /** The dose suggestion for [result]; [isfMgDl] sizes it (null = direction only). */
-    fun suggest(result: Result, doses: List<InsulinDose>, isfMgDl: Double?, now: Instant): Suggestion {
+    fun suggest(result: Result, doses: List<InsulinDose>, isfMgDl: Double?, now: Instant, doseStep: Double = DoseStep.DEFAULT): Suggestion {
         val blocks = result.blocks
         val zone = result.zone
         val weak = blocks.any { it.verdict == Verdict.TOO_WEAK }
@@ -288,8 +288,8 @@ object BasalDrift {
                 val cap = daily * MAX_CHANGE_SHARE
                 val raw = (median / isfMgDl * 24.0).coerceIn(-cap, cap)
                 // Never "0 U" when a block says it's off: at least one pen step.
-                val steps = (abs(raw) / 0.5).roundToInt().coerceAtLeast(1)
-                Suggestion.Change(deltaUnits = steps * 0.5 * if (weak) 1 else -1, currentDailyUnits = daily)
+                val steps = (abs(raw) / doseStep).roundToInt().coerceAtLeast(1)
+                Suggestion.Change(deltaUnits = steps * doseStep * if (weak) 1 else -1, currentDailyUnits = daily)
             }
         }
     }

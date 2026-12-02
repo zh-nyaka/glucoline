@@ -40,4 +40,18 @@ class RecentCarbsTest {
         val e = RecentCarbs.events(listOf(planned, far), now).single()
         assertEquals(20.0, e.offsetMinutes)
     }
+
+    @Test
+    fun `protein and fat add the late slow tail to the forecast`() {
+        val at = Instant.parse("2026-12-01T18:00:00Z")
+        val meal = CarbMeal(java.util.UUID.randomUUID(), at.minusSeconds(30 * 60), 10.0, CarbKind.FAST, proteinGrams = 32.0, fatGrams = 10.0)
+        val events = RecentCarbs.events(listOf(meal), at)
+        assertEquals(2, events.size)
+        // (32×4 + 10×9)/100 = 2.18 FPU × 9 g.
+        assertEquals(2.18 * 9.0, events[1].grams, 1e-9)
+        // The tail has not started 30 min after the meal (it begins at +90 min).
+        assertEquals(0.0, events[1].curve.absorbedFraction(-events[1].offsetMinutes), 1e-9)
+        // Below 1 FPU nothing is added.
+        assertEquals(1, RecentCarbs.events(listOf(meal.copy(proteinGrams = 10.0, fatGrams = 0.0)), at).size)
+    }
 }

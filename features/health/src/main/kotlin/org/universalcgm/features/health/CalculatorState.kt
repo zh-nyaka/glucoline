@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.CarbMeal
 import org.universalcgm.core.model.CorrectionAdvisor
 import org.universalcgm.core.model.FatProteinInsulin
 import org.universalcgm.core.model.FoodResponseAnalyzer
@@ -25,7 +26,19 @@ import kotlin.math.roundToInt
 import java.util.UUID
 
 /** The three calculations, one at a time (owner request 2026-11-30). */
-enum class CalcMode { FOOD, CORRECTION, FAT_PROTEIN }
+enum class CalcMode { FOOD, CORRECTION }
+
+/**
+ * One part of the meal being entered (owner request 2026-12-01: «в одном приёме разные по
+ * скорости углеводы»): carbs and their speed, or a «Моя еда» dish.
+ */
+@Stable
+internal class MealPartState(carbs: String = "", kind: CarbKind = CarbKind.MEDIUM, foodId: UUID? = null) {
+    var carbsText by mutableStateOf(carbs)
+    var kind by mutableStateOf(kind)
+    /** The «Моя еда» dish this part is; null = typed by hand. */
+    var foodId by mutableStateOf(foodId)
+}
 
 /** A correction: how far to drop, the dose before/after insulin on board. */
 data class CorrectionResult(
@@ -51,15 +64,35 @@ data class CorrectionResult(
 internal class CalculatorState(private val vm: CalculatorViewModel, initialSegment: Int) {
     var mode by mutableStateOf(CalcMode.FOOD)
     var segmentIndex by mutableStateOf(initialSegment)
-    var carbsText by mutableStateOf("")
-    var carbKind by mutableStateOf(CarbKind.MEDIUM)
+    /** The meal's parts — at least one (owner request 2026-12-01). */
+    val parts = mutableStateListOf(MealPartState())
     /** Manual «снизить на» in the display unit; blank = current glucose − target. */
     var dropText by mutableStateOf("")
+    /** Protein and fat of the whole meal, g — their late rise joins the strategy. */
     var proteinText by mutableStateOf("")
     var fatText by mutableStateOf("")
     var editingCoefficients by mutableStateOf(false)
-    /** The «Моя еда» dish the carbs came from; null = typed by hand. */
-    var selectedFoodId by mutableStateOf<UUID?>(null)
+
+    // The first part, for the single-part callers (and the tests).
+    var carbsText: String
+        get() = parts.first().carbsText
+        set(v) { parts.first().carbsText = v }
+    var carbKind: CarbKind
+        get() = parts.first().kind
+        set(v) { parts.first().kind = v }
+    val selectedFoodId: UUID? get() = parts.first().foodId
+
+    fun addPart() {
+        parts += MealPartState()
+    }
+
+    fun removePart(part: MealPartState) {
+        if (parts.size > 1) parts.remove(part) else part.apply { carbsText = ""; foodId = null }
+    }
+
+    /** What the inputs are right now — the key the background plan is recomputed on. */
+    fun mealKey(): List<Any?> =
+        parts.map { Triple(it.carbsText, it.kind, it.foodId) } + listOf(proteinText, fatText)
 
     /** Typed per-band factors (× on УК and ФЧИ), [GlucoseBands.BANDS] order; blank = from data. */
     val bandTexts = mutableStateListOf<String>().apply {
@@ -133,27 +166,55 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         )
     }
 
-    /** Picks a dish: its usual portion and speed fill the fields (tap again to clear). */
+    /** «В калькулятор» from a dish card: the meal becomes just that dish. */
     fun selectFood(food: MyFood?) {
-        selectedFoodId = food?.id
-        if (food != null) {
-            carbsText = formatAmount(food.carbsGrams)
-            carbKind = food.kind
-        }
+        parts.clear()
+        parts += if (food == null) MealPartState() else MealPartState(formatAmount(food.carbsGrams), food.kind, food.id)
+        proteinText = food?.proteinGrams?.takeIf { it > 0 }?.let(::formatAmount) ?: ""
+        fatText = food?.fatGrams?.takeIf { it > 0 }?.let(::formatAmount) ?: ""
     }
 
-    /** The meal dose + strategy, or null until carbs and УК are there. */
+    /**
+     * A dish chip in the food section: adds the dish as one more part (its usual portion and
+     * its protein & fat), or removes it when it is already there.
+     */
+    fun toggleFood(food: MyFood) {
+        val existing = parts.firstOrNull { it.foodId == food.id }
+        if (existing != null) {
+            removePart(existing)
+            addGrams(-food.proteinGrams, -food.fatGrams)
+            return
+        }
+        val empty = parts.firstOrNull { it.carbsText.isBlank() && it.foodId == null }
+        val part = MealPartState(formatAmount(food.carbsGrams), food.kind, food.id)
+        if (empty != null) parts[parts.indexOf(empty)] = part else parts += part
+        addGrams(food.proteinGrams, food.fatGrams)
+    }
+
+    private fun addGrams(protein: Double, fat: Double) {
+        fun add(text: String, g: Double) = ((text.parseDecimal() ?: 0.0) + g).takeIf { it > 0.05 }?.let(::formatAmount) ?: ""
+        proteinText = add(proteinText, protein)
+        fatText = add(fatText, fat)
+    }
+
+    /**
+     * The meal dose + strategy over ALL parts and the protein & fat (owner request
+     * 2026-12-01), or null until there are carbs and УК/ФЧИ.
+     */
     fun mealPlan(
         now: CalculatorNow,
         est: CalculatorEstimates,
-        dish: FoodResponseAnalyzer.Response?,
         dishes: List<FoodResponseAnalyzer.Response> = emptyList(),
     ): MealPlan? {
-        val carbs = carbsText.parseDecimal()?.takeIf { it > 0 } ?: return null
+        val meal = parts.mapNotNull { p ->
+            val carbs = p.carbsText.parseDecimal()?.takeIf { it > 0 } ?: return@mapNotNull null
+            MealPart(carbs, p.kind, p.foodId?.let { id -> dishes.firstOrNull { it.food.id == id } })
+        }
+        if (meal.isEmpty()) return null
         if (carbRatio(est) <= 0 || isfMgDl(est) <= 0) return null
         return MealPlanning.plan(
-            carbs, carbKind, dish?.takeIf { it.food.id == selectedFoodId }, withDishes(now, est, dishes),
-            coefficients(est), vm.bolusInsulin, est.drift, est.factors,
+            meal, proteinText.parseDecimal() ?: 0.0, fatText.parseDecimal() ?: 0.0, withDishes(now, est, dishes),
+            coefficients(est), vm.bolusInsulin, est.drift, est.factors, doseStep = vm.doseStep,
         )
     }
 
@@ -189,17 +250,19 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         val glucose = now.freshGlucoseMgDl
         if (manual != null) {
             val units = if (glucose != null) coefficients(est).correctionUnits(glucose, glucose - manual) else manual / isf
-            return CorrectionResult(manual, false, roundHalf(units), now.iobUnits, roundHalf(units - now.iobUnits))
+            return CorrectionResult(manual, false, roundStep(units), now.iobUnits, roundStep(units - now.iobUnits))
         }
         glucose ?: return null
         val coefficients = coefficients(est)
         val forecast = forecastToTarget(now, est, dishes) ?: return null
         val drop = (glucose - now.targetMgDl).coerceAtLeast(0.0)
         if (drop <= 0 && forecast is CorrectionAdvisor.Decision.Enough) return null
-        val raw = roundHalf(coefficients.correctionUnits(glucose, now.targetMgDl))
+        val raw = roundStep(coefficients.correctionUnits(glucose, now.targetMgDl))
         val units = (forecast as? CorrectionAdvisor.Decision.Add)?.units ?: 0.0
         return CorrectionResult(drop, true, raw, now.iobUnits, units, forecast)
     }
+
+    private fun roundStep(units: Double): Double = org.universalcgm.core.model.DoseStep.round(units, vm.doseStep)
 
     /**
      * The prediction-based dose to the target from the current state (boluses on board,
@@ -228,6 +291,7 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
                 targetMgDl = now.targetMgDl,
                 drift = est.drift,
                 now = now.at,
+                doseStep = vm.doseStep,
             ),
         )
     }
@@ -251,6 +315,28 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         )
     }
 
+    /**
+     * Starts the calculator's meal as a plan (owner request 2026-12-01): the first shot and
+     * every part are recorded — the protein & fat on the first part — and the later shots
+     * get reminders. False without a strategy or a chosen bolus insulin.
+     */
+    fun startPlan(plan: MealPlan, english: Boolean): Boolean {
+        val strategy = plan.strategy ?: return false
+        val insulin = vm.bolusInsulin ?: return false
+        val protein = proteinText.parseDecimal() ?: 0.0
+        val fat = fatText.parseDecimal() ?: 0.0
+        val title = plan.parts.joinToString(" + ") { it.dish?.food?.name ?: "${formatAmount(it.carbsGrams)} г" }
+        vm.planRunner.start(title, strategy.plan, insulin, english) { at ->
+            plan.parts.mapIndexed { i, p ->
+                CarbMeal(
+                    UUID.randomUUID(), at, p.carbsGrams, p.kind, p.dish?.food?.name,
+                    proteinGrams = if (i == 0) protein else 0.0, fatGrams = if (i == 0) fat else 0.0,
+                )
+            }
+        }
+        return true
+    }
+
     /** A dish's usual portion as a full strategy — the dish card's plan (owner 2026-12-01). */
     fun dishPlan(
         dish: FoodResponseAnalyzer.Response,
@@ -262,17 +348,16 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         val food = dish.food
         return MealPlanning.plan(
             food.carbsGrams, food.kind, dish.takeIf { it.risePerGramMgDl != null }, withDishes(now, est, dishes),
-            coefficients(est), vm.bolusInsulin, est.drift, est.factors,
+            coefficients(est), vm.bolusInsulin, est.drift, est.factors, food.proteinGrams, food.fatGrams, vm.doseStep,
         )
     }
 
-    fun fatProtein(est: CalculatorEstimates): FatProteinInsulin.Dosing? =
-        FatProteinInsulin.compute(proteinText.parseDecimal() ?: 0.0, fatText.parseDecimal() ?: 0.0, carbRatio(est))
+    /** A plan is already running — a second one is not started on top. */
+    val activePlanRunning: Boolean get() = vm.activePlan.value != null
 
     fun insulinName(english: Boolean): String? = vm.bolusInsulin?.let { if (english) it.nameEn else it.name }
 
     companion object {
-        private fun roundHalf(units: Double): Double = (units.coerceAtLeast(0.0) * 2).roundToInt() / 2.0
         const val MIN_BAND_FACTOR = 0.3
         const val CALC_FORECAST_MIN = 120
         const val MAX_BAND_FACTOR = 2.0

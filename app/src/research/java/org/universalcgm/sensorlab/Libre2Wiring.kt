@@ -79,6 +79,9 @@ object Libre2Wiring {
             },
         )
         CalibrationPrefs.restorePairs(created)
+        // A repeat may wait when the alarm was answered with a treatment (owner 2026-12-01).
+        AlarmQuietGate.start(container)
+        created.setAlarmRefireGate(AlarmQuietGate::mayRefire)
         CalibrationPrefs.restoreAlarmThresholds(created)
         created.setPollIntervalMinutes(ResearchPrefs.prefs(app).getInt(ResearchPrefs.KEY_POLL_MINUTES, 0))
         driver = created

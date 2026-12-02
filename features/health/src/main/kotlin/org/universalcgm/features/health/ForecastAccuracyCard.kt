@@ -10,7 +10,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.universalcgm.core.model.AdviceLogEntry
 import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.ForecastAudit
 import org.universalcgm.core.model.ForecastLearning
 import org.universalcgm.core.model.GlucoseUnit
 import org.universalcgm.core.model.InsulinCatalog
@@ -25,10 +27,16 @@ import kotlin.math.abs
  * by itself, and what it noticed but leaves to the owner (anything towards more insulin).
  */
 @Composable
-internal fun ForecastAccuracyCard(result: ForecastLearning.Result?, unit: GlucoseUnit, english: Boolean) {
+internal fun ForecastAccuracyCard(
+    result: ForecastLearning.Result?,
+    unit: GlucoseUnit,
+    english: Boolean,
+    audit: List<ForecastAudit.Row> = emptyList(),
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (english) "Forecast accuracy" else "Точность прогноза", style = MaterialTheme.typography.titleSmall)
+            AuditLines(audit, unit, english)
             val windows = result?.before?.maxOfOrNull { it.windows } ?: 0
             if (result == null || windows < ForecastLearning.MIN_SAMPLES) {
                 Note(
@@ -60,7 +68,7 @@ internal fun ForecastAccuracyCard(result: ForecastLearning.Result?, unit: Glucos
             val noticed = noticedOnly(result, english)
             if (noticed.isNotEmpty()) {
                 Note(
-                    (if (english) "Noticed, not applied (it would mean more insulin): " else "Замечено, но не применено (это значило бы больше инсулина): ") +
+                    (if (english) "Noticed beyond the cautious limit (it would mean more insulin): " else "Замечено больше, чем применено (осторожный предел — это значило бы больше инсулина): ") +
                         noticed + (if (english) ". Check the records — mistyped doses, unrecorded food — and the ISF / carb ratio."
                         else ". Проверьте записи — опечатки в дозах, незаписанную еду — и ФЧИ / УК."),
                     MaterialTheme.colorScheme.error,
@@ -69,6 +77,45 @@ internal fun ForecastAccuracyCard(result: ForecastLearning.Result?, unit: Glucos
         }
     }
 }
+
+/**
+ * The log check (owner request 2026-12-02: «смотреть насколько прогноз отличается от
+ * реальности»): per source, for 1/2/3 h, the mean miss and which way — «реальность выше
+ * прогноза» means the advice gave too little insulin.
+ */
+@Composable
+private fun AuditLines(audit: List<ForecastAudit.Row>, unit: GlucoseUnit, english: Boolean) {
+    if (audit.isEmpty()) {
+        Note(
+            if (english) "Log: every started meal plan and the Home forecast are saved and checked here against the CGM once the time comes."
+            else "Лог: каждый запущенный план на еду и прогноз на главной сохраняются и сверяются здесь с сенсором, когда наступит их время.",
+        )
+        return
+    }
+    val u = unitLabel(unit)
+    AdviceLogEntry.Source.entries.forEach { source ->
+        val rows = audit.filter { it.source == source && it.horizonMin in SHOWN_HORIZONS }
+        if (rows.isEmpty()) return@forEach
+        val title = when (source) {
+            AdviceLogEntry.Source.MEAL_PLAN -> if (english) "After meal plans" else "После планов на еду"
+            AdviceLogEntry.Source.DASHBOARD -> if (english) "Home forecast" else "Прогноз на главной"
+        }
+        val line = rows.joinToString("; ") { r ->
+            val h = if (english) "${r.horizonMin / 60} h" else "${r.horizonMin / 60} ч"
+            val way = when {
+                abs(r.biasMgDl) < BIAS_NOISE_MG_DL -> if (english) "on target" else "без перекоса"
+                r.biasMgDl > 0 -> (if (english) "reality higher by " else "реальность выше на ") + GlucoseFormat.value(r.biasMgDl, unit)
+                else -> (if (english) "reality lower by " else "реальность ниже на ") + GlucoseFormat.value(-r.biasMgDl, unit)
+            }
+            "$h: $way (±${GlucoseFormat.value(r.maeMgDl, unit)}, n=${r.count})"
+        }
+        Text("$title, $u — $line", style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private val SHOWN_HORIZONS = setOf(60, 120, 180)
+/** A mean miss under 0.5 mmol/L either way is noise. */
+private const val BIAS_NOISE_MG_DL = 9.0
 
 /**
  * «Время действия по вашим данным: Фиасп — пик ~45 мин, до ~4 ч 40 мин (справочно 65 мин /

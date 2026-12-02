@@ -39,13 +39,16 @@ internal class GlucoseAlarmNotifications(
     fun onAlarmEvent(event: AlarmEngine.AlarmEvent) {
         when (event) {
             is AlarmEngine.AlarmEvent.ReArmed -> {
+                AlarmQuietGate.clear()
                 manager.cancel(NotificationChannels.ALARM_NOTIFICATION_ID)
                 AlarmRinger.stop(NotificationChannels.KIND_LOW)
                 AlarmRinger.stop(NotificationChannels.KIND_HIGH)
                 logAlarm("ble.alarm_stopped_in_range", DiagnosticSeverity.INFO, mapOf("value_mgdl" to event.valueMgDl.toInt().toString()))
             }
-            is AlarmEngine.AlarmEvent.Raised ->
+            is AlarmEngine.AlarmEvent.Raised -> {
+                AlarmQuietGate.onRaised(event.kind, event.valueMgDl, event.at)
                 postGlucoseAlarm(kindOf(event.kind), event.valueMgDl, refired = false)
+            }
             is AlarmEngine.AlarmEvent.Refired ->
                 postGlucoseAlarm(kindOf(event.kind), event.valueMgDl, refired = true)
         }

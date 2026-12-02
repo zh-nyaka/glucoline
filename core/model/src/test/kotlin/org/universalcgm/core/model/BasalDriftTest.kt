@@ -149,8 +149,8 @@ class BasalDriftTest {
         val rate = BasalDriftRate { 8.0 }
         val plain = InsulinSensitivityEstimator.estimate(listOf(dose), emptyList(), glucose, now)
         val fixed = InsulinSensitivityEstimator.estimate(listOf(dose), emptyList(), glucose, now, drift = rate)
-        assertEquals(30.0, plain.rawMedianIsfMgDl!!, 0.01)
-        assertEquals(46.0, fixed.rawMedianIsfMgDl!!, 0.01)
+        assertEquals(30.0 / ACTED_4H, plain.rawMedianIsfMgDl!!, 0.01)
+        assertEquals(46.0 / ACTED_4H, fixed.rawMedianIsfMgDl!!, 0.01)
     }
 
     @Test

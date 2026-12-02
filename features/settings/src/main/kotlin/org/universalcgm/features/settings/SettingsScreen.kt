@@ -67,6 +67,7 @@ fun SettingsScreen(
             val text = when (m) {
                 is SettingsMessage.Exported -> context.getString(R.string.export_done, m.count)
                 is SettingsMessage.RecordsExported -> context.getString(R.string.export_records_done, m.count)
+                is SettingsMessage.Shared -> context.getString(R.string.export_share_done, m.glucose, m.records, m.forecasts)
                 SettingsMessage.ExportFailed -> context.getString(R.string.export_failed)
                 SettingsMessage.PseudonymsRotated -> context.getString(R.string.privacy_rotated)
                 SettingsMessage.AllDeleted -> context.getString(R.string.privacy_deleted)

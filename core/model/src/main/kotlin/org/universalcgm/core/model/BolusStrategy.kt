@@ -14,8 +14,8 @@ import kotlin.math.roundToInt
  * - optionally a split into two pen shots — part now, the rest 30–180 min after the meal
  *   (owner's choice 2026-11-30: «время + деление на 2 укола»), kept only when it beats
  *   the best single shot by [SPLIT_GAIN];
- * - a smaller total, in 0.5 U steps, ONLY when every plan with the full dose is
- *   predicted to fall below the range (e.g. a lot of insulin still on board).
+ * - a smaller total, in pen steps ([Input.doseStep]), ONLY when every plan with the full
+ *   dose is predicted to fall below the range (e.g. a lot of insulin still on board).
  *
  * Each candidate runs through [GlucosePredictor]; the cost (mmol/L terms) weighs time
  * below range [LOW_WEIGHT]× harder than above, adds a little pull to the target inside
@@ -29,6 +29,9 @@ object BolusStrategy {
     private const val SMOOTH_WEIGHT = 9.0
     private val SPLIT_FRACTIONS = listOf(0.75, 0.6, 0.5)
     private val SECOND_AFTER_MEAL = listOf(30, 60, 90, 120, 150, 180)
+    private const val MIN_SHOT_U = 1.0
+    /** 3.9 mmol/L: below it the meal is a hypo treatment, not a dosing case. */
+    const val HYPO_MG_DL = 70.0
 
     data class Input(
         val startMgDl: Double,
@@ -40,7 +43,7 @@ object BolusStrategy {
         /** Effective carbs of the planned meal, g (the curve says how fast). */
         val mealGrams: Double,
         val mealCurve: CarbCurve,
-        /** The total from УК/ФЧИ, U (0.5 steps). */
+        /** The total from УК/ФЧИ, U (in [doseStep]s). */
         val totalUnits: Double,
         val insulin: InsulinProfile,
         val coefficients: GlucoseCoefficients,
@@ -58,7 +61,17 @@ object BolusStrategy {
          */
         val minWaitMinutes: Int = MealTiming.MIN_WAIT_MIN,
         val maxWaitMinutes: Int = MealTiming.MAX_WAIT_MIN,
-    )
+        /** The pen's step, U ([DoseStep]). */
+        val doseStep: Double = DoseStep.DEFAULT,
+    ) {
+        /**
+         * The lowest the plan may dip. Starting under a raised range bottom (but not in a
+         * hypo) the floor is the hypo line itself: the start point always failed «≥ low» and
+         * the meal dose was cut to 0 (audit 2026-12-02).
+         */
+        val floorMgDl: Double
+            get() = if (startMgDl < lowMgDl && startMgDl >= HYPO_MG_DL) HYPO_MG_DL else lowMgDl
+    }
 
     /** One pen shot, [offsetMinutes] from now. */
     data class Shot(val offsetMinutes: Int, val units: Double)
@@ -89,8 +102,8 @@ object BolusStrategy {
     fun plan(input: Input): Result {
         var total = input.totalUnits
         var best = search(input, total)
-        while (best.plan.score.minMgDl < input.lowMgDl && total > 0.0) {
-            total = (total - 0.5).coerceAtLeast(0.0)
+        while (best.plan.score.minMgDl < input.floorMgDl && total > 0.0) {
+            total = (total - input.doseStep).coerceAtLeast(0.0)
             best = search(input, total)
         }
         return if (total < input.totalUnits) best.copy(reducedFromUnits = input.totalUnits) else best
@@ -104,12 +117,13 @@ object BolusStrategy {
     private fun search(input: Input, total: Double): Result {
         val waits = (input.minWaitMinutes..maxOf(input.minWaitMinutes, input.maxWaitMinutes) step 5).toList()
         val single = pick(waits.map { w -> simulate(input, w, listOf(Shot(0, total))) }, input)!!
-        if (total < 2.0) return Result(single, single)
+        val minShot = maxOf(MIN_SHOT_U, input.doseStep)
+        if (total < 2 * minShot) return Result(single, single)
         val splits = waits.flatMap { w ->
             SPLIT_FRACTIONS.flatMap { f ->
-                val first = roundHalf(total * f)
-                val second = roundHalf(total - first)
-                if (first < 1.0 || second < 1.0) {
+                val first = DoseStep.round(total * f, input.doseStep)
+                val second = DoseStep.round(total - first, input.doseStep)
+                if (first < minShot || second < minShot) {
                     emptyList()
                 } else {
                     SECOND_AFTER_MEAL.map { after -> simulate(input, w, listOf(Shot(0, first), Shot(w + after, second))) }
@@ -127,7 +141,7 @@ object BolusStrategy {
     private fun pick(plans: List<Plan>, input: Input): Plan? =
         plans.filter { it.safe(input) }.minByOrNull { it.score.cost } ?: plans.minByOrNull { it.score.cost }
 
-    private fun Plan.safe(input: Input) = score.minMgDl >= input.lowMgDl
+    private fun Plan.safe(input: Input) = score.minMgDl >= input.floorMgDl
 
     private fun simulate(input: Input, waitMinutes: Int, shots: List<Shot>): Plan {
         val insulin = input.onBoard + shots.filter { it.units > 0 }.map { InsulinEvent(it.offsetMinutes.toDouble(), it.units, input.insulin) }
@@ -170,5 +184,4 @@ object BolusStrategy {
 
     private fun mmol(mgDl: Double) = GlucoseConversion.mgDlToMmol(mgDl)
 
-    private fun roundHalf(units: Double): Double = (units.coerceAtLeast(0.0) * 2).roundToInt() / 2.0
 }

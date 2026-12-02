@@ -45,8 +45,9 @@ class InsulinSensitivityEstimatorTest {
             now = now,
         )
         assertEquals(1, r.events.size)
-        assertEquals((200.0 - 120.0) / 2.0, r.events[0].isfMgDl!!, 1e-9)
-        assertEquals(40.0, r.rawMedianIsfMgDl!!, 1e-9)
+        // Only the insulin that has acted by 4 h counts.
+        assertEquals((200.0 - 120.0) / (2.0 * ACTED_4H), r.events[0].isfMgDl!!, 1e-9)
+        assertEquals(40.0 / ACTED_4H, r.rawMedianIsfMgDl!!, 1e-9)
         // One event is not enough to dose with.
         assertNull(r.medianIsfMgDl)
     }
@@ -91,7 +92,7 @@ class InsulinSensitivityEstimatorTest {
         assertEquals(4, r.events.size)
         assertNull(r.events[2].isfMgDl)
         assertEquals(3, r.usableCount)
-        assertEquals(30.0, r.rawMedianIsfMgDl!!, 1e-9)
+        assertEquals(30.0 / ACTED_4H, r.rawMedianIsfMgDl!!, 1e-9)
         // Only 8 U over these days: the 1800 rule says ~450 mg/dL/U, so 30 is lifted to half of it.
         assertEquals(r.reference1800!! * InsulinSensitivityEstimator.MIN_OF_1800, r.medianIsfMgDl!!, 1e-9)
     }
@@ -102,8 +103,11 @@ class InsulinSensitivityEstimatorTest {
         val doses = listOf(bolus(0, 2.0), bolus(600, 6.0), InsulinDose(UUID.randomUUID(), t0, "tresiba", 12.0))
         val glucose = listOf(glucose(0, 200.0), glucose(240, 120.0))
         val r = InsulinSensitivityEstimator.estimate(doses, emptyList(), glucose, now)
-        // TDD = 20 → 1800/20 = 90.
-        assertEquals(90.0, r.reference1800!!, 1e-9)
+        // 20 U over 30 h = 1.25 days → TDD 16 → 1800/16 = 112.5.
+        assertEquals(112.5, r.reference1800!!, 1e-9)
         assertTrue(r.tdd > 0)
     }
 }
+
+/** Share of an aspart dose that has acted 4 h after the injection. */
+internal val ACTED_4H = 1 - InsulinAction.iobRemaining(InsulinCatalog.byId("aspart")!!, 240.0)

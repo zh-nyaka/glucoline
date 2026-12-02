@@ -133,8 +133,9 @@ object AlcoholAdvice {
         val alcohol = "%.0f".format(a.alcoholGrams)
 
         // 1) Сейчас — углеводный эффект порции.
-        val insulin = a.insulinUnits?.let {
-            val u = if (it == it.toInt().toDouble()) "${it.toInt()}" else "%.1f".format(it)
+        // Whole pen steps (owner 2026-12-02); less than a step is not a dose.
+        val insulin = a.insulinUnits?.let { DoseStep.round(it) }?.takeIf { it > 0 }?.let {
+            val u = formatAmount(it)
             if (ru) " ≈ $u ЕД" else " ≈ $u U"
         } ?: ""
         when (a.rise) {

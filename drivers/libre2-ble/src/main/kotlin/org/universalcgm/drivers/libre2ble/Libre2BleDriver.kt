@@ -153,6 +153,11 @@ class Libre2BleDriver(
     /** Current alarm thresholds (mg/dL), for UI display. */
     fun alarmThresholds(): Pair<Double?, Double?> = alarmEngine.lowThresholdMgDl to alarmEngine.highThresholdMgDl
 
+    /** See [AlarmEngine.refireGate] — the app decides whether a repeat may wait. */
+    fun setAlarmRefireGate(gate: ((AlarmEngine.AlarmKind, Double, java.time.Instant) -> Boolean)?) {
+        alarmEngine.refireGate = gate
+    }
+
     // ---------------------------------------------------------------- NFC (Stage B, step 1)
 
     /**

@@ -91,7 +91,10 @@ object InsulinSensitivityEstimator {
             // A tiny drop says "nothing happened" (basal covered it); a huge one is an
             // outlier (missed carbs earlier, exercise…). Small doses are too noisy.
             val usable = drop in 20.0..150.0 && dose.units >= 0.5
-            Event(dose, start.valueMgDl, end.valueMgDl, drop, if (usable) drop / dose.units else null)
+            // Only the part that has acted by the check counts (audit 2026-12-02): the rest is
+            // still on board and hasn't lowered anything yet — dividing by all of it made ISF low.
+            val acted = dose.units * (1 - InsulinAction.iobRemaining(InsulinCatalog.byId(dose.profileId)!!, CHECK_END.toMinutes().toDouble()))
+            Event(dose, start.valueMgDl, end.valueMgDl, drop, if (usable) drop / acted else null)
         }
         val values = events.mapNotNull { it.isfMgDl }.sorted()
         val tdd = CarbRatioEstimator.tdd(doses, now)
@@ -172,8 +175,13 @@ object CarbRatioEstimator {
     /** Glucose check window: the meal's absorption end ± tolerance. */
     private val CHECK_END = Duration.ofHours(4)
     private val GLUCOSE_TOLERANCE = Duration.ofMinutes(15)
-    private val BOLUS_BEFORE_MEAL = Duration.ofMinutes(30)
+    /** The app itself advises a pre-bolus of up to 60 min (MealTiming). */
+    private val BOLUS_BEFORE_MEAL = Duration.ofMinutes(60)
     private val BOLUS_AFTER_MEAL = Duration.ofMinutes(15)
+    /** A split's second shot or a top-up this long after the meal is the meal's insulin too. */
+    private val FOLLOW_UP = Duration.ofMinutes(180)
+    /** Records this close together are parts of one meal. */
+    private val SAME_MEAL = Duration.ofMinutes(15)
 
     /**
      * @param glucose CGM measurements (any order)
@@ -198,9 +206,26 @@ object CarbRatioEstimator {
             val p = InsulinCatalog.byId(d.profileId) ?: return@mapNotNull null
             if (p.kind in bolusKinds) d else null
         }
-        val events = meals.sortedBy { it.eatenAt }.mapNotNull { meal ->
+        // Parts of one meal recorded separately (3 g slow + 10 g fast at 17:44) are ONE meal:
+        // each used to take the whole bolus for itself (CR 0.6 and 2.1 g/U; audit 2026-12-02).
+        val merged = meals.sortedBy { it.eatenAt }.fold(mutableListOf<CarbMeal>()) { acc, m ->
+            val last = acc.lastOrNull()
+            if (last != null && Duration.between(last.eatenAt, m.eatenAt) <= SAME_MEAL) {
+                acc[acc.size - 1] = last.copy(
+                    carbsGrams = last.carbsGrams + m.carbsGrams,
+                    proteinGrams = last.proteinGrams + m.proteinGrams,
+                    fatGrams = last.fatGrams + m.fatGrams,
+                )
+            } else {
+                acc += m
+            }
+            acc
+        }
+        val events = merged.mapNotNull { meal ->
+            // The bolus: from BOLUS_BEFORE_MEAL before the meal to BOLUS_AFTER_MEAL after it.
+            // (The bounds were swapped — a pre-bolus over 15 min never matched; audit 2026-12-02.)
             val bolus = boluses
-                .filter { Duration.between(it.injectedAt, meal.eatenAt) <= BOLUS_AFTER_MEAL && Duration.between(meal.eatenAt, it.injectedAt) <= BOLUS_BEFORE_MEAL }
+                .filter { Duration.between(it.injectedAt, meal.eatenAt) <= BOLUS_BEFORE_MEAL && Duration.between(meal.eatenAt, it.injectedAt) <= BOLUS_AFTER_MEAL }
                 .minByOrNull { abs(Duration.between(it.injectedAt, meal.eatenAt).toMillis()) }
                 ?: return@mapNotNull null
             val start = nearestGlucose(sortedGlucose, meal.eatenAt, GLUCOSE_TOLERANCE) ?: return@mapNotNull null
@@ -208,7 +233,17 @@ object CarbRatioEstimator {
             if (end.measuredAt > now) return@mapNotNull null // not finished yet
             val delta = end.valueMgDl - start.valueMgDl - drift.accumulated(meal.eatenAt, meal.eatenAt + CHECK_END)
             if (abs(delta) > 100.0) return@mapNotNull null // outlier: missed carbs or something else
-            val corrected = bolus.units + delta / isfMgDl
+            // Every bolus of the meal (split second shots, top-ups) counts — only the part that
+            // has acted by the check: insulin still on board at 4 h hasn't moved the glucose yet.
+            val checkAt = meal.eatenAt + CHECK_END
+            val mealInsulin = boluses
+                .filter { it == bolus || (it.injectedAt > bolus.injectedAt && it.injectedAt <= meal.eatenAt + FOLLOW_UP) }
+                .sumOf { d ->
+                    val p = InsulinCatalog.byId(d.profileId)!!
+                    val minutes = Duration.between(d.injectedAt, checkAt).toMinutes().toDouble()
+                    d.units * (1 - InsulinAction.iobRemaining(p, minutes))
+                }
+            val corrected = mealInsulin + delta / isfMgDl
             val ratio = if (corrected > 0.2) meal.carbsGrams / corrected else null
             Event(meal, bolus, start.valueMgDl, end.valueMgDl, delta, ratio)
         }
@@ -231,7 +266,8 @@ object CarbRatioEstimator {
         val dosesIn = doses.filter { it.injectedAt >= windowStart && it.injectedAt <= now }
         if (dosesIn.isEmpty()) return 0.0
         val earliest = dosesIn.minOf { it.injectedAt }
-        val days = maxOf(Duration.between(earliest, now).toDays().coerceAtLeast(1), 1)
+        // Fractional days: 1.9 days of history floored to 1 doubled the TDD (audit 2026-12-02).
+        val days = maxOf(Duration.between(earliest, now).toMinutes() / 1440.0, 1.0)
         return dosesIn.sumOf { it.units } / days
     }
 

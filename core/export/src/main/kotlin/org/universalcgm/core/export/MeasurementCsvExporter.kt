@@ -36,7 +36,7 @@ class MeasurementCsvExporter(
                     SCHEMA_VERSION,
                     m.id.toString(),
                     DateTimeFormatter.ISO_INSTANT.format(m.measuredAt),
-                    DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(m.measuredAt.atOffset(offset)),
+                    Csv.localTime(m.measuredAt, offset),
                     // Owner request 2026-11-26: human-readable date in the app's locale
                     // (ru → "26.11.2026 14:30", en → "Nov 26, 2026 2:30 PM").
                     m.measuredAt.atZone(fallbackZone).format(

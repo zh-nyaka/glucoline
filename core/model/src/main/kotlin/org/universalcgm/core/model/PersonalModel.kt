@@ -63,6 +63,14 @@ class PersonalModel private constructor(
             workouts: List<Workout>,
             zone: ZoneId,
             now: Instant,
+            /**
+             * The owner's typed УК/ФЧИ/band factors. The forecast learns its corrections on the
+             * coefficients the advice really uses — a correction found against the estimates
+             * and laid over the typed values bent them up to 60 % (audit 2026-12-02).
+             */
+            typedIsfMgDl: Double? = null,
+            typedCarbRatio: Double? = null,
+            typedBandFactors: List<Double?> = emptyList(),
         ): PersonalModel {
             // The meter is the truth: every analysis sees the CGM moved onto it.
             val recal = MeterRecalibration.apply(cgm)
@@ -80,7 +88,7 @@ class PersonalModel private constructor(
                 isfBands = GlucoseBands.factors(sensitivity.events, { it.glucoseStartMgDl }, { it.isfMgDl }),
                 crBands = cr?.events.orEmpty().let { ev -> GlucoseBands.factors(ev, { it.glucoseStartMgDl }, { it.carbRatio }) },
             )
-            val coefficients = model.coefficients() ?: return model
+            val coefficients = model.coefficients(typedIsfMgDl, typedCarbRatio, typedBandFactors) ?: return model
             return PersonalModel(
                 model.basal, model.drift, model.sensitivity, model.isfMgDl, model.carbRatioEstimate, model.isfBands, model.crBands,
                 // Recalibrates by itself — handed the raw rows so it isn't applied twice.

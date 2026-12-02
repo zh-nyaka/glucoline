@@ -46,12 +46,12 @@ class CalculatorStateTest {
     @Test
     fun correctionGoesToTargetByTheForecast() {
         // 200 → target 125 (70..180 midpoint) = 75 mg/dL ÷ 40 = 1.875: the formula rounds to
-        // 2.0 U, the forecast rounds DOWN to a safe 1.5 U.
+        // 2.0 U, the forecast rounds DOWN to a safe 1 U (whole pen steps by default).
         val c = state.correction(CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2), est)!!
         assertTrue(c.automatic)
         assertEquals(2.0, c.rawUnits, 1e-9)
         assertIs<CorrectionAdvisor.Decision.Add>(c.forecast)
-        assertEquals(1.5, c.units, 1e-9)
+        assertEquals(1.0, c.units, 1e-9)
     }
 
     @Test
@@ -81,8 +81,8 @@ class CalculatorStateTest {
         state.dropText = "2"
         val c = state.correction(CalculatorNow(glucoseMgDl = 200.0, glucoseAgeMinutes = 2, iobUnits = 0.5), est)!!
         assertNull(c.forecast)
-        // 2 mmol/L = 36 mg/dL ÷ 40 = 0.9 → 1.0 U; − 0.5 on board → 0.5 U.
-        assertEquals(0.5, c.units, 1e-9)
+        // 2 mmol/L = 36 mg/dL ÷ 40 = 0.9 → 1 U; − 0.5 on board = 0.4 → 0 whole pen steps.
+        assertEquals(0.0, c.units, 1e-9)
     }
 
     @Test
@@ -93,7 +93,7 @@ class CalculatorStateTest {
     @Test
     fun mealPlanKeepsTheTotalAndNeverEatsSoonerThan15Min() {
         state.carbsText = "50"
-        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 1, targetMgDl = 110.0), est, null)!!
+        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 1, targetMgDl = 110.0), est)!!
         assertEquals(5.0, plan.totalUnits, 1e-9)
         val strategy = plan.strategy!!
         assertEquals(5.0, strategy.plan.totalUnits, 1e-9)
@@ -107,7 +107,7 @@ class CalculatorStateTest {
         state.carbsText = "30"
         state.carbKind = CarbKind.FAST
         val now = CalculatorNow(glucoseMgDl = 97.0, glucoseAgeMinutes = 1, trendMgDlPerMin = 0.0)
-        val plan = state.mealPlan(now, est, null)!!
+        val plan = state.mealPlan(now, est)!!
         val rule = org.universalcgm.core.model.MealTiming.waitMinutes(97.0, 0.0, null, CarbKind.FAST)
         assertEquals(rule, plan.fallbackWaitMinutes)
         val wait = plan.strategy!!.plan.mealOffsetMinutes
@@ -117,7 +117,7 @@ class CalculatorStateTest {
     @Test
     fun withoutFreshGlucoseThereIsNoStrategyButStillADose() {
         state.carbsText = "50"
-        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 40), est, null)!!
+        val plan = state.mealPlan(CalculatorNow(glucoseMgDl = 110.0, glucoseAgeMinutes = 40), est)!!
         assertNull(plan.strategy)
         assertEquals(5.0, plan.totalUnits, 1e-9)
         assertTrue(plan.fallbackWaitMinutes >= 15)
@@ -130,7 +130,7 @@ class CalculatorStateTest {
         state.editBand(3, "0,5")
         val banded = state.correction(CalculatorNow(glucoseMgDl = 300.0, glucoseAgeMinutes = 1), est)!!
         assertEquals(4.0, plain.units, 1e-9) // 4.375 → down to 4.0
-        assertEquals(5.5, banded.units, 1e-9) // 48/20 + 127/40 = 2.4 + 3.175 = 5.575 → 5.5
+        assertEquals(5.0, banded.units, 1e-9) // 48/20 + 127/40 = 2.4 + 3.175 = 5.575 → down to 5
     }
 
     @Test
@@ -141,5 +141,28 @@ class CalculatorStateTest {
         )
         val iob = CalculatorViewModel.bolusOnBoard(doses, t0)
         assertTrue(iob in 2.0..4.0, "iob=$iob")
+    }
+
+    @Test
+    fun aMixedMealCountsEveryPartAndTheProteinAndFat() {
+        // 20 g fast + 40 g slow at CR 10 = 6 U; protein 30 g + fat 20 g = 3 FPU → 27 g late carbs → 2.7 U.
+        state.carbsText = "20"
+        state.carbKind = CarbKind.FAST
+        state.addPart()
+        state.parts[1].carbsText = "40"
+        state.parts[1].kind = CarbKind.SLOW
+        state.proteinText = "30"
+        state.fatText = "20"
+        val now = CalculatorNow(glucoseMgDl = 120.0, glucoseAgeMinutes = 1, targetMgDl = 120.0, trendMgDlPerMin = 0.0)
+        val plan = state.mealPlan(now, est)!!
+        assertEquals(6.0, plan.foodUnits, 1e-9)
+        assertEquals(2.7, plan.fatProteinUnits, 0.01)
+        assertEquals(9.0, plan.totalUnits, 1e-9) // 8.7 → 9 (whole pen steps)
+        assertEquals(CarbKind.SLOW, plan.mainKind)
+        // The wait sits between the fast and the slow rule — weighted by the carbs.
+        val fast = org.universalcgm.core.model.MealTiming.waitMinutes(120.0, 0.0, null, CarbKind.FAST)
+        val slow = org.universalcgm.core.model.MealTiming.waitMinutes(120.0, 0.0, null, CarbKind.SLOW)
+        assertTrue(plan.fallbackWaitMinutes in minOf(fast, slow)..maxOf(fast, slow))
+        assertTrue(plan.strategy != null)
     }
 }

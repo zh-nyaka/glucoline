@@ -21,11 +21,14 @@ import kotlin.math.roundToInt
  * change»). α scales insulin's effect, β_k each class's (the owner's data: legumes and
  * peas rose far less than their label — slow carbs overestimated).
  *
- * **Safety.** A factor only moves with [MIN_SAMPLES] windows behind it, and it is APPLIED
- * only towards LESS insulin (insulin stronger, carbs weaker, within [INSULIN_MAX] /
- * [CARB_MIN]). A finding towards MORE insulin is kept in [Result.observed] for the owner
- * to read, never applied: on the owner's data it came from one probable typo (10 U at night
- * that moved nothing) — an unlogged snack or a mistyped dose must not grow the doses.
+ * **Safety.** A factor only moves with [MIN_SAMPLES] windows behind it. Towards LESS insulin
+ * (insulin stronger, carbs weaker) it may go to [INSULIN_MAX] / [CARB_MIN]. Towards MORE
+ * insulin it needs twice the windows and stops at [INSULIN_MIN] / [CARB_MAX] — narrower on
+ * purpose. Windows that missed by more than [OUTLIER_MG_DL] are left out of the fit: on the
+ * owner's data one probable typo (10 U at night that moved nothing) once pulled the whole
+ * fit, and an unlogged snack looks the same. The first version applied only the «less»
+ * side; that left the forecast blind to post-meal rises (audit 2026-12-02: peaks of
+ * 13–16 mmol/L the advice kept under-dosing).
  */
 object ForecastLearning {
     const val LOOK_BACK_DAYS = 14L
@@ -40,6 +43,11 @@ object ForecastLearning {
     private const val RIDGE = 0.3
     const val INSULIN_MAX = 1.6
     const val CARB_MIN = 0.5
+    /** The «more insulin» side, applied only with [MIN_SAMPLES] × 2 windows. */
+    const val INSULIN_MIN = 0.8
+    const val CARB_MAX = 1.3
+    /** A miss this large is an unlogged meal or a typo, not the model: left out of the fit. */
+    const val OUTLIER_MG_DL = 90.0
     /** Bounds for [Result.observed] — what the data says, shown, not applied. */
     const val OBSERVED_MIN = 0.5
     const val OBSERVED_MAX = 1.6
@@ -99,7 +107,7 @@ object ForecastLearning {
     data class Accuracy(val horizonMin: Int, val windows: Int, val maeMgDl: Double, val biasMgDl: Double)
 
     data class Result(
-        /** Applied: only the directions that lower insulin. */
+        /** Applied: towards less insulin freely, towards more within the narrower bounds. */
         val factors: Factors,
         /** What the data says either way (bounded), for display — includes «more insulin» findings. */
         val observed: Factors,
@@ -119,6 +127,8 @@ object ForecastLearning {
         val insulin: List<InsulinEvent>,
         val carbs: List<Pair<CarbKind, CarbEvent>>,
         val actual: Map<Int, Double>,
+        /** Protein/fat tails (generic curve offsets; the slow class's factor and timing apply). */
+        val tails: List<CarbEvent> = emptyList(),
     )
 
     fun learn(
@@ -142,10 +152,11 @@ object ForecastLearning {
             val csf = isf / coefficients.crAt(w.glucose)
             val ins = timing.events(w.insulin).sumOf { absorbed(it, FIT_HORIZON_MIN) } * isf
             val carbs = kinds.map { k ->
-                w.carbs.filter { it.first == k }.sumOf { (_, e) -> grams(e.copy(curve = timing.carbCurve(k)), FIT_HORIZON_MIN) } * csf
+                val tails = if (k == CarbKind.SLOW) w.tails.sumOf { grams(tail(it, timing), FIT_HORIZON_MIN) } else 0.0
+                (w.carbs.filter { it.first == k }.sumOf { (_, e) -> grams(e.copy(curve = timing.carbCurve(k)), FIT_HORIZON_MIN) } + tails) * csf
             }
             Pair(doubleArrayOf(-ins) + carbs.toDoubleArray(), actual - forecast)
-        }
+        }.filter { abs(it.second) <= OUTLIER_MG_DL }
         val present = (0..kinds.size).map { j -> rows.count { abs(it.first[j]) >= MIN_EFFECT_MG_DL } }
         val w = ridge(rows.map { it.first }, rows.map { it.second })
         fun factor(j: Int) =
@@ -154,15 +165,25 @@ object ForecastLearning {
             insulin = factor(0),
             carbs = kinds.withIndex().associate { (i, k) -> k to factor(i + 1) },
         )
+        // «More insulin» (insulin weaker, carbs stronger) needs twice the evidence.
+        fun moreAllowed(j: Int) = present[j] >= 2 * MIN_SAMPLES
         val factors = timing.copy(
-            insulin = observed.insulin.coerceIn(1.0, INSULIN_MAX),
-            carbs = observed.carbs.mapValues { (_, f) -> f.coerceIn(CARB_MIN, 1.0) },
+            insulin = observed.insulin.coerceIn(if (moreAllowed(0)) INSULIN_MIN else 1.0, INSULIN_MAX),
+            carbs = kinds.withIndex().associate { (i, k) ->
+                k to observed.carb(k).coerceIn(CARB_MIN, if (moreAllowed(i + 1)) CARB_MAX else 1.0)
+            },
         )
+        val before = accuracy(windows, coefficients, Factors(), drift)
+        val withEffects = accuracy(windows, coefficients, factors, drift)
+        // An effect size is kept only when it really makes the forecast miss less — the ridge
+        // fit alone once applied «insulin ×0.82» that made it slightly worse (audit 2026-12-02).
+        val timingOnly = accuracy(windows, coefficients, timing, drift)
+        val applied = if (withEffects.sumOf { it.maeMgDl } < timingOnly.sumOf { it.maeMgDl }) factors else timing
         return Result(
-            factors = factors,
+            factors = applied,
             observed = observed,
-            before = accuracy(windows, coefficients, Factors(), drift),
-            after = accuracy(windows, coefficients, factors, drift),
+            before = before,
+            after = if (applied === factors) withEffects else timingOnly,
             insulinWindows = present[0],
             carbWindows = kinds.withIndex().associate { (i, k) -> k to present[i + 1] },
         )
@@ -191,8 +212,12 @@ object ForecastLearning {
                     val min = Duration.between(m.eatenAt, t).toMinutes()
                     if (min < 0 || min > RecentCarbs.HOURS * 60) null else m.kind to CarbEvent(-min.toDouble(), m.carbsGrams, CarbCurve.of(m.kind))
                 }
+                val tails = meals.mapNotNull { m ->
+                    val min = Duration.between(m.eatenAt, t).toMinutes()
+                    if (min < 0 || min > RecentCarbs.HOURS * 60) null else RecentCarbs.fatProteinTail(m, -min.toDouble())
+                }
                 val actual = HORIZONS.mapNotNull { h -> CgmSampling.valueAt(sorted, t.plus(Duration.ofMinutes(h.toLong())), 5, 20)?.let { h to it } }.toMap()
-                if (actual.isNotEmpty()) out += Window(t, g, (g - past) / 10.0, insulin, carbs, actual)
+                if (actual.isNotEmpty()) out += Window(t, g, (g - past) / 10.0, insulin, carbs, actual, tails)
             }
             t = t.plus(Duration.ofMinutes(STEP_MIN))
         }
@@ -205,9 +230,13 @@ object ForecastLearning {
     private fun curve(w: Window, c: GlucoseCoefficients, f: Factors, drift: BasalDriftRate, horizon: Int): List<GlucosePoint> =
         GlucosePredictor.predict(
             w.glucose, w.trend, f.events(w.insulin),
-            w.carbs.map { (k, e) -> e.copy(grams = e.grams * f.carb(k), curve = f.carbCurve(k)) },
+            w.carbs.map { (k, e) -> e.copy(grams = e.grams * f.carb(k), curve = f.carbCurve(k)) } + w.tails.map { tail(it, f) },
             f.applyTo(c), horizon, drift, w.at,
         )
+
+    /** A protein/fat tail with the slow class's learned strength and timing. */
+    private fun tail(e: CarbEvent, f: Factors): CarbEvent =
+        e.copy(grams = e.grams * f.carb(CarbKind.SLOW), curve = MealMix.fatProteinCurve(f.carbCurve(CarbKind.SLOW)))
 
     // ------------------------------------------------------------------ timing
 

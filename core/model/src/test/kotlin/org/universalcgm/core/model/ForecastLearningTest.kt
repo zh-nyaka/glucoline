@@ -65,13 +65,31 @@ class ForecastLearningTest {
     }
 
     @Test
-    fun `stronger insulin is applied, weaker only reported`() {
+    fun `stronger insulin is applied, weaker applied within the narrow bound`() {
         val stronger = learn(1.3, 1.0)
         assertTrue(stronger.factors.insulin > 1.1, stronger.factors.toString())
 
         val weaker = learn(0.7, 1.0)
-        assertEquals(1.0, weaker.factors.insulin) // never towards more insulin on its own
         assertTrue(weaker.observed.insulin < 0.9, weaker.observed.toString())
+        // Applied towards more insulin, but never past INSULIN_MIN.
+        assertTrue(weaker.factors.insulin < 1.0, weaker.factors.toString())
+        assertTrue(weaker.factors.insulin >= ForecastLearning.INSULIN_MIN, weaker.factors.toString())
+    }
+
+    @Test
+    fun `carbs that rise more than the label are learned, capped`() {
+        val r = learn(1.0, 1.6)
+        assertTrue(r.factors.carb(CarbKind.SLOW) > 1.05, r.factors.toString())
+        assertTrue(r.factors.carb(CarbKind.SLOW) <= ForecastLearning.CARB_MAX, r.factors.toString())
+    }
+
+    @Test
+    fun `a mistyped dose that moved nothing does not grow the doses`() {
+        val (cgm, doses) = scenario(1.0, 1.0)
+        // 10 U «at night» that the body never got: the CGM stays where it was.
+        val typo = InsulinDose(UUID.randomUUID(), t0.plus(Duration.ofHours(30)), "aspart", 10.0)
+        val r = ForecastLearning.learn(cgm, meals, doses + typo, nominal, BasalDriftRate.NONE, now)
+        assertTrue(r.factors.insulin >= 1.0, r.factors.toString())
     }
 
     @Test

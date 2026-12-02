@@ -36,14 +36,27 @@ object RecentCarbs {
         carbFactor: (CarbKind) -> Double = { 1.0 },
         /** The class's curve — on the personal time scale ([ForecastLearning.Factors.carbCurve]). */
         curveFor: (CarbKind) -> CarbCurve = CarbCurve::of,
-    ): List<CarbEvent> = meals.mapNotNull { m ->
+    ): List<CarbEvent> = meals.flatMap { m ->
         val minutes = Duration.between(m.eatenAt, at).toMinutes()
-        if (minutes < -AHEAD_MIN || minutes > HOURS * 60) return@mapNotNull null
+        if (minutes < -AHEAD_MIN || minutes > HOURS * 60) return@flatMap emptyList()
         val dish = dishes.firstOrNull { it.food.matches(m) && it.curve != null && it.risePerGramMgDl != null }
-        if (dish == null) return@mapNotNull CarbEvent(-minutes.toDouble(), m.carbsGrams * carbFactor(m.kind), curveFor(m.kind))
+        if (dish == null) {
+            // Protein and fat: the late tail the meal dose already covers — the forecast must
+            // see it too, or after the meal it reads the extra insulin as «heading low»
+            // (audit 2026-12-02).
+            val tail = fatProteinTail(m, -minutes.toDouble(), carbFactor(CarbKind.SLOW), curveFor(CarbKind.SLOW))
+            return@flatMap listOfNotNull(CarbEvent(-minutes.toDouble(), m.carbsGrams * carbFactor(m.kind), curveFor(m.kind)), tail)
+        }
+        // A measured dish's own curve already holds its protein and fat.
         val grams = if (coefficients != null && glucoseMgDl != null) {
             dish.effectiveGrams(m.carbsGrams, coefficients.crAt(glucoseMgDl), coefficients.isfAt(glucoseMgDl))
         } else null
-        CarbEvent(-minutes.toDouble(), grams ?: m.carbsGrams, dish.curve!!)
+        listOf(CarbEvent(-minutes.toDouble(), grams ?: m.carbsGrams, dish.curve!!))
     }
+
+    /** [FatProteinInsulin]'s hidden carbs of [m] on the late slow tail; null below 1 FPU. */
+    fun fatProteinTail(m: CarbMeal, offsetMinutes: Double, slowFactor: Double = 1.0, slow: CarbCurve = CarbCurve.of(CarbKind.SLOW)): CarbEvent? =
+        FatProteinInsulin.compute(m.proteinGrams, m.fatGrams)?.let {
+            CarbEvent(offsetMinutes, it.hiddenCarbsGrams * slowFactor, MealMix.fatProteinCurve(slow))
+        }
 }

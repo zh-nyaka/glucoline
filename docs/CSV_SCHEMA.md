@@ -68,3 +68,37 @@ A row fills only the columns of its `record_type`; the others are empty.
 | `food_name` | string | Dish name, may be empty; matches a «Моя еда» dish by name. Formula-injection guarded |
 | `workout_type` | enum | `CARDIO` · `LIFTING` |
 | `duration_min` | int | Workout duration, minutes |
+
+# Forecast log CSV — version 1
+
+What the app forecast and advised, next to what happened. Produced by
+`core/export/ForecastLogCsvExporter` as the third file of Settings → Phone → «Поделиться
+всем». Same encoding, line endings, quoting and dialects as above. The log itself lives in
+app-private storage (`AdviceLogStore`, kept 90 days).
+
+Two sources are logged: `dashboard` — the Home forecast and advice, at most every 15 min,
+only from a CGM value at most 15 min old; `meal_plan` — a started meal plan with its shots,
+wait and the forecast WITH the plan (so the post-meal forecast is checked too).
+
+One row per forecast point (horizons 30, 60, 90, 120, 180, 240 min where the forecast reaches).
+
+| Column | Type | Description |
+|---|---|---|
+| `schema_version` | int | `1` |
+| `logged_at_utc` | ISO 8601 instant | When the forecast was made |
+| `logged_at_local` | ISO 8601 with offset | The same moment, local |
+| `source` | enum | `dashboard` · `meal_plan` |
+| `glucose_mmol_l` | decimal | Glucose the forecast started from (meter-recalibrated CGM) |
+| `advice` | string | The advice as shown (dashboard) or the plan's title. Formula-injection guarded |
+| `advised_units` | decimal | The plan's total, U (empty for the dashboard) |
+| `shots` | string | Pen shots, `+<min>min:<units>U` space-separated, minutes from `logged_at` |
+| `meal_offset_min` | int | The meal, minutes from `logged_at` |
+| `carbs_g` | decimal | The planned meal's carbs, g |
+| `horizon_min` | int | Minutes ahead |
+| `target_at_local` | ISO 8601 with offset | `logged_at` + `horizon_min` |
+| `forecast_mmol_l` | decimal | The forecast for that moment |
+| `actual_mmol_l` | decimal | Meter-recalibrated CGM then; empty = not yet / no CGM |
+| `error_mmol_l` | decimal | actual − forecast: > 0 = reality higher than forecast (too little insulin advised) |
+
+Local times carry milliseconds as exactly three digits when they are not zero (since
+2026-12-02; before that trailing zeros were dropped, e.g. `.56`).

@@ -134,6 +134,27 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun shareAllHandsGlucoseCsvToShareSheet() = runTest {
+        val shared = mutableListOf<Pair<String, String>>()
+        val v = SettingsViewModel(
+            settings = Settings(),
+            repository = Repo(listOf(manual("2026-11-24T08:00:00Z"))),
+            documents = { _, _ -> error("not used") },
+            rotatePseudonymSalt = {},
+            clock = clock,
+            zone = { MSK },
+            sharer = { files ->
+                files.forEach { f -> shared += f.name to ByteArrayOutputStream().also(f.content).toString(Charsets.UTF_8) }
+            },
+        )
+        v.shareAll()
+        assertEquals(SettingsMessage.Shared(1, 0), v.messages.first())
+        // No diary rows → only the glucose file.
+        assertEquals(listOf("universal-cgm-2026-10-26_2026-11-24.csv"), shared.map { it.first })
+        assertTrue(shared.single().second.contains("schema_version,id,"))
+    }
+
+    @Test
     fun failedWriteIsReported() = runTest {
         val v = SettingsViewModel(Settings(), Repo(emptyList()), { _, _ -> error("disk full") }, {}, clock, { MSK })
         v.export("content://x")

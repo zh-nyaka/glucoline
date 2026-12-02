@@ -135,6 +135,11 @@ class AppContainer(app: Application) {
         }
     }
 
+    val sharer = AndroidFileSharer(app)
+
+    /** What the app forecast and advised, to check against reality (owner 2026-12-02). */
+    val adviceLog = org.universalcgm.core.database.AdviceLogStore(app)
+
     init {
         // The demo driver's state mirrors the user's demo-mode switch.
         appScope.launch {

@@ -39,6 +39,11 @@
 
     <!-- Carbs (owner feature 2026-11-26) -->
     <string name="carbs_add_button">＋ Еда</string>
+    <string name="meter_add_button">＋ Замер глюкометром</string>
+    <string name="meter_dialog_title">Замер глюкометром</string>
+    <string name="meter_dialog_value">Глюкоза, %1$s</string>
+    <string name="meter_dialog_invalid">Значение вне допустимого диапазона</string>
+    <string name="meter_dialog_save">Сохранить</string>
     <string name="carbs_unit">г</string>
     <string name="carbs_food_tab">Еда</string>
     <string name="carbs_alcohol_tab">Алкоголь</string>

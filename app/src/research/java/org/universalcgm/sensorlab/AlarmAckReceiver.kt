@@ -30,6 +30,12 @@ class AlarmAckReceiver : BroadcastReceiver() {
         // "via" keeps the diagnostic report able to answer HOW the alarm was dismissed.
         val app = context.applicationContext
         if (app is UniversalCgmApplication) {
+            // The reaction counts for the quiet rule (owner 2026-12-01): an answered alarm whose
+            // treatment is recorded and whose forecast settles needn't repeat.
+            AlarmQuietGate.onAcknowledged(
+                app.container.clock.instant(),
+                runCatching { FlavorBle.driver(app.container).streamStatus.value.currentEstimateMgDl }.getOrNull(),
+            )
             app.container.diagnosticLog.record(
                 DiagnosticEvent(
                     app.container.clock.instant(),

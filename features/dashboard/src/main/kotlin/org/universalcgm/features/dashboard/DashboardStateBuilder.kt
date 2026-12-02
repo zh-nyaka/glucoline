@@ -225,6 +225,7 @@ private fun correctionDecision(
             targetMgDl = model!!.targetMgDl,
             drift = model.drift,
             now = i.now,
+            doseStep = i.doseStep,
         ),
     )
 }

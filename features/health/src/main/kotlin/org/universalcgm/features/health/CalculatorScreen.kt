@@ -148,10 +148,10 @@ private fun CalculateTab(
     when (state.mode) {
         CalcMode.FOOD -> FoodSection(state, now, est, english, dishes)
         CalcMode.CORRECTION -> CorrectionSection(state, now, est, english, dishes)
-        CalcMode.FAT_PROTEIN -> FatProteinSection(state, est, english)
     }
     CoefficientsCard(state, viewModel, now, est, english)
-    ForecastAccuracyCard(est.forecast, now.unit, english)
+    val audit by viewModel.audit.collectAsStateWithLifecycle()
+    ForecastAccuracyCard(est.forecast, now.unit, english, audit)
 }
 
 /** The calculator page's tabs; CALCULATE is always first (index 0). */
@@ -168,7 +168,6 @@ private enum class CalcTab {
 private fun modeLabel(m: CalcMode, english: Boolean) = when (m) {
     CalcMode.FOOD -> if (english) "Food" else "На еду"
     CalcMode.CORRECTION -> if (english) "Correction" else "Коррекция"
-    CalcMode.FAT_PROTEIN -> if (english) "Protein & fat" else "Белки и жиры"
 }
 
 /** Сейчас 8,3 ммоль/л ↗ · на борту 1,5 ЕД · цель 6,9 — the inputs nobody has to type. */

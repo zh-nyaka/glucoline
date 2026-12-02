@@ -17,16 +17,21 @@ class InsulinSelectionStore(context: Context) {
     /** True when insulin/carb curves are drawn ON the glucose chart (owner 2026-11-26). */
     fun mergeCharts(): Boolean = prefs.getBoolean(KEY_MERGE, false)
 
+    /** The pen's / syringe's step, U (owner 2026-12-02: «у шприца шаг 1 ед»). */
+    fun doseStep(): Double = prefs.getFloat(KEY_STEP, org.universalcgm.core.model.DoseStep.DEFAULT.toFloat()).toDouble()
+
     fun setBolusId(id: String?) = prefs.edit().putString(KEY_BOLUS, id).apply()
     fun setBasalId(id: String?) = prefs.edit().putString(KEY_BASAL, id).apply()
     fun setLastUsedId(id: String) = prefs.edit().putString(KEY_LAST, id).apply()
     fun setMergeCharts(merge: Boolean) = prefs.edit().putBoolean(KEY_MERGE, merge).apply()
+    fun setDoseStep(units: Double) = prefs.edit().putFloat(KEY_STEP, units.toFloat()).apply()
 
     private companion object {
         const val KEY_BOLUS = "bolus_profile"
         const val KEY_BASAL = "basal_profile"
         const val KEY_LAST = "last_used_profile"
         const val KEY_MERGE = "merge_charts"
+        const val KEY_STEP = "dose_step"
     }
 }
 

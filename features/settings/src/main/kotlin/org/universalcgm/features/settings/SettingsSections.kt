@@ -75,6 +75,14 @@ internal fun ExportSection(
     Button(onClick = onExportRecords, enabled = state.range.isValid && state.recordsCount > 0) {
         Text(stringResource(R.string.export_records_button))
     }
+    // Owner request 2026-12-02: both files at once, by any route the phone offers (Bluetooth too).
+    if (viewModel.canShare) {
+        Button(
+            onClick = viewModel::shareAll,
+            enabled = state.range.isValid && (state.rangeCount > 0 || state.recordsCount > 0),
+        ) { Text(stringResource(R.string.export_share_button)) }
+        Text(stringResource(R.string.export_share_note), style = MaterialTheme.typography.bodySmall)
+    }
     Text(stringResource(R.string.export_note), style = MaterialTheme.typography.bodySmall)
 }
 

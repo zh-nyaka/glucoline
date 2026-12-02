@@ -25,4 +25,17 @@ internal object Csv {
         if (value.isNotEmpty() && value[0] in FORMULA_TRIGGERS) "'$value" else value
 
     private val FORMULA_TRIGGERS = charArrayOf('=', '+', '-', '@', '\t', '\r')
+
+    /**
+     * Local time with offset; a fraction is always 3 digits (ISO_OFFSET_DATE_TIME wrote
+     * «.56» for 560 ms — Python before 3.11 rejects that; audit 2026-12-02).
+     */
+    fun localTime(at: java.time.Instant, offset: java.time.ZoneOffset): String {
+        val t = at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS).atOffset(offset)
+        return if (t.nano == 0) java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(t) else LOCAL_MS.format(t)
+    }
+
+    fun localTime(at: java.time.Instant, zone: java.time.ZoneId): String = localTime(at, zone.rules.getOffset(at))
+
+    private val LOCAL_MS = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
 }

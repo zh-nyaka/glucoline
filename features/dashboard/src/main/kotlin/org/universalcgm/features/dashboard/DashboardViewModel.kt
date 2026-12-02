@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.universalcgm.core.charts.TimeWindow
 import org.universalcgm.core.database.CalculatorCoefficientStore
 import org.universalcgm.core.database.CarbMealRepository
@@ -64,6 +65,10 @@ class DashboardViewModel(
     /** Typed УК/ФЧИ and band factors from the calculator — they win over the learned ones. */
     private val coefficients: CalculatorCoefficientStore? = null,
     private val myFoods: MyFoodRepository? = null,
+    /** A newly saved finger-stick value — research builds turn it into a calibration pair. */
+    private val onMeterSaved: ((Double) -> Unit)? = null,
+    /** The forecast & advice log (owner request 2026-12-02); null = not logged. */
+    private val adviceLog: org.universalcgm.core.database.AdviceLogStore? = null,
 ) : ViewModel() {
     private val window = MutableStateFlow(TimeWindow.H24)
     private val selected = MutableStateFlow(setOf(MeasurementSource.MANUAL_METER, MeasurementSource.DEMO, MeasurementSource.CGM))
@@ -159,6 +164,7 @@ class DashboardViewModel(
             chartHeightDp = settingsSel.chartHeightDp,
             chartTopMgDl = settingsSel.chartTopMgDl,
             bolusInsulinId = insulinSelection?.bolusId(),
+            doseStep = insulinSelection?.doseStep() ?: org.universalcgm.core.model.DoseStep.DEFAULT,
             now = stage2.first,
             sensorWear = stage2.second,
             entries = stage2.third,
@@ -172,17 +178,41 @@ class DashboardViewModel(
             // (owner request 2026-12-01: «после nfc скана или калибровки — то значение»).
             val i = ticked.copy(now = maxOf(ticked.now, clock.instant()))
             val learned = learned(i)
-            emit(
-                buildDashboardState(
-                    i,
-                    demo,
-                    englishAdvice,
-                    learned.isfMgDl,
-                    AdviceModel(learned.coefficients, learned.model.drift, target, learned.dishes, learned.model.forecastFactors),
-                ),
+            val built = buildDashboardState(
+                i,
+                demo,
+                englishAdvice,
+                learned.isfMgDl,
+                AdviceModel(learned.coefficients, learned.model.drift, target, learned.dishes, learned.model.forecastFactors),
             )
+            logForecast(built)
+            emit(built)
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private var lastLogged: Instant? = null
+
+    /**
+     * Saves the Home forecast and advice every [org.universalcgm.core.model.AdviceLog.DASHBOARD_EVERY_MIN]
+     * — only from a fresh CGM value, never in demo mode.
+     */
+    private fun logForecast(s: DashboardUiState) {
+        val log = adviceLog ?: return
+        if (s.demoMode || s.forecast.size < 2) return
+        val at = s.forecast.first().first
+        val cgmAge = s.latestCgm?.let { Duration.between(it.measuredAt, at).toMinutes() } ?: return
+        if (cgmAge > FRESH_CGM_MIN) return
+        if (lastLogged?.let { Duration.between(it, at).toMinutes() < org.universalcgm.core.model.AdviceLog.DASHBOARD_EVERY_MIN } == true) return
+        lastLogged = at
+        val predicted = s.forecast
+            .associate { (t, v) -> Duration.between(at, t).toMinutes().toInt() to v }
+            .filterKeys { it in org.universalcgm.core.model.AdviceLog.HORIZONS }
+        val entry = org.universalcgm.core.model.AdviceLogEntry(
+            at, org.universalcgm.core.model.AdviceLogEntry.Source.DASHBOARD, s.forecast.first().second, predicted,
+            advice = "${s.advice.kind}: ${s.advice.text}".take(300),
+        )
+        viewModelScope.launch { log.append(entry) }
+    }
 
     /** What the advice learned from the records: the model, the coefficients in use, the recent dishes. */
     private class Learned(
@@ -209,13 +239,14 @@ class DashboardViewModel(
         val cgm = i.persisted.filter { it.measuredAt >= since }
         val meals = i.entries.meals.filter { it.eatenAt >= since }
         val doses = i.entries.doses.filter { it.injectedAt >= since }
-        val model = PersonalModel.learn(cgm, meals, doses, i.entries.workouts.filter { it.at >= since }, ZoneId.systemDefault(), i.now)
         val typedIsf = coefficients?.isfMgDl()
-        val coeffs = model.coefficients(
-            typedIsfMgDl = typedIsf,
-            typedCarbRatio = coefficients?.carbRatio(),
-            typedBandFactors = GlucoseBands.BANDS.indices.map { coefficients?.bandFactor(it) },
+        val typedCr = coefficients?.carbRatio()
+        val typedBands = GlucoseBands.BANDS.indices.map { coefficients?.bandFactor(it) }
+        val model = PersonalModel.learn(
+            cgm, meals, doses, i.entries.workouts.filter { it.at >= since }, ZoneId.systemDefault(), i.now,
+            typedIsf, typedCr, typedBands,
         )
+        val coeffs = model.coefficients(typedIsfMgDl = typedIsf, typedCarbRatio = typedCr, typedBandFactors = typedBands)
         val recent = meals.filter { Duration.between(it.eatenAt, i.now).toMinutes() in -RecentCarbs.AHEAD_MIN..RecentCarbs.HOURS * 60 }
         val dishes = if (coeffs == null) emptyList() else i.entries.foods
             .filter { f -> recent.any(f::matches) }
@@ -246,6 +277,26 @@ class DashboardViewModel(
     fun setCurvesOnGlucoseChart(merge: Boolean) {
         curvesOnGlucoseChart.value = merge
         insulinSelection?.setMergeCharts(merge)
+    }
+
+    /** «+ Замер глюкометром» (owner request 2026-12-01): a finger-stick value, now. */
+    fun addMeterReading(mgDl: Double) {
+        val now = clock.instant()
+        viewModelScope.launch {
+            repository.save(
+                org.universalcgm.core.model.Measurement(
+                    id = UUID.randomUUID(),
+                    measuredAt = now,
+                    measuredAtOffset = ZoneId.systemDefault().rules.getOffset(now),
+                    receivedAt = now,
+                    valueMgDl = mgDl,
+                    sourceType = MeasurementSource.MANUAL_METER,
+                    sourceDriverId = org.universalcgm.core.model.Measurement.MANUAL_DRIVER_ID,
+                    qualityStatus = org.universalcgm.core.model.QualityStatus.UNVERIFIED,
+                ),
+            )
+            onMeterSaved?.invoke(mgDl)
+        }
     }
 
     fun addInsulinDose(profileId: String, units: Double, injectedAt: Instant? = null) =
@@ -287,3 +338,6 @@ class DashboardViewModel(
         basalTestSession.cancel()
     }
 }
+
+/** A forecast from an older CGM value is not logged. */
+private const val FRESH_CGM_MIN = 15L

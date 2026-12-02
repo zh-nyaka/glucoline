@@ -14,9 +14,11 @@ class CorrectionAdvisorTest {
         onBoard: List<InsulinEvent> = emptyList(),
         carbs: List<CarbEvent> = emptyList(),
         drift: BasalDriftRate = BasalDriftRate.NONE,
+        doseStep: Double = 0.5,
     ) = CorrectionAdvisor.Input(
         startMgDl = start, trendMgDlPerMin = 0.0, onBoard = onBoard, recentCarbs = carbs,
         coefficients = coeffs, insulin = aspart, lowMgDl = 70.0, highMgDl = 180.0, targetMgDl = 110.0, drift = drift,
+        doseStep = doseStep,
     )
 
     @Test
@@ -26,6 +28,12 @@ class CorrectionAdvisorTest {
         assertEquals(2.5, d.units)
         assertEquals(250.0, d.settledMgDl, 0.5)
         assertTrue(d.settledWithMgDl in 110.0..130.0)
+    }
+
+    @Test
+    fun `a 1 U pen step rounds the correction down to whole units`() {
+        // (250 − 110) / 50 = 2.8 U → 2 U.
+        assertEquals(2.0, assertIs<CorrectionAdvisor.Decision.Add>(CorrectionAdvisor.decide(input(250.0, doseStep = 1.0))).units)
     }
 
     @Test

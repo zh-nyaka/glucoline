@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -53,6 +54,23 @@ internal fun InsulinSection(selection: org.universalcgm.core.database.InsulinSel
             selection.setBasalId(it)
         },
     )
+    // Owner 2026-12-02: «0.5 единицы невозможно уколоть, у шприца шаг 1 ед».
+    var step by remember { mutableStateOf(selection.doseStep()) }
+    Text(stringResource(R.string.insulin_dose_step), style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.selectableGroup()) {
+        listOf(1.0 to R.string.insulin_dose_step_1, 0.5 to R.string.insulin_dose_step_half).forEach { (units, label) ->
+            Row(
+                Modifier.selectable(selected = step == units, role = Role.RadioButton, onClick = {
+                    step = units
+                    selection.setDoseStep(units)
+                }).padding(end = 16.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = step == units, onClick = null)
+                Text(stringResource(label), modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+    }
 }
 
 /** Insulin/carb curves ON the glucose chart or in lanes below it — a «График» setting. */

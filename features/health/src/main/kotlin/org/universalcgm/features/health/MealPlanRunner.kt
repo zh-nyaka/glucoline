@@ -10,6 +10,7 @@ import org.universalcgm.core.database.CarbMealRepository
 import org.universalcgm.core.database.InsulinDoseRepository
 import org.universalcgm.core.model.ActivePlan
 import org.universalcgm.core.model.BolusStrategy
+import org.universalcgm.core.model.CarbMeal
 import org.universalcgm.core.model.InsulinDose
 import org.universalcgm.core.model.InsulinProfile
 import org.universalcgm.core.model.MyFood
@@ -39,6 +40,8 @@ class MealPlanRunner(
     private val mealRepo: CarbMealRepository?,
     private val scope: CoroutineScope,
     private val clock: Clock,
+    /** The forecast & advice log (owner request 2026-12-02); null = not logged. */
+    private val adviceLog: org.universalcgm.core.database.AdviceLogStore? = null,
 ) {
     private val _plan = MutableStateFlow(store?.load()?.takeUnless { it.finished(clock.instant()) })
     val plan: StateFlow<ActivePlan?> = _plan.asStateFlow()
@@ -46,18 +49,46 @@ class MealPlanRunner(
     /** Shots due within this window of «now» count as given on start. */
     private val NOW_WINDOW: Duration = Duration.ofMinutes(1)
 
-    fun start(food: MyFood, strategy: BolusStrategy.Plan, insulin: InsulinProfile, english: Boolean) {
+    fun start(food: MyFood, strategy: BolusStrategy.Plan, insulin: InsulinProfile, english: Boolean) =
+        start(food.name, strategy, insulin, english) { at -> listOf(food.toMeal(at)) }
+
+    /**
+     * A plan for any meal — a dish, or the calculator's meal of several parts (owner request
+     * 2026-12-01). [meals] makes the meal records for the planned meal time.
+     */
+    fun start(
+        title: String,
+        strategy: BolusStrategy.Plan,
+        insulin: InsulinProfile,
+        english: Boolean,
+        meals: (Instant) -> List<CarbMeal>,
+    ) {
         val now = clock.instant()
         reminders?.cancelAll()
-        var plan = ActivePlan.from(food.name, food.carbsGrams, insulin.id, strategy, now)
+        val records = meals(now.plusSeconds(strategy.mealOffsetMinutes * 60L))
+        var plan = ActivePlan.from(title, records.sumOf { it.carbsGrams }, insulin.id, strategy, now)
         plan.steps.forEachIndexed { i, s ->
             if (s.at <= now.plus(NOW_WINDOW)) {
                 plan = plan.withStep(i, s.copy(givenUnits = s.plannedUnits))
                 record(insulin.id, now, s.plannedUnits)
             }
         }
-        val meal = food.toMeal(plan.mealAt)
-        scope.launch { mealRepo?.save(meal) }
+        scope.launch { records.forEach { mealRepo?.save(it) } }
+        // The plan's own forecast — with its shots and the meal — checked later against the CGM.
+        strategy.curve.firstOrNull()?.let { start ->
+            val entry = org.universalcgm.core.model.AdviceLogEntry(
+                at = now,
+                source = org.universalcgm.core.model.AdviceLogEntry.Source.MEAL_PLAN,
+                glucoseMgDl = start.mgDl,
+                predicted = org.universalcgm.core.model.AdviceLog.pick(strategy.curve),
+                advice = title,
+                units = strategy.totalUnits,
+                shots = strategy.shots.map { it.offsetMinutes to it.units },
+                mealOffsetMinutes = strategy.mealOffsetMinutes,
+                carbsGrams = records.sumOf { it.carbsGrams },
+            )
+            scope.launch { adviceLog?.append(entry) }
+        }
         reminders?.let { scheduleAll(plan, it, english, now) }
         update(plan)
     }

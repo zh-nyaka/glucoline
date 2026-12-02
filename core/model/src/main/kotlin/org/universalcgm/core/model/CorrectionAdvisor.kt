@@ -2,7 +2,6 @@ package org.universalcgm.core.model
 
 import java.time.Instant
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -39,6 +38,8 @@ object CorrectionAdvisor {
         val targetMgDl: Double,
         val drift: BasalDriftRate = BasalDriftRate.NONE,
         val now: Instant = Instant.EPOCH,
+        /** The pen's step, U ([DoseStep]). */
+        val doseStep: Double = DoseStep.DEFAULT,
     )
 
     sealed interface Decision {
@@ -64,15 +65,16 @@ object CorrectionAdvisor {
         }
         if (settled <= input.highMgDl) return Decision.Enough(settled)
 
-        var units = floor(input.coefficients.correctionUnits(settled, input.targetMgDl) * 2) / 2
+        val step = input.doseStep
+        var units = DoseStep.floor(input.coefficients.correctionUnits(settled, input.targetMgDl), step)
         // Less than one pen step to the target: nothing to add.
-        if (units < 0.5) return Decision.Enough(settled)
+        if (units < step) return Decision.Enough(settled)
         // The new shot must work out fully within the check, its dip included.
         val withHorizon = max(horizon, input.insulin.delayMinutes + input.insulin.durationMinutes)
-        while (units >= 0.5) {
+        while (units >= step) {
             val with = predict(input, withHorizon, units)
-            if (with.minOf { it.mgDl } >= input.lowMgDl) return Decision.Add(settled, units, with.last().mgDl)
-            units -= 0.5
+            if (with.drop(1).minOf { it.mgDl } >= input.lowMgDl) return Decision.Add(settled, units, with.last().mgDl)
+            units -= step
         }
         return Decision.WaitHigh(settled, base.minOf { it.mgDl })
     }

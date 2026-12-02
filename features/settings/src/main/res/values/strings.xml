@@ -25,6 +25,9 @@
     <string name="export_records_count">Уколов, приёмов еды и\u00A0тренировок за\u00A0период: %1$d</string>
     <string name="export_records_button">Экспортировать уколы, еду и\u00A0тренировки…</string>
     <string name="export_records_done">Экспортировано записей: %1$d</string>
+    <string name="export_share_button">Поделиться всем: глюкоза + уколы, еда, тренировки…</string>
+    <string name="export_share_note">CSV-файлы сразу через меню «Поделиться»: глюкоза, дневник и лог прогнозов и советов со сверкой с реальностью. Bluetooth, мессенджер, почта, облако.</string>
+    <string name="export_share_done">Подготовлено к отправке: измерений %1$d, записей %2$d, прогнозов %3$d</string>
 
     <string name="privacy_title">Конфиденциальность</string>
     <string name="privacy_body">• Все данные хранятся только на этом телефоне, в закрытом хранилище приложения.\n• У приложения нет разрешения на доступ в интернет, нет аналитики и рекламы.\n• Резервное копирование данных приложения отключено.\n• UID меток NFC и адреса Bluetooth не сохраняются; вместо них используются псевдонимы, уникальные для этой установки.</string>
@@ -66,6 +69,9 @@
     <string name="insulin_bolus">Болюсный</string>
     <string name="insulin_basal">Базальный</string>
     <string name="insulin_not_selected">не выбран</string>
+    <string name="insulin_dose_step">Шаг ручки или шприца — все советы в целых шагах</string>
+    <string name="insulin_dose_step_1">1 ЕД</string>
+    <string name="insulin_dose_step_half">0,5 ЕД</string>
     <string name="insulin_dialog_close">Закрыть</string>
     <string name="settings_tab_diabetes">Диабет</string>
     <string name="settings_tab_phone">Телефон</string>

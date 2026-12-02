@@ -13,7 +13,9 @@ import java.time.Instant
  *   seconds.
  *
  * State machine: `IN_RANGE ↔ LOW / HIGH`. Entering LOW/HIGH raises an alarm; staying there
- * re-raises it every [refireInterval]; returning in range for [reArmDelay] re-arms. Values
+ * re-raises it every [refireInterval] — unless [refireGate] says the repeat may wait (the
+ * alarm was answered with a treatment and the forecast settles; asked on every value, so a
+ * breakthrough rings at once); returning in range for [reArmDelay] re-arms. Values
  * that are stale (older than [staleAfter]) or missing do not raise anything — data loss is
  * the service's "no data" notification, not a glucose alarm.
  */
@@ -42,6 +44,13 @@ class AlarmEngine(
     private var lastAlarmAt: Instant? = null
 
     val enabled: Boolean get() = lowThresholdMgDl != null || highThresholdMgDl != null
+
+    /**
+     * Asked before a scheduled repeat: false = stay quiet for now (owner request 2026-12-01).
+     * A NEW excursion ([AlarmEvent.Raised]) always rings — only repeats can be held back.
+     */
+    @Volatile
+    var refireGate: ((kind: AlarmKind, valueMgDl: Double, at: Instant) -> Boolean)? = null
 
     /** Feeds one calibrated value; returns the alarm event it produced, if any. */
     fun evaluate(valueMgDl: Double, at: Instant): AlarmEvent? {
@@ -90,6 +99,8 @@ class AlarmEngine(
         // Already in the same alarm state: re-fire on schedule.
         val last = lastAlarmAt
         if (last == null || Duration.between(last, at) >= refireInterval) {
+            // Held back: the repeat stays due, so the next value asks again.
+            if (refireGate?.invoke(kind, valueMgDl, at) == false) return null
             lastAlarmAt = at
             return AlarmEvent.Refired(kind, valueMgDl, at)
         }

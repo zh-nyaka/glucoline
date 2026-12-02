@@ -137,6 +137,8 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             englishAdvice = container.language.language() == "en",
                             coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
                             myFoods = container.myFoods,
+                            onMeterSaved = { value -> FlavorBle.addMeterCalibration(container, value) },
+                            adviceLog = container.adviceLog,
                         )
                     },
                     rowCard = { FlavorBle.DashboardScanCard(container) },
@@ -175,6 +177,7 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             workoutRepo = container.workouts,
                             planStore = container.activePlans,
                             reminders = container.planReminders,
+                            adviceLog = container.adviceLog,
                         )
                     },
                     viewModel {
@@ -213,6 +216,8 @@ fun UniversalCgmApp(container: AppContainer, appVersion: String) {
                             doseRepo = container.insulinDoses,
                             mealRepo = container.carbMeals,
                             workoutRepo = container.workouts,
+                            sharer = container.sharer,
+                            forecastLog = container.adviceLog::all,
                         )
                     },
                     appVersion = appVersion,

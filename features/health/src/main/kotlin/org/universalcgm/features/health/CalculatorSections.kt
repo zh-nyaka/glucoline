@@ -6,13 +6,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -30,8 +36,10 @@ import org.universalcgm.core.ui.unitLabel
 import kotlin.math.roundToInt
 
 /**
- * «На еду»: a habitual dish or grams + speed → the dose and the strategy to give it
- * (owner request 2026-11-30), with the forecast and the breakdown underneath.
+ * «На еду» (owner request 2026-12-01: «более удобный калькулятор — сразу БЖУ указать и
+ * посчитать тактику; в одном приёме разные по скорости углеводы»): the meal as PARTS — each
+ * its carbs and speed, or a «Моя еда» dish — plus the protein & fat of the whole meal. The
+ * dose and the strategy count everything together, from the current glucose and trend.
  */
 @Composable
 internal fun FoodSection(
@@ -43,45 +51,89 @@ internal fun FoodSection(
 ) {
     if (isLow(now)) return LowCard(english)
     if (dishes.isNotEmpty()) {
+        Note(if (english) "Add from «My food»:" else "Добавить из «Моей еды»:")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             dishes.forEach { d ->
                 FilterChip(
-                    selected = state.selectedFoodId == d.food.id,
-                    onClick = { state.selectFood(d.food.takeIf { state.selectedFoodId != it.id }) },
+                    selected = state.parts.any { it.foodId == d.food.id },
+                    onClick = { state.toggleFood(d.food) },
                     label = { Text(d.food.name, maxLines = 1) },
                     leadingIcon = { ColorDot(TreatmentColors.carbs(d.food.kind)) },
                 )
             }
         }
     }
-    DecimalField(
-        value = state.carbsText,
-        onValueChange = { state.carbsText = it },
-        label = if (english) "Carbs, g" else "Углеводы, г",
-        modifier = Modifier.fillMaxWidth(),
-    )
-    val dish = dishes.firstOrNull { it.food.id == state.selectedFoodId }
+    state.parts.forEachIndexed { i, part ->
+        MealPartRow(state, part, i, dishes, english)
+    }
+    OutlinedButton(onClick = state::addPart, modifier = Modifier.fillMaxWidth()) {
+        Text(if (english) "+ more carbs (another speed)" else "+ ещё углеводы (другой скорости)")
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DecimalField(
+            value = state.proteinText,
+            onValueChange = { state.proteinText = it },
+            label = if (english) "Protein, g" else "Белки, г",
+            modifier = Modifier.weight(1f),
+        )
+        DecimalField(
+            value = state.fatText,
+            onValueChange = { state.fatText = it },
+            label = if (english) "Fat, g" else "Жиры, г",
+            modifier = Modifier.weight(1f),
+        )
+    }
+    if (state.carbRatio(est) <= 0) return Note(if (english) "Enter the carb ratio below." else "Введите УК в карточке ниже.")
+    if (state.isfMgDl(est) <= 0) return Note(if (english) "Enter the ISF below." else "Введите ФЧИ в карточке ниже.")
+    val plan = rememberInBackground(state.mealKey(), dishes, now, est, state.coefficients(est)) {
+        state.mealPlan(now, est, dishes)
+    }?.value ?: return
+    // Owner request 2026-12-01: the counted tactic can be started right here, like a dish's.
+    val canStart = state.insulinName(english) != null && state.activePlanRunning.not()
+    MealPlanCard(plan, now, english, state.insulinName(english), onStart = if (canStart) ({ state.startPlan(plan, english) }) else null)
+}
+
+/** One part: its carbs and speed chips — or, for a dish, its name and the measured note. */
+@Composable
+private fun MealPartRow(
+    state: CalculatorState,
+    part: MealPartState,
+    index: Int,
+    dishes: List<FoodResponseAnalyzer.Response>,
+    english: Boolean,
+) {
+    val dish = part.foodId?.let { id -> dishes.firstOrNull { it.food.id == id } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        DecimalField(
+            value = part.carbsText,
+            onValueChange = { part.carbsText = it },
+            label = (dish?.food?.name?.let { "$it, " } ?: "") + (if (english) "carbs, g" else "углеводы, г"),
+            modifier = Modifier.weight(1f),
+        )
+        if (state.parts.size > 1 || part.carbsText.isNotBlank()) {
+            IconButton(onClick = { state.removePart(part) }) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = if (english) "Remove part ${index + 1}" else "Убрать часть ${index + 1}",
+                )
+            }
+        }
+    }
     if (dish?.risePerGramMgDl != null) {
-        Note(if (english) "Speed and dose from this dish's own measurements." else "Скорость и доза — по замерам этого блюда.")
+        Note(if (english) "Speed and strength from this dish's own measurements." else "Скорость и сила — по замерам этого блюда.")
     } else {
         // FlowRow: «быстрые / средние / медленные» wrap instead of clipping (owner report 2026-11-30).
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CarbKind.entries.forEach { k ->
                 FilterChip(
-                    selected = state.carbKind == k,
-                    onClick = { state.carbKind = k },
+                    selected = part.kind == k,
+                    onClick = { part.kind = k },
                     label = { Text(k.displayLabel(english)) },
                     leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
                 )
             }
         }
     }
-    if (state.carbRatio(est) <= 0) return Note(if (english) "Enter the carb ratio below." else "Введите УК в карточке ниже.")
-    if (state.isfMgDl(est) <= 0) return Note(if (english) "Enter the ISF below." else "Введите ФЧИ в карточке ниже.")
-    val plan = rememberInBackground(state.carbsText, state.carbKind, state.selectedFoodId, dish, dishes, now, est, state.coefficients(est)) {
-        state.mealPlan(now, est, dish, dishes)
-    }?.value ?: return
-    MealPlanCard(plan, now, state.carbKind, english, state.insulinName(english))
 }
 
 /** «Коррекция»: by default current glucose → target, minus insulin on board. */
@@ -148,35 +200,6 @@ internal fun CorrectionSection(
                     (if (english) " − on board " else " − на борту ") + formatAmount(roundTenth(c.iobUnits)) + (if (english) " U" else " ЕД"),
             )
         }
-    }
-}
-
-/** «Белки и жиры» (FPU): the extra insulin for protein & fat and when it acts. */
-@Composable
-internal fun FatProteinSection(state: CalculatorState, est: CalculatorEstimates, english: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DecimalField(
-            value = state.proteinText,
-            onValueChange = { state.proteinText = it },
-            label = if (english) "Protein, g" else "Белки, г",
-            modifier = Modifier.weight(1f),
-        )
-        DecimalField(
-            value = state.fatText,
-            onValueChange = { state.fatText = it },
-            label = if (english) "Fat, g" else "Жиры, г",
-            modifier = Modifier.weight(1f),
-        )
-    }
-    val d = state.fatProtein(est) ?: return
-    ResultCard(d.units, english, prefix = "+", headline = if (english) "after ${d.afterHours} h" else "через ${d.afterHours} ч") {
-        Note(
-            if (english) {
-                "≈${"%.0f".format(d.hiddenCarbsGrams)} g late carbs · extended over ${d.durationHours} h (FPU ${"%.1f".format(d.fpu)})"
-            } else {
-                "≈${"%.0f".format(d.hiddenCarbsGrams)} г поздних углеводов · продлённо за ${d.durationHours} ч (FPU ${"%.1f".format(d.fpu)})"
-            },
-        )
     }
 }
 

@@ -15,10 +15,12 @@ class BolusStrategyTest {
         total: Double = 5.0,
         kind: CarbKind = CarbKind.MEDIUM,
         onBoard: List<InsulinEvent> = emptyList(),
+        low: Double = 70.0,
+        doseStep: Double = 0.5,
     ) = BolusStrategy.Input(
         startMgDl = start, trendMgDlPerMin = 0.0, onBoard = onBoard, recentCarbs = emptyList(),
         mealGrams = grams, mealCurve = CarbCurve.of(kind), totalUnits = total, insulin = aspart,
-        coefficients = coeffs, lowMgDl = 70.0, highMgDl = 180.0, targetMgDl = 110.0,
+        coefficients = coeffs, lowMgDl = low, highMgDl = 180.0, targetMgDl = 110.0, doseStep = doseStep,
     )
 
     @Test
@@ -71,5 +73,23 @@ class BolusStrategyTest {
         val r = BolusStrategy.plan(input(start = 100.0, grams = 30.0, total = 3.0, onBoard = onBoard))
         assertNotNull(r.reducedFromUnits)
         assertTrue(r.plan.totalUnits < 3.0)
+    }
+
+    @Test
+    fun `a start under a raised range bottom does not cut the meal dose to zero`() {
+        // Range bottom 5.0 mmol/L (90 mg/dL), glucose 4.7 (85): the start itself used to fail
+        // «≥ low» and the loop cut 4 U to 0.
+        val r = BolusStrategy.plan(input(start = 85.0, grams = 40.0, total = 4.0, kind = CarbKind.FAST, low = 90.0))
+        assertTrue(r.plan.totalUnits > 0.0, r.toString())
+        assertTrue(r.plan.score.minMgDl >= BolusStrategy.HYPO_MG_DL)
+    }
+
+    @Test
+    fun `whole-unit pen steps — the split and the cuts stay on whole units`() {
+        val r = BolusStrategy.plan(input(grams = 60.0, total = 6.0, kind = CarbKind.SLOW, doseStep = 1.0))
+        r.plan.shots.forEach { assertEquals(0.0, it.units % 1.0, 1e-9, r.plan.shots.toString()) }
+        val onBoard = listOf(InsulinEvent(-30.0, 4.0, aspart))
+        val cut = BolusStrategy.plan(input(start = 100.0, grams = 30.0, total = 3.0, onBoard = onBoard, doseStep = 1.0))
+        assertEquals(0.0, cut.plan.totalUnits % 1.0, 1e-9)
     }
 }

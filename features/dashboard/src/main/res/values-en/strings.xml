@@ -37,6 +37,11 @@
     <string name="insulin_kind_long">Long (basal)</string>
 
     <string name="carbs_add_button">＋ Food</string>
+    <string name="meter_add_button">＋ Meter reading</string>
+    <string name="meter_dialog_title">Finger-stick reading</string>
+    <string name="meter_dialog_value">Glucose, %1$s</string>
+    <string name="meter_dialog_invalid">The value is out of range</string>
+    <string name="meter_dialog_save">Save</string>
     <string name="carbs_unit">g</string>
     <string name="carbs_food_tab">Food</string>
     <string name="carbs_alcohol_tab">Alcohol</string>

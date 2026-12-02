@@ -25,6 +25,9 @@
     <string name="export_records_count">Injections, meals and workouts in range: %1$d</string>
     <string name="export_records_button">Export injections, meals and workouts…</string>
     <string name="export_records_done">Exported records: %1$d</string>
+    <string name="export_share_button">Share everything: glucose + injections, meals, workouts…</string>
+    <string name="export_share_note">The CSV files at once via the share menu: glucose, the diary and the forecast &amp; advice log checked against reality. Bluetooth, messenger, mail, cloud.</string>
+    <string name="export_share_done">Ready to send: %1$d measurements, %2$d records, %3$d forecasts</string>
 
     <string name="privacy_title">Privacy</string>
     <string name="privacy_body">• All data stays on this phone, in the app’s private storage.\n• The app has no internet permission, no analytics, no ads.\n• App-data backup is disabled.\n• NFC tag UIDs and Bluetooth addresses are not stored; per-install pseudonyms are used instead.</string>
@@ -64,6 +67,9 @@
     <string name="insulin_bolus">Bolus</string>
     <string name="insulin_basal">Basal</string>
     <string name="insulin_not_selected">not selected</string>
+    <string name="insulin_dose_step">Pen or syringe step — every advised dose is whole steps</string>
+    <string name="insulin_dose_step_1">1 U</string>
+    <string name="insulin_dose_step_half">0.5 U</string>
     <string name="insulin_dialog_close">Close</string>
     <string name="settings_tab_diabetes">Diabetes</string>
     <string name="settings_tab_phone">Phone</string>

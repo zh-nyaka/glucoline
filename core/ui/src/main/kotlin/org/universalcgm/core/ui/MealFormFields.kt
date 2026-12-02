@@ -16,15 +16,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.CarbKind
+import org.universalcgm.core.model.DoseStep
 import org.universalcgm.core.model.FatProteinInsulin
 import org.universalcgm.core.model.FoodCatalog
 import org.universalcgm.core.model.formatAmount
 
 /** The FPU подсказка — always on top of the meal form (owner request 2026-11-27). */
 @Composable
-fun FatProteinHint(state: MealFormState, carbRatio: Double?, english: Boolean) {
+fun FatProteinHint(state: MealFormState, carbRatio: Double?, english: Boolean, doseStep: Double = DoseStep.DEFAULT) {
     val d = FatProteinInsulin.compute(state.protein, state.fat, carbRatio) ?: return
-    val us = formatAmount(d.units)
+    // A whole pen step at least: FPU ≥ 1 is worth one (owner 2026-12-02: шаг шприца 1 ед).
+    val us = formatAmount(DoseStep.round(d.units, doseStep).coerceAtLeast(doseStep))
     val late = "%.0f".format(d.hiddenCarbsGrams)
     Text(
         if (english) {
