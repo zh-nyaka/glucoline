@@ -109,4 +109,19 @@ class CorrectionAdvisorTest {
         val idle = GlucoseAdvice.advise(glucoseMgDl = 130.0, trendMgDlPerMin = 0.0, minutesSinceGlucose = 1, forecastMgDl = forecast)
         assertEquals(GlucoseAdvice.Kind.WAIT_TO_EAT, idle.kind)
     }
+
+    @Test
+    fun `a meal bolus without its food asks for the meal instead of treating a low`() {
+        // 7 U just injected, the meal not recorded yet: the forecast sees «insulin without food».
+        val d = CorrectionAdvisor.decide(input(160.0, onBoard = listOf(InsulinEvent(-5.0, 7.0, aspart))))
+        val low = assertIs<CorrectionAdvisor.Decision.LowAhead>(d)
+        val a = GlucoseAdvice.advise(
+            glucoseMgDl = 160.0, trendMgDlPerMin = 0.0, minutesSinceGlucose = 1, bolusMinutesAgo = 5,
+            iobUnits = 7.0, isfMgDl = 50.0, targetHighMgDl = 180.0, correction = low, bolusAwaitsMeal = true,
+        )
+        assertEquals(GlucoseAdvice.Kind.WAIT_TO_EAT, a.kind)
+        assertTrue("запишите" in a.text && a.mealWaits != null, a.text)
+        // Without the flag (a correction with no meal) the low warning stays.
+        assertEquals(GlucoseAdvice.Kind.TREAT_LOW, advise(160.0, low, bolusAgo = 5).kind)
+    }
 }

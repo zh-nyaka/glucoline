@@ -115,7 +115,12 @@ internal fun FoodSection(
     }?.value ?: return
     // Owner request 2026-12-01: the counted tactic can be started right here, like a dish's.
     val canStart = state.insulinName(english) != null && state.activePlanRunning.not()
-    MealPlanCard(plan, now, english, state.insulinName(english), onStart = if (canStart) ({ state.startPlan(plan, english) }) else null)
+    MealPlanCard(
+        plan, now, english, state.insulinName(english),
+        onStart = if (canStart) ({ state.startPlan(plan, english) }) else null,
+        onRecordMeal = { state.recordMeal(plan) },
+        mealRecorded = state.mealRecorded,
+    )
 }
 
 /** One part: its carbs and speed chips — or, for a dish, its name and the measured note. */

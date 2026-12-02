@@ -37,6 +37,7 @@ import org.universalcgm.core.ui.MacrosSection
 import org.universalcgm.core.ui.TimePickerHost
 import org.universalcgm.core.ui.rememberMealFormState
 import java.time.Instant
+import org.universalcgm.core.model.formatAmount
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -56,6 +57,10 @@ internal fun CarbDialog(
     carbRatio: Double?,
     /** Bolus→meal wait per carb speed from the current advice (owner 2026-11-30). */
     mealWaits: Map<CarbKind, Int>? = null,
+    /** «Когда есть» (owner request 2026-12-02): bolus now → eat in, per speed. */
+    mealWaitsNow: Map<CarbKind, Int>? = null,
+    /** The bolus of the last 90 min — «when to eat» counts from it. */
+    recentBolus: org.universalcgm.core.model.InsulinDose? = null,
     onSave: (carbsGrams: Double, kind: CarbKind, foodName: String?, at: Instant?, protein: Double, fat: Double) -> Unit,
     onRecordAlcohol: (drink: AlcoholicDrink, carbsGrams: Double) -> Unit,
     onDismiss: () -> Unit,
@@ -90,6 +95,20 @@ internal fun CarbDialog(
                 }
                 FatProteinHint(form, carbRatio, english)
                 CarbsAmountField(form)
+                if (useNow && mealWaitsNow != null) {
+                    if (recentBolus != null) {
+                        org.universalcgm.core.ui.MealTimingLine(
+                            (if (english) "Shot ${formatAmount(recentBolus.units)} U at " else "Укол ${formatAmount(recentBolus.units)} ЕД в ") +
+                                org.universalcgm.core.ui.TimeFormat.time(recentBolus.injectedAt) + (if (english) " — eat:" else " — есть:"),
+                            mealWaitsNow, recentBolus.injectedAt, english,
+                        )
+                    } else {
+                        org.universalcgm.core.ui.MealTimingLine(
+                            if (english) "Injecting now — eat:" else "Если колоть сейчас — есть:",
+                            mealWaitsNow, Instant.now(), english,
+                        )
+                    }
+                }
                 // Owner request 2026-11-26: peak and end as CLOCK TIMES for the meal time.
                 val eatAt = if (useNow) LocalTime.now() else timeState
                 Text(

@@ -36,6 +36,7 @@ internal fun DashboardDialogsHost(
         InsulinDialog(
             bolus = request.bolus,
             defaultId = viewModel.insulinDefaultFor(request.bolus),
+            mealWaits = state?.mealWaitsNow,
             onSave = { profileId, units, at ->
                 viewModel.addInsulinDose(profileId, units, at)
                 insulinDialog.value = null
@@ -87,6 +88,8 @@ internal fun DashboardDialogsHost(
         CarbDialog(
             carbRatio = viewModel.carbRatioEstimate(),
             mealWaits = state?.advice?.mealWaits,
+            mealWaitsNow = state?.mealWaitsNow,
+            recentBolus = state?.recentBolus,
             onSave = { carbs, kind, foodName, at, protein, fat ->
                 viewModel.addCarbMeal(carbs, kind, foodName, at, protein, fat)
                 carbDialog.value = false

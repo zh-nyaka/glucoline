@@ -98,7 +98,11 @@ internal fun MyFoodCard(
                 Steps(strategy.plan, english, u)
                 Note(
                     (if (english) "forecast in range " else "прогноз в диапазоне ") + "${strategy.plan.score.inRangePercent}%" +
-                        if (strategy.plan.shots.size > 1) (if (english) " · a reminder comes for the second shot" else " · о втором уколе придёт напоминание") else "",
+                        when {
+                            strategy.plan.shots.size > 2 -> if (english) " · reminders come for the next shots" else " · о следующих уколах придут напоминания"
+                            strategy.plan.shots.size > 1 -> if (english) " · a reminder comes for the second shot" else " · о втором уколе придёт напоминание"
+                            else -> ""
+                        },
                 )
                 if (planBlocked != null) {
                     Note(planBlocked, MaterialTheme.colorScheme.error)

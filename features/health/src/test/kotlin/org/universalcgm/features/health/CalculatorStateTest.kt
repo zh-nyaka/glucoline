@@ -22,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -223,5 +224,18 @@ class CalculatorStateTest {
         assertTrue(part.per100Invalid)
         assertEquals(null, part.carbsGrams())
         assertEquals(0.0, state.proteinGrams(), 1e-9)
+    }
+
+    @Test
+    fun recordingTheMealMarksItUntilTheInputsChange() {
+        state.carbsText = "30"
+        val now = CalculatorNow(glucoseMgDl = 120.0, glucoseAgeMinutes = 1, targetMgDl = 120.0, trendMgDlPerMin = 0.0)
+        val plan = state.mealPlan(now, est)!!
+        assertFalse(state.mealRecorded)
+        state.recordMeal(plan)
+        assertTrue(state.mealRecorded)
+        // A different meal is a new one — the button is offered again.
+        state.carbsText = "40"
+        assertFalse(state.mealRecorded)
     }
 }

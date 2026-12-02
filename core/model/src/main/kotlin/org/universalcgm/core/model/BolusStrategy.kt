@@ -13,7 +13,9 @@ import kotlin.math.roundToInt
  *   (the owner's rule: never together);
  * - optionally a split into two pen shots — part now, the rest 30–180 min after the meal
  *   (owner's choice 2026-11-30: «время + деление на 2 укола»), kept only when it beats
- *   the best single shot by [SPLIT_GAIN];
+ *   the best single shot by [SPLIT_GAIN]; or into three (owner 2026-12-02: «можно больше
+ *   одного укола, чтоб сахар не выходил за диапазон»), kept only when it beats the best
+ *   two-shot plan by [SPLIT_GAIN] again;
  * - a smaller total, in pen steps ([Input.doseStep]), ONLY when every plan with the full
  *   dose is predicted to fall below the range (e.g. a lot of insulin still on board).
  *
@@ -29,6 +31,10 @@ object BolusStrategy {
     private const val SMOOTH_WEIGHT = 9.0
     private val SPLIT_FRACTIONS = listOf(0.75, 0.6, 0.5)
     private val SECOND_AFTER_MEAL = listOf(30, 60, 90, 120, 150, 180)
+    /** Three shots: the shares, the second after the meal, the third after the second. */
+    private val TRIPLE_FRACTIONS = listOf(Triple(0.5, 0.3, 0.2), Triple(0.4, 0.35, 0.25), Triple(0.6, 0.25, 0.15))
+    private val TRIPLE_SECOND_AFTER_MEAL = listOf(30, 60, 90, 120)
+    private val TRIPLE_THIRD_AFTER_SECOND = listOf(60, 120, 180)
     private const val MIN_SHOT_U = 1.0
     /** 3.9 mmol/L: below it the meal is a hypo treatment, not a dosing case. */
     const val HYPO_MG_DL = 70.0
@@ -131,12 +137,32 @@ object BolusStrategy {
             }
         }
         val split = pick(splits, input)
-        val splitWins = split != null && (
-            (split.safe(input) && !single.safe(input)) ||
-                (split.safe(input) == single.safe(input) && split.score.cost < single.score.cost * SPLIT_GAIN)
-            )
-        return Result(if (splitWins) split!! else single, single)
+        val two = if (split != null && split.beats(single, input)) split else single
+        if (total < 3 * minShot) return Result(two, single)
+        val triples = waits.flatMap { w ->
+            TRIPLE_FRACTIONS.flatMap { (a, b, _) ->
+                val first = DoseStep.round(total * a, input.doseStep)
+                val second = DoseStep.round(total * b, input.doseStep)
+                val third = DoseStep.round(total - first - second, input.doseStep)
+                if (first < minShot || second < minShot || third < minShot) {
+                    emptyList()
+                } else {
+                    TRIPLE_SECOND_AFTER_MEAL.flatMap { s2 ->
+                        TRIPLE_THIRD_AFTER_SECOND.map { s3 ->
+                            simulate(input, w, listOf(Shot(0, first), Shot(w + s2, second), Shot(w + s2 + s3, third)))
+                        }
+                    }
+                }
+            }
+        }
+        val triple = pick(triples, input)
+        return Result(if (triple != null && triple.beats(two, input)) triple else two, single)
     }
+
+    /** More shots only for a clear gain: safer, or as safe and [SPLIT_GAIN] cheaper. */
+    private fun Plan.beats(other: Plan, input: Input) =
+        (safe(input) && !other.safe(input)) ||
+            (safe(input) == other.safe(input) && score.cost < other.score.cost * SPLIT_GAIN)
 
     private fun pick(plans: List<Plan>, input: Input): Plan? =
         plans.filter { it.safe(input) }.minByOrNull { it.score.cost } ?: plans.minByOrNull { it.score.cost }

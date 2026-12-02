@@ -97,6 +97,13 @@ object GlucoseAdvice {
         mealMinutesAgo: Long? = null,
         /** The forecast with what was injected and eaten: minutes ahead → mg/dL (60 and 120). */
         forecastMgDl: Map<Int, Double> = emptyMap(),
+        /**
+         * True when the last bolus (meal-sized, ≤ [MEAL_BOLUS_WINDOW_MIN] ago) has no meal
+         * recorded with it yet: the forecast sees «insulin without food» and calls a low that
+         * the meal about to be eaten will cover (owner report 2026-12-02: 7 U at 12:29, the
+         * rice recorded at 12:56 — meanwhile «опустится до 2,2, съешь 8 г»).
+         */
+        bolusAwaitsMeal: Boolean = false,
     ): Advice {
         if (glucoseMgDl == null || minutesSinceGlucose == null || minutesSinceGlucose > 15) {
             return Advice(Kind.NO_DATA, "—")
@@ -161,6 +168,20 @@ object GlucoseAdvice {
                 h > 0 -> " ещё ~$h ч $m мин"
                 else -> " ещё ~$m мин"
             }
+        }
+        // A meal bolus whose food isn't recorded yet: say when to eat and ask for the meal —
+        // the «low ahead» is the food not being in the forecast. (The real-low branch above
+        // still wins: glucose under range or falling fast.)
+        if (bolusAwaitsMeal && bolusMinutesAgo != null && correction is CorrectionAdvisor.Decision.LowAhead) {
+            val waits = MealTiming.waitsByKind(glucoseMgDl, trendMgDlPerMin, lastBolusInsulin ?: bolusInsulin, carbPeakMinutes)
+                .mapValues { (_, w) -> (w - bolusMinutesAgo.toInt()).coerceAtLeast(0) }
+            val v = if (displayMmolL) num(mgDlToMmol(correction.minMgDl), english) else correction.minMgDl.roundToInt().toString()
+            val head = if (english) {
+                "Bolus $bolusMinutesAgo min ago, no food recorded. Eating? Record it («+ Food») — the forecast counts it. Without food it drops to ~$v in ~${correction.inMinutes} min. Eat in:"
+            } else {
+                "Укол $bolusMinutesAgo мин назад, еда не записана. Едите — запишите её («+ Еда»), прогноз пересчитается. Без еды через ~${correction.inMinutes} мин опустится до ~$v. Есть через:"
+            }
+            return mealAdvice(head, waits, english)
         }
         if (correction != null) {
             predictionAdvice(correction, glucoseMgDl, targetHigh, bolusMinutesAgo, iobUnits, waitNote, displayMmolL, english, sensorCheck)
@@ -281,6 +302,11 @@ object GlucoseAdvice {
             )
         }
     }
+
+    /** A bolus this recent with no meal recorded around it is taken as a meal bolus awaiting its food. */
+    const val MEAL_BOLUS_WINDOW_MIN = 90L
+    /** …if it is at least this big: 1 U is a correction, not a meal. */
+    const val MEAL_BOLUS_MIN_UNITS = 2.0
 
     /** Margin above the range before a settled-high prediction speaks up while glucose is still in range. */
     private const val SETTLED_MARGIN_MG_DL = 18.0

@@ -168,3 +168,30 @@ fun FoodCatalogPicker(state: MealFormState, english: Boolean, modifier: Modifier
         }
     }
 }
+
+/**
+ * «Когда есть» (owner request 2026-12-02: «при вводе инсулина пишется когда есть, при
+ * расчёте углеводов тоже»): [title], then per carb speed its dot and the clock time —
+ * [base] (the injection) + the wait; a time already past reads «сейчас».
+ */
+@Composable
+fun MealTimingLine(title: String, waits: Map<CarbKind, Int>, base: java.time.Instant, english: Boolean, now: java.time.Instant = java.time.Instant.now()) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CarbKind.entries.forEach { k ->
+                val w = waits[k] ?: return@forEach
+                val at = base.plusSeconds(w * 60L)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ColorDot(TreatmentColors.carbs(k))
+                    Text(
+                        " ${if (english) k.labelEn else k.label} " +
+                            if (!at.isAfter(now)) (if (english) "now" else "сейчас") else TimeFormat.time(at),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}

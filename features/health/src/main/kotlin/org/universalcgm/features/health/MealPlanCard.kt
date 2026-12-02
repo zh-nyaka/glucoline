@@ -37,6 +37,10 @@ internal fun MealPlanCard(
     insulinName: String?,
     /** «Начать»: record the first shot and the meal, remind about the rest; null = not offered. */
     onStart: (() -> Unit)? = null,
+    /** «Записать еду в журнал» — the meal now, no plan (owner request 2026-12-02); null = not offered. */
+    onRecordMeal: (() -> Unit)? = null,
+    /** This very meal was already written — the button turns into «записано». */
+    mealRecorded: Boolean = false,
 ) {
     val u = if (english) "U" else "ЕД"
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -72,6 +76,15 @@ internal fun MealPlanCard(
                     Text(
                         (if (english) "Start: inject " else "Начать: укол ") +
                             "${formatAmount(strategy.plan.shots.minByOrNull { it.offsetMinutes }?.units ?: 0.0)} $u " + (if (english) "now" else "сейчас"),
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (onRecordMeal != null) {
+                androidx.compose.material3.OutlinedButton(onClick = onRecordMeal, enabled = !mealRecorded, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (mealRecorded) (if (english) "Meal recorded ✓" else "Еда записана в журнал ✓")
+                        else (if (english) "Record the meal in the journal (now)" else "Записать еду в журнал (сейчас)"),
                         maxLines = 1,
                     )
                 }

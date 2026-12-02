@@ -48,6 +48,8 @@ import org.universalcgm.core.ui.DialogTitle
 internal fun InsulinDialog(
     bolus: Boolean,
     defaultId: String?,
+    /** Bolus now → eat in, per carb speed (owner request 2026-12-02); null = not shown. */
+    mealWaits: Map<org.universalcgm.core.model.CarbKind, Int>? = null,
     onSave: (profileId: String, units: Double, at: java.time.Instant?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -111,6 +113,14 @@ internal fun InsulinDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                // Owner request 2026-12-02: «при вводе инсулина пишется когда есть».
+                if (bolus && useNow && mealWaits != null) {
+                    val english = org.universalcgm.core.database.currentLanguage(androidx.compose.ui.platform.LocalContext.current) == "en"
+                    org.universalcgm.core.ui.MealTimingLine(
+                        if (english) "Eat after this shot:" else "Есть после этого укола:",
+                        mealWaits, java.time.Instant.now(), english,
+                    )
                 }
                 // Owner request 2026-11-28: checkbox rows are full-width toggleable —
                 // every checkbox in these dialogs aligns under the others.

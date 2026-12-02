@@ -103,6 +103,11 @@ internal fun buildDashboardState(
             i.targetHigh,
         ),
         advice = buildGlucoseAdvice(i, cgm, englishAdvice, isfMgDl, adviceModel, forecast),
+        mealWaitsNow = mealWaitsNow(i, cgm, adviceModel),
+        recentBolus = i.entries.doses
+            .filter { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId)?.kind?.bolus == true && it.injectedAt <= i.now }
+            .maxByOrNull { it.injectedAt }
+            ?.takeIf { Duration.between(it.injectedAt, i.now).toMinutes() <= org.universalcgm.core.model.GlucoseAdvice.MEAL_BOLUS_WINDOW_MIN },
         forecast = forecast.map { i.now.plusSeconds(it.minute * 60L) to it.mgDl },
         frontEdge = front,
         hbA1c = org.universalcgm.core.charts.HbA1cEstimate.compute(
@@ -118,6 +123,20 @@ internal fun buildDashboardState(
         curvesOnGlucoseChart = i.merged,
         overlayLegend = overlay?.curves ?: emptyList(),
         chart = chart,
+    )
+}
+
+/**
+ * «Укол сейчас — есть через…» per carb speed, for the injection dialog (owner request
+ * 2026-12-02: «при вводе инсулина пишется когда есть»).
+ */
+private fun mealWaitsNow(i: DashboardInputs, cgm: List<Measurement>, model: AdviceModel?): Map<org.universalcgm.core.model.CarbKind, Int>? {
+    // Without a fresh CGM value: the rule's default wait (no glucose / trend shift).
+    val latest = cgm.lastOrNull()?.takeIf { Duration.between(it.measuredAt, i.now).toMinutes() <= 15 }
+    val timing = model?.factors ?: org.universalcgm.core.model.ForecastLearning.Factors()
+    val insulin = i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId)?.let { timing.profile(it) }
+    return org.universalcgm.core.model.MealTiming.waitsByKind(
+        latest?.valueMgDl, latest?.let { GlucoseTrend.rateOf(cgm, fallbackToOldest = true) }, insulin, timing::carbPeakMinutes,
     )
 }
 
@@ -287,6 +306,10 @@ private fun buildGlucoseAdvice(
         mealMinutesAgo = i.entries.meals.filter { it.eatenAt <= i.now }.maxByOrNull { it.eatenAt }
             ?.let { Duration.between(it.eatenAt, i.now).toMinutes() },
         forecastMgDl = forecast.filter { it.minute == 60 || it.minute == 120 }.associate { it.minute to it.mgDl },
+        bolusAwaitsMeal = lastBolus != null && bolusAgo != null &&
+            bolusAgo <= org.universalcgm.core.model.GlucoseAdvice.MEAL_BOLUS_WINDOW_MIN &&
+            lastBolus.units >= org.universalcgm.core.model.GlucoseAdvice.MEAL_BOLUS_MIN_UNITS &&
+            i.entries.meals.none { it.eatenAt >= lastBolus.injectedAt.minus(Duration.ofMinutes(30)) },
         correction = correctionDecision(
             i, adviceModel,
             latestCgm?.takeIf { (ageMin ?: Long.MAX_VALUE) <= 15 }?.valueMgDl,

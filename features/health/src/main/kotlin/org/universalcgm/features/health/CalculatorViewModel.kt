@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -102,7 +103,7 @@ data class CalculatorNow(
  */
 class CalculatorViewModel(
     doseRepo: InsulinDoseRepository?,
-    mealRepo: CarbMealRepository?,
+    private val mealRepo: CarbMealRepository?,
     measureRepo: MeasurementRepository?,
     settings: SettingsRepository?,
     private val clock: Clock,
@@ -119,6 +120,13 @@ class CalculatorViewModel(
     private val adviceLog: org.universalcgm.core.database.AdviceLogStore? = null,
 ) : ViewModel() {
     val planRunner = MealPlanRunner(planStore, reminders, doseRepo, mealRepo, viewModelScope, clock, adviceLog)
+
+    fun clockNow(): Instant = clock.instant()
+
+    /** «Записать еду в журнал» from the calculator (owner request 2026-12-02). */
+    fun recordMeals(meals: List<CarbMeal>) {
+        viewModelScope.launch { meals.forEach { mealRepo?.save(it) } }
+    }
     private val workouts: Flow<List<Workout>> = workoutRepo?.observeAll() ?: flowOf(emptyList())
     private val doses: Flow<List<InsulinDose>> = doseRepo?.observeAll() ?: flowOf(emptyList())
     private val meals: Flow<List<CarbMeal>> = mealRepo?.observeAll() ?: flowOf(emptyList())

@@ -38,6 +38,10 @@ data class DashboardUiState(
     val hbA1c: Double?,
     /** Meal-timing hint for the top banner (owner request 2026-11-26). */
     val advice: org.universalcgm.core.model.GlucoseAdvice.Advice,
+    /** Bolus now → eat in, per carb speed (the injection dialog); null without fresh CGM. */
+    val mealWaitsNow: Map<org.universalcgm.core.model.CarbKind, Int>? = null,
+    /** The last bolus if ≤ 90 min ago — the meal dialog counts «when to eat» from it. */
+    val recentBolus: org.universalcgm.core.model.InsulinDose? = null,
     /** Sensor wear countdown (research CGM driver only). */
     val sensorWear: SensorWear?,
     /** True while the chart is panned away from "now" (owner request 2026-11-26). */

@@ -415,6 +415,31 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         return true
     }
 
+    /** The meal last written to the journal from this form ([mealKey]) — the button then says «записано». */
+    var recordedKey by mutableStateOf<List<Any?>?>(null)
+        private set
+
+    /**
+     * «Записать еду в журнал» (owner request 2026-12-02): every part now, protein & fat on
+     * the first — without starting a plan (the shot is recorded on its own).
+     */
+    fun recordMeal(plan: MealPlan) {
+        val at = vm.clockNow()
+        val protein = proteinGrams()
+        val fat = fatGrams()
+        vm.recordMeals(
+            plan.parts.mapIndexed { i, p ->
+                CarbMeal(
+                    UUID.randomUUID(), at, p.carbsGrams, p.kind, p.dish?.food?.name,
+                    proteinGrams = if (i == 0) protein else 0.0, fatGrams = if (i == 0) fat else 0.0,
+                )
+            },
+        )
+        recordedKey = mealKey()
+    }
+
+    val mealRecorded: Boolean get() = recordedKey != null && recordedKey == mealKey()
+
     /** A dish's usual portion as a full strategy — the dish card's plan (owner 2026-12-01). */
     fun dishPlan(
         dish: FoodResponseAnalyzer.Response,

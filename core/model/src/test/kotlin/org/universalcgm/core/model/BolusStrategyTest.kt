@@ -92,4 +92,21 @@ class BolusStrategyTest {
         val cut = BolusStrategy.plan(input(start = 100.0, grams = 30.0, total = 3.0, onBoard = onBoard, doseStep = 1.0))
         assertEquals(0.0, cut.plan.totalUnits % 1.0, 1e-9)
     }
+
+    @Test
+    fun `three shots are offered when they clearly beat two`() {
+        // A big slow meal with fat-like long absorption: every plan stays whole-unit and safe;
+        // when three shots win they keep the total and each is at least a pen step.
+        val slow = CarbCurve { m -> (m / 480.0).coerceIn(0.0, 1.0) }
+        val r = BolusStrategy.plan(
+            BolusStrategy.Input(
+                startMgDl = 120.0, trendMgDlPerMin = 0.0, onBoard = emptyList(), recentCarbs = emptyList(),
+                mealGrams = 90.0, mealCurve = slow, totalUnits = 9.0, insulin = aspart,
+                coefficients = coeffs, lowMgDl = 70.0, highMgDl = 180.0, targetMgDl = 110.0, doseStep = 1.0,
+            ),
+        )
+        assertEquals(3, r.plan.shots.size, r.plan.shots.toString())
+        assertEquals(9.0, r.plan.totalUnits, 1e-9)
+        r.plan.shots.forEach { assertTrue(it.units >= 1.0 && it.units % 1.0 == 0.0) }
+    }
 }
