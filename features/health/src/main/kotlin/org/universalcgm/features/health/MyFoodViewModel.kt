@@ -86,6 +86,9 @@ class MyFoodViewModel(
         ): MyFoodState {
             // The basal's drift comes out of the dish's effect and of the ФЧИ estimate (owner 2026-12-01).
             val model = PersonalModel.learn(glucose, meals, doses, workouts, ZoneId.systemDefault(), now)
+            // The usual dishes first (owner request 2026-12-02) — the tab and the calculator chips.
+            @Suppress("NAME_SHADOWING")
+            val foods = org.universalcgm.core.model.DishOrder.sort(foods, { it }, meals, now)
             val isf = typedIsf ?: model.isfMgDl
                 ?: return MyFoodState(foods.map { FoodResponseAnalyzer.analyze(it, meals, doses, glucose, { 0.0 }, now).copy(risePerGramMgDl = null, curve = null) }, hasIsf = false)
             val isfAt = { mgDl: Double ->

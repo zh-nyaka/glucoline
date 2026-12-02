@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
@@ -25,6 +26,8 @@ fun DecimalField(
     label: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
+    /** «Next» moves the cursor to the following field (e.g. per 100 g → weight). */
+    imeAction: ImeAction = ImeAction.Default,
 ) {
     OutlinedTextField(
         value = value,
@@ -33,7 +36,7 @@ fun DecimalField(
         isError = isError,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
         modifier = modifier,
     )
 }

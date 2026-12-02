@@ -33,11 +33,78 @@ enum class CalcMode { FOOD, CORRECTION }
  * скорости углеводы»): carbs and their speed, or a «Моя еда» dish.
  */
 @Stable
-internal class MealPartState(carbs: String = "", kind: CarbKind = CarbKind.MEDIUM, foodId: UUID? = null) {
+internal class MealPartState(
+    carbs: String = "",
+    kind: CarbKind = CarbKind.MEDIUM,
+    foodId: UUID? = null,
+    byLabel: Boolean = false,
+) {
     var carbsText by mutableStateOf(carbs)
     var kind by mutableStateOf(kind)
     /** The «Моя еда» dish this part is; null = typed by hand. */
     var foodId by mutableStateOf(foodId)
+
+    /**
+     * Carbs from the label (owner request 2026-12-02: «указать количество на 100 г и вес»):
+     * [per100Text] g of carbs per 100 g × [weightText] g eaten.
+     */
+    var byLabel by mutableStateOf(byLabel)
+        private set
+    var per100Text by mutableStateOf("")
+    var weightText by mutableStateOf("")
+    /** Protein and fat per 100 g from the same label — optional, the weight is shared. */
+    var proteinPer100Text by mutableStateOf("")
+    var fatPer100Text by mutableStateOf("")
+
+    /** Carbs + protein + fat per 100 g over 100 g is not a food label. */
+    val per100Invalid: Boolean
+        get() = listOf(per100Text, proteinPer100Text, fatPer100Text).sumOf { it.parseDecimal() ?: 0.0 } > 100.0
+
+    private fun fromLabel(per100: String): Double {
+        if (!byLabel || per100Invalid) return 0.0
+        val p = per100.parseDecimal()?.takeIf { it > 0 } ?: return 0.0
+        val w = weightText.parseDecimal()?.takeIf { it > 0 } ?: return 0.0
+        return p * w / 100.0
+    }
+
+    /** Protein / fat of this part from its label, g (0 outside label mode). */
+    fun proteinGrams(): Double = fromLabel(proteinPer100Text)
+    fun fatGrams(): Double = fromLabel(fatPer100Text)
+
+    /** The part's carbs, g; null when not (fully) entered. */
+    fun carbsGrams(): Double? = if (byLabel) {
+        val per100 = per100Text.parseDecimal()?.takeIf { it > 0 && !per100Invalid }
+        val weight = weightText.parseDecimal()?.takeIf { it > 0 }
+        if (per100 == null || weight == null) null else per100 * weight / 100.0
+    } else {
+        carbsText.parseDecimal()?.takeIf { it > 0 }
+    }
+
+    val isBlank: Boolean
+        get() = if (byLabel) per100Text.isBlank() && weightText.isBlank() else carbsText.isBlank()
+
+    /**
+     * Switches the entry; going back to grams keeps the counted carbs (and [CalculatorState.switchPart]
+     * moves the label's protein & fat into the meal's fields) — nothing is lost.
+     */
+    fun switchToLabel(on: Boolean) {
+        if (on == byLabel) return
+        if (!on) {
+            carbsGrams()?.let { carbsText = formatAmount(roundTenth(it)) }
+            proteinPer100Text = ""
+            fatPer100Text = ""
+        }
+        byLabel = on
+    }
+
+    fun clear() {
+        carbsText = ""
+        per100Text = ""
+        weightText = ""
+        proteinPer100Text = ""
+        fatPer100Text = ""
+        foodId = null
+    }
 }
 
 /** A correction: how far to drop, the dose before/after insulin on board. */
@@ -82,17 +149,28 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         set(v) { parts.first().kind = v }
     val selectedFoodId: UUID? get() = parts.first().foodId
 
+    /** A new part opens the way the last hand-typed one is entered (grams or label). */
     fun addPart() {
-        parts += MealPartState()
+        parts += MealPartState(byLabel = parts.lastOrNull { it.foodId == null }?.byLabel ?: false)
     }
 
     fun removePart(part: MealPartState) {
-        if (parts.size > 1) parts.remove(part) else part.apply { carbsText = ""; foodId = null }
+        if (parts.size > 1) parts.remove(part) else part.clear()
     }
+
+    /** Label ↔ grams for one part; the label's protein & fat move into the meal's fields. */
+    fun switchPart(part: MealPartState, toLabel: Boolean) {
+        if (!toLabel) addGrams(part.proteinGrams(), part.fatGrams())
+        part.switchToLabel(toLabel)
+    }
+
+    /** The meal's protein and fat, g: the typed fields + every part's label. */
+    fun proteinGrams(): Double = (proteinText.parseDecimal() ?: 0.0) + parts.sumOf { it.proteinGrams() }
+    fun fatGrams(): Double = (fatText.parseDecimal() ?: 0.0) + parts.sumOf { it.fatGrams() }
 
     /** What the inputs are right now — the key the background plan is recomputed on. */
     fun mealKey(): List<Any?> =
-        parts.map { Triple(it.carbsText, it.kind, it.foodId) } + listOf(proteinText, fatText)
+        parts.map { listOf(it.carbsGrams(), it.kind, it.foodId) } + listOf(proteinGrams(), fatGrams())
 
     /** Typed per-band factors (× on УК and ФЧИ), [GlucoseBands.BANDS] order; blank = from data. */
     val bandTexts = mutableStateListOf<String>().apply {
@@ -185,7 +263,7 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
             addGrams(-food.proteinGrams, -food.fatGrams)
             return
         }
-        val empty = parts.firstOrNull { it.carbsText.isBlank() && it.foodId == null }
+        val empty = parts.firstOrNull { it.isBlank && it.foodId == null }
         val part = MealPartState(formatAmount(food.carbsGrams), food.kind, food.id)
         if (empty != null) parts[parts.indexOf(empty)] = part else parts += part
         addGrams(food.proteinGrams, food.fatGrams)
@@ -207,13 +285,13 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         dishes: List<FoodResponseAnalyzer.Response> = emptyList(),
     ): MealPlan? {
         val meal = parts.mapNotNull { p ->
-            val carbs = p.carbsText.parseDecimal()?.takeIf { it > 0 } ?: return@mapNotNull null
+            val carbs = p.carbsGrams() ?: return@mapNotNull null
             MealPart(carbs, p.kind, p.foodId?.let { id -> dishes.firstOrNull { it.food.id == id } })
         }
         if (meal.isEmpty()) return null
         if (carbRatio(est) <= 0 || isfMgDl(est) <= 0) return null
         return MealPlanning.plan(
-            meal, proteinText.parseDecimal() ?: 0.0, fatText.parseDecimal() ?: 0.0, withDishes(now, est, dishes),
+            meal, proteinGrams(), fatGrams(), withDishes(now, est, dishes),
             coefficients(est), vm.bolusInsulin, est.drift, est.factors, doseStep = vm.doseStep,
         )
     }
@@ -323,8 +401,8 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
     fun startPlan(plan: MealPlan, english: Boolean): Boolean {
         val strategy = plan.strategy ?: return false
         val insulin = vm.bolusInsulin ?: return false
-        val protein = proteinText.parseDecimal() ?: 0.0
-        val fat = fatText.parseDecimal() ?: 0.0
+        val protein = proteinGrams()
+        val fat = fatGrams()
         val title = plan.parts.joinToString(" + ") { it.dish?.food?.name ?: "${formatAmount(it.carbsGrams)} г" }
         vm.planRunner.start(title, strategy.plan, insulin, english) { at ->
             plan.parts.mapIndexed { i, p ->

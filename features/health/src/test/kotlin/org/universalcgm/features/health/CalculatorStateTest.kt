@@ -165,4 +165,63 @@ class CalculatorStateTest {
         assertTrue(plan.fallbackWaitMinutes in minOf(fast, slow)..maxOf(fast, slow))
         assertTrue(plan.strategy != null)
     }
+
+    @Test
+    fun carbsFromTheLabelPer100GramsTimesWeight() {
+        val part = state.parts.first()
+        part.switchToLabel(true)
+        part.per100Text = "60"
+        part.weightText = "50"
+        // 60 g per 100 g × 50 g = 30 g at CR 10 → 3 U.
+        val now = CalculatorNow(glucoseMgDl = 120.0, glucoseAgeMinutes = 1, targetMgDl = 120.0, trendMgDlPerMin = 0.0)
+        assertEquals(3.0, state.mealPlan(now, est)!!.foodUnits, 1e-9)
+        // Back to grams keeps the counted carbs; a new part opens the same way as the last one.
+        state.addPart()
+        assertTrue(state.parts[1].byLabel)
+        part.switchToLabel(false)
+        assertEquals("30", part.carbsText)
+    }
+
+    @Test
+    fun aLabelOver100GramsPer100IsNotCounted() {
+        val part = state.parts.first()
+        part.switchToLabel(true)
+        part.per100Text = "120"
+        part.weightText = "50"
+        assertTrue(part.per100Invalid)
+        assertEquals(null, part.carbsGrams())
+    }
+
+    @Test
+    fun proteinAndFatFromTheLabelShareTheWeightAndAddToTheMealFields() {
+        val part = state.parts.first()
+        state.switchPart(part, true)
+        part.per100Text = "10"
+        part.proteinPer100Text = "20"
+        part.fatPer100Text = "10"
+        part.weightText = "200"
+        state.proteinText = "5"
+        // 200 g: 20 g carbs, 40 + 5 g protein, 20 g fat.
+        assertEquals(20.0, part.carbsGrams()!!, 1e-9)
+        assertEquals(45.0, state.proteinGrams(), 1e-9)
+        assertEquals(20.0, state.fatGrams(), 1e-9)
+        // Back to grams: the label's protein & fat move into the meal's fields.
+        state.switchPart(part, false)
+        assertEquals("20", part.carbsText)
+        assertEquals(45.0, state.proteinGrams(), 1e-9)
+        assertEquals(20.0, state.fatGrams(), 1e-9)
+    }
+
+    @Test
+    fun aLabelOver100GramsInTotalIsNotCounted() {
+        val part = state.parts.first()
+        state.switchPart(part, true)
+        part.per100Text = "60"
+        part.proteinPer100Text = "30"
+        part.fatPer100Text = "20"
+        part.weightText = "100"
+        assertTrue(part.per100Invalid)
+        assertEquals(null, part.carbsGrams())
+        assertEquals(0.0, state.proteinGrams(), 1e-9)
+    }
 }

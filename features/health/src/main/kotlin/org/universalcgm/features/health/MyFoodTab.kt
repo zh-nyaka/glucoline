@@ -92,7 +92,15 @@ internal fun MyFoodTab(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        state.foods.forEach { response ->
+        // Many dishes (owner request 2026-12-02): they come sorted by how often they are eaten;
+        // past DishOrder.SHOWN a name search narrows the list.
+        var query by rememberSaveable { mutableStateOf("") }
+        if (state.foods.size > org.universalcgm.core.model.DishOrder.SHOWN) DishSearchField(query, { query = it }, state.foods.size, english)
+        val shown = if (query.isBlank()) state.foods else state.foods.filter { org.universalcgm.core.model.DishOrder.matches(it.food, query) }
+        if (query.isNotBlank() && shown.isEmpty()) {
+            Text(if (english) "Nothing found." else "Ничего не найдено.", style = MaterialTheme.typography.bodyMedium)
+        }
+        shown.forEach { response ->
             val plan = if (onStartPlan != null) planFor(response) else null
             MyFoodCard(
                 response = response,

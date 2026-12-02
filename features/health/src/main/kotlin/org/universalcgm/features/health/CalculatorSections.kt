@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
@@ -14,12 +16,19 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import org.universalcgm.core.model.DishOrder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.model.CarbKind
@@ -52,11 +61,25 @@ internal fun FoodSection(
     if (isLow(now)) return LowCard(english)
     if (dishes.isNotEmpty()) {
         Note(if (english) "Add from «My food»:" else "Добавить из «Моей еды»:")
+        // Many dishes (owner request 2026-12-02): the usual ones (the list comes sorted) plus
+        // the chosen ones; a search finds the rest.
+        var query by rememberSaveable { mutableStateOf("") }
+        val many = dishes.size > DishOrder.SHOWN
+        if (many) DishSearchField(query, { query = it }, dishes.size, english)
+        val shown = when {
+            !many -> dishes
+            query.isNotBlank() -> dishes.filter { DishOrder.matches(it.food, query) }
+            else -> dishes.filterIndexed { i, d -> i < DishOrder.SHOWN || state.parts.any { it.foodId == d.food.id } }
+        }
+        if (many && query.isNotBlank() && shown.isEmpty()) {
+            Note(if (english) "Nothing found." else "Ничего не найдено.")
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            dishes.forEach { d ->
+            shown.forEach { d ->
                 FilterChip(
                     selected = state.parts.any { it.foodId == d.food.id },
-                    onClick = { state.toggleFood(d.food) },
+                    // A dish picked from the search: the search clears, the dish stays among the chips.
+                    onClick = { state.toggleFood(d.food); query = "" },
                     label = { Text(d.food.name, maxLines = 1) },
                     leadingIcon = { ColorDot(TreatmentColors.carbs(d.food.kind)) },
                 )
@@ -66,6 +89,8 @@ internal fun FoodSection(
     state.parts.forEachIndexed { i, part ->
         MealPartRow(state, part, i, dishes, english)
     }
+    // With a label part the meal fields are for anything on top of it — not typed twice.
+    val labelled = state.parts.any { it.byLabel && it.foodId == null }
     OutlinedButton(onClick = state::addPart, modifier = Modifier.fillMaxWidth()) {
         Text(if (english) "+ more carbs (another speed)" else "+ ещё углеводы (другой скорости)")
     }
@@ -73,13 +98,13 @@ internal fun FoodSection(
         DecimalField(
             value = state.proteinText,
             onValueChange = { state.proteinText = it },
-            label = if (english) "Protein, g" else "Белки, г",
+            label = if (labelled) (if (english) "more protein, g" else "ещё белки, г") else (if (english) "Protein, g" else "Белки, г"),
             modifier = Modifier.weight(1f),
         )
         DecimalField(
             value = state.fatText,
             onValueChange = { state.fatText = it },
-            label = if (english) "Fat, g" else "Жиры, г",
+            label = if (labelled) (if (english) "more fat, g" else "ещё жиры, г") else (if (english) "Fat, g" else "Жиры, г"),
             modifier = Modifier.weight(1f),
         )
     }
@@ -104,14 +129,37 @@ private fun MealPartRow(
 ) {
     val dish = part.foodId?.let { id -> dishes.firstOrNull { it.food.id == id } }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        DecimalField(
-            value = part.carbsText,
-            onValueChange = { part.carbsText = it },
-            label = (dish?.food?.name?.let { "$it, " } ?: "") + (if (english) "carbs, g" else "углеводы, г"),
-            modifier = Modifier.weight(1f),
-        )
-        if (state.parts.size > 1 || part.carbsText.isNotBlank()) {
-            IconButton(onClick = { state.removePart(part) }) {
+        if (part.byLabel && part.foodId == null) {
+            // Owner request 2026-12-02: from the label — carbs per 100 g × the weight.
+            DecimalField(
+                value = part.per100Text,
+                onValueChange = { part.per100Text = it },
+                label = if (english) "carbs per 100 g" else "углев. на 100 г",
+                isError = part.per100Invalid,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+                modifier = Modifier.weight(1f),
+            )
+            Text("×", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
+            DecimalField(
+                value = part.weightText,
+                onValueChange = { part.weightText = it },
+                label = if (english) "weight, g" else "вес, г",
+                imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            DecimalField(
+                value = part.carbsText,
+                onValueChange = { part.carbsText = it },
+                label = (dish?.food?.name?.let { "$it, " } ?: "") + (if (english) "carbs, g" else "углеводы, г"),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        // In label mode the ✕ is always there: the fields don't jump when the first digit lands.
+        if (state.parts.size > 1 || !part.isBlank || part.byLabel) {
+            // Out of the keyboard's «Next» order: from «вес» Next must reach «белки», not land
+            // on ✕ — a second Next then cleared the whole part.
+            IconButton(onClick = { state.removePart(part) }, modifier = Modifier.focusProperties { canFocus = false }) {
                 Icon(
                     Icons.Filled.Close,
                     contentDescription = if (english) "Remove part ${index + 1}" else "Убрать часть ${index + 1}",
@@ -119,6 +167,29 @@ private fun MealPartRow(
             }
         }
     }
+    if (part.byLabel && part.foodId == null) {
+        // The same label's protein & fat (optional) — on the weight above.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DecimalField(
+                value = part.proteinPer100Text,
+                onValueChange = { part.proteinPer100Text = it },
+                label = if (english) "protein per 100 g" else "белки на 100 г",
+                isError = part.per100Invalid,
+                imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+                modifier = Modifier.weight(1f),
+            )
+            DecimalField(
+                value = part.fatPer100Text,
+                onValueChange = { part.fatPer100Text = it },
+                label = if (english) "fat per 100 g" else "жиры на 100 г",
+                isError = part.per100Invalid,
+                modifier = Modifier.weight(1f),
+            )
+            // Lines up with the ✕ of the row above.
+            Spacer(Modifier.width(40.dp))
+        }
+    }
+    if (part.foodId == null) LabelEntryLine(state, part, english)
     if (dish?.risePerGramMgDl != null) {
         Note(if (english) "Speed and strength from this dish's own measurements." else "Скорость и сила — по замерам этого блюда.")
     } else {
@@ -132,6 +203,44 @@ private fun MealPartRow(
                     leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
                 )
             }
+        }
+    }
+}
+
+/**
+ * Under a hand-typed part: in label mode the counted carbs («= 36 г углеводов»), and the
+ * switch between the two ways in — a text link, so the plain grams row stays as simple as before.
+ */
+@Composable
+private fun LabelEntryLine(state: CalculatorState, part: MealPartState, english: Boolean) {
+    if (part.byLabel) {
+        val carbs = part.carbsGrams()
+        fun g(v: Double) = formatAmount(roundTenth(v))
+        val result = when {
+            part.per100Invalid -> if (english) "Per 100 g can't be over 100 g in total" else "На 100 г в сумме не может быть больше 100 г"
+            carbs != null -> "= ${g(carbs)} " + (if (english) "g carbs" else "г углеводов") +
+                (part.proteinGrams().takeIf { it > 0 }?.let { " · ${g(it)} " + if (english) "g protein" else "г белков" } ?: "") +
+                (part.fatGrams().takeIf { it > 0 }?.let { " · ${g(it)} " + if (english) "g fat" else "г жиров" } ?: "")
+            else -> null
+        }
+        // The result on its own line — it no longer wraps around the link.
+        result?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (part.per100Invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+    Row {
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { state.switchPart(part, !part.byLabel) }) {
+            Text(
+                if (part.byLabel) (if (english) "enter grams of carbs" else "ввести граммы углеводов")
+                else (if (english) "from label: per 100 g × weight" else "по этикетке: на 100 г × вес"),
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }
