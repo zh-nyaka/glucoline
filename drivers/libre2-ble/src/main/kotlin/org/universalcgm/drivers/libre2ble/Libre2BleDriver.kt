@@ -19,6 +19,7 @@ import org.universalcgm.drivers.api.DriverResult
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.ArrayDeque
 
 /**
@@ -107,6 +108,9 @@ class Libre2BleDriver(
         logger = logger,
         onSensorExpired = { streamJob?.cancel() },
         onSensorReplaced = { onStreamSensorReplaced() },
+        estimator = { packet, minute, receivedAt ->
+            packetEstimator?.invoke(packet, minute, receivedAt)
+        },
     )
     private val sessionLoop = StreamSessionLoop(
         streamSource = streamSource,
@@ -120,7 +124,14 @@ class Libre2BleDriver(
         },
         logger = logger,
     )
-    private val nfcReader = NfcGlucoseReader(random, clock, readingPipeline, status, logger)
+    private val nfcReader = NfcGlucoseReader(
+        random = random,
+        clock = clock,
+        pipeline = readingPipeline,
+        status = status,
+        logger = logger,
+        scanEstimator = { uid, fram, minute -> scanEstimator?.invoke(uid, fram, minute) },
+    )
     private val selfDiagnosis = DriverSelfDiagnosis(
         driverId = DRIVER_ID,
         clock = clock,
@@ -156,6 +167,38 @@ class Libre2BleDriver(
     /** See [AlarmEngine.refireGate] — the app decides whether a repeat may wait. */
     fun setAlarmRefireGate(gate: ((AlarmEngine.AlarmKind, Double, java.time.Instant) -> Boolean)?) {
         alarmEngine.refireGate = gate
+    }
+
+    // ---------------------------------------------------------------- factory estimator
+
+    /**
+     * Research (drivers/libre2-abbott): an estimator that converts each DECRYPTED stream
+     * packet into a factory-calibrated estimate. When it returns a value for a reading,
+     * that value replaces the finger-stick estimate (measurement marked
+     * [org.universalcgm.core.model.QualityStatus.FACTORY]); when it returns null the
+     * finger-stick path runs exactly as before. Called on the GATT thread — must be
+     * fast and never throw.
+     */
+    @Volatile
+    private var packetEstimator: ((packet: ByteArray, sensorMinute: Int, receivedAt: Instant) -> PacketEstimate?)? = null
+
+    /**
+     * Research: the NFC-scan counterpart — (sensor UID, decrypted 344-byte FRAM, sensor
+     * minute) → estimate. Same fallback rules as [setPacketEstimator].
+     */
+    @Volatile
+    private var scanEstimator: ((uid: ByteArray, fram: ByteArray, sensorMinute: Int) -> PacketEstimate?)? = null
+
+    /** Installs/clears the stream packet estimator; null restores the finger-stick-only path. */
+    fun setPacketEstimator(estimator: ((packet: ByteArray, sensorMinute: Int, receivedAt: Instant) -> PacketEstimate?)?) {
+        packetEstimator = estimator
+        logger.info("ble.estimate_source", mapOf("factory_packet_estimator" to (estimator != null).toString()))
+    }
+
+    /** Installs/clears the NFC scan estimator; null restores the finger-stick-only path. */
+    fun setScanEstimator(estimator: ((uid: ByteArray, fram: ByteArray, sensorMinute: Int) -> PacketEstimate?)?) {
+        scanEstimator = estimator
+        logger.info("ble.estimate_source", mapOf("factory_scan_estimator" to (estimator != null).toString()))
     }
 
     // ---------------------------------------------------------------- NFC (Stage B, step 1)

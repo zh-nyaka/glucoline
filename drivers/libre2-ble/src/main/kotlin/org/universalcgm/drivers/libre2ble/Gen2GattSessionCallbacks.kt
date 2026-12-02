@@ -181,13 +181,20 @@ internal class Gen2GattSessionCallbacks(
     private fun onDataNotification(session: Gen2BleHandshake, value: ByteArray) {
         if (session.phase != Gen2BleHandshake.Phase.AUTHENTICATED) return
         val frame = assembler.offer(value) ?: return
-        val parsed = session.decryptFrame(frame)
-        if (parsed == null) {
+        val plain = session.decryptPacket(frame)
+        if (plain == null) {
             // Undecryptable frames are dropped; the count surfaces in
             // diagnostics, never as a measurement.
             phases.emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.STREAMING, "bad_frame"))
             return
         }
-        phases.emit(Libre2StreamEvent.Frame(parsed))
+        val parsed = BleFrame.parse(plain)
+        if (parsed == null) {
+            // Decryption succeeded but the length/CRC check failed: same treatment —
+            // the packet is not partially trusted.
+            phases.emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.STREAMING, "bad_frame"))
+            return
+        }
+        phases.emit(Libre2StreamEvent.Frame(parsed, plain))
     }
 }

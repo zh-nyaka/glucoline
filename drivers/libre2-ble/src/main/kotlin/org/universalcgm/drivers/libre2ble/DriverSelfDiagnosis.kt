@@ -51,6 +51,7 @@ internal class DriverSelfDiagnosis(
                 DiagnosticCheck(
                     "ble.calibration",
                     when {
+                        status().estimateSource != null -> CheckStatus.OK // factory calibration answers
                         calibrationPairs().isEmpty() -> CheckStatus.WARNING // values are provisional
                         calibrationPairs().size == 1 -> CheckStatus.WARNING
                         else -> CheckStatus.OK

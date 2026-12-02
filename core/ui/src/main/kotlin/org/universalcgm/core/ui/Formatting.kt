@@ -89,6 +89,7 @@ fun qualityLabel(quality: QualityStatus): String = stringResource(
         QualityStatus.VERIFIED -> R.string.quality_verified
         QualityStatus.UNVERIFIED -> R.string.quality_unverified
         QualityStatus.UNCALIBRATED -> R.string.quality_uncalibrated
+        QualityStatus.FACTORY -> R.string.quality_factory
         QualityStatus.STALE -> R.string.quality_stale
         QualityStatus.INVALID -> R.string.quality_invalid
     },

@@ -17,6 +17,8 @@ internal class NfcGlucoseReader(
     private val pipeline: SensorReadingPipeline,
     private val status: MutableStateFlow<StreamStatus>,
     private val logger: DriverEventLogger,
+    /** The research flavor's scan estimator: (uid, decrypted FRAM, sensor minute) → estimate. */
+    private val scanEstimator: (ByteArray, ByteArray, Int) -> PacketEstimate?,
 ) {
     /** Reads the sensor right now; [transceive] must be policy-guarded by the caller. */
     fun read(uid: ByteArray, transceive: (ByteArray) -> ByteArray?): NfcScanOutcome {
@@ -39,7 +41,16 @@ internal class NfcGlucoseReader(
         val raw = parsed.rawAdc ?: return NfcScanOutcome.Failed("no_valid_record")
         val now = clock.instant()
         val measuredAt = now.minusSeconds(60L * (parsed.sensorMinute - parsed.readingAgeMinutes).coerceAtLeast(0))
-        when (val outcome = pipeline.process(raw, parsed.sensorMinute, measuredAt, now, nfcStatus(now))) {
+        val override = try {
+            scanEstimator(uid, fram, parsed.sensorMinute)
+        } catch (e: Exception) {
+            logger.warning(
+                "ble.estimate_override_failed",
+                mapOf("error" to (e.message ?: e.javaClass.simpleName), "path" to "nfc"),
+            )
+            null
+        }
+        when (val outcome = pipeline.process(raw, parsed.sensorMinute, measuredAt, now, nfcStatus(now), override)) {
             is SensorReadingPipeline.Outcome.Implausible -> {
                 // Never show an impossible number as a scan result (owner report 2026-11-26:
                 // −0.5 mmol/L after a single-pair calibration). The read itself worked, the

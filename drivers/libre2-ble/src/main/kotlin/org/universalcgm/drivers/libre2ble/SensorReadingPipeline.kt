@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.universalcgm.core.model.Measurement
 import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.core.model.QualityStatus
+import org.universalcgm.core.model.TrendDirection
 import java.time.Duration
 import java.time.Instant
 import java.util.ArrayDeque
@@ -50,6 +51,12 @@ internal class SensorReadingPipeline(
     /**
      * Processes one sample. [statusUpdate] layers the caller's own fields (NFC marks the
      * source, frames add counters) onto the shared estimate fields.
+     *
+     * [override] — a factory-calibration estimate for this same reading (research:
+     * `drivers/libre2-abbott`). When set it REPLACES the finger-stick estimate; the
+     * measurement is then [QualityStatus.FACTORY] and the trend arrow comes from the
+     * algorithm's own rate. The finger-stick estimator still records the value so it
+     * stays warm for the moment the bridge stops answering.
      */
     fun process(
         rawAdc: Int,
@@ -57,8 +64,21 @@ internal class SensorReadingPipeline(
         measuredAt: Instant,
         receivedAt: Instant,
         statusUpdate: (StreamStatus) -> StreamStatus = { it },
+        override: PacketEstimate? = null,
     ): Outcome {
-        val estimate = calibration().estimate(rawAdc, sensorMinute)
+        val estimate = if (override != null) {
+            RawCalibration.Estimate(
+                mgDl = override.mgDl,
+                provisional = false,
+                calibrationCount = 0,
+                maxResidualMgDl = null,
+                slope = null,
+                intercept = null,
+                plausible = override.mgDl in RawCalibration.MIN_PLAUSIBLE_MG_DL..RawCalibration.MAX_PLAUSIBLE_MG_DL,
+            )
+        } else {
+            calibration().estimate(rawAdc, sensorMinute)
+        }
         if (!estimate.plausible) {
             logger.warning(
                 "ble.estimate_implausible",
@@ -67,17 +87,19 @@ internal class SensorReadingPipeline(
             return Outcome.Implausible(estimate)
         }
         trend.record(estimate.mgDl, measuredAt)
+        val arrow = override?.rateMgDlPerMin?.let(TrendDirection::fromRateMgDlPerMin)
         status.value = statusUpdate(
             status.value.copy(
                 currentRawAdc = rawAdc,
                 currentEstimateMgDl = estimate.mgDl,
                 estimateProvisional = estimate.provisional,
+                estimateSource = override?.source,
                 sensorMinute = sensorMinute,
                 lastFrameAt = receivedAt,
-                trend = trend.current(),
+                trend = arrow ?: trend.current(),
             ),
         )
-        val measurement = buildMeasurement(estimate, measuredAt, receivedAt)
+        val measurement = buildMeasurement(estimate, measuredAt, receivedAt, override, arrow)
         measurements.tryEmit(measurement)
         measurementSink?.invoke(measurement)
         appendToHistory(measurement, receivedAt)
@@ -91,6 +113,8 @@ internal class SensorReadingPipeline(
         estimate: RawCalibration.Estimate,
         measuredAt: Instant,
         receivedAt: Instant,
+        override: PacketEstimate?,
+        arrow: TrendDirection?,
     ): Measurement = Measurement(
         id = UUID.randomUUID(),
         measuredAt = measuredAt,
@@ -100,8 +124,14 @@ internal class SensorReadingPipeline(
         sourceType = MeasurementSource.CGM,
         sourceDriverId = driverId,
         sessionRef = null,
-        qualityStatus = if (estimate.provisional) QualityStatus.UNCALIBRATED else QualityStatus.UNVERIFIED,
-        trend = null,
+        qualityStatus = if (override != null) {
+            QualityStatus.FACTORY
+        } else if (estimate.provisional) {
+            QualityStatus.UNCALIBRATED
+        } else {
+            QualityStatus.UNVERIFIED
+        },
+        trend = arrow,
         note = null,
     )
 

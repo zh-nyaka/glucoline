@@ -84,6 +84,10 @@ object Libre2Wiring {
         created.setAlarmRefireGate(AlarmQuietGate::mayRefire)
         CalibrationPrefs.restoreAlarmThresholds(created)
         created.setPollIntervalMinutes(ResearchPrefs.prefs(app).getInt(ResearchPrefs.KEY_POLL_MINUTES, 0))
+        // The Abbott factory-calibration path (owner decision 2026-12-02, «путь 1»): values
+        // become LibreLink's own numbers while the bridge answers; the finger-stick fit
+        // stays as the fallback. Needs LibreLink installed — retried after every NFC tap.
+        AbbottFactoryEstimator.install(container, created)
         driver = created
         container.appScope.launch {
             created.readings().collect { measurement ->
@@ -140,11 +144,19 @@ object Libre2Wiring {
                 )
                 return
             }
+            // The Abbott factory bridge needs these 6 bytes for every call — keep the
+            // freshest copy of the sensor's patch info.
+            (patch as? PatchInfoResult.Ok)?.info?.bytes?.toByteArray()?.let { bytes ->
+                application?.let { AbbottFactoryEstimator.savePatchInfo(it, bytes) }
+            }
 
             val result = bleDriver.enableStreamingOverNfc(tag.id ?: ByteArray(0), guarded::send)
             val event = when (result) {
                 is Gen2NfcSession.EnableResult.Success -> {
                     _enableResult.value = EnableOutcome.Success
+                    // The patch info was just captured: the factory estimator can install
+                    // now even if LibreLink appeared after the driver was created.
+                    AbbottFactoryEstimator.install(container, bleDriver)
                     // One tap does everything: start the background stream right away so a
                     // value appears without another button press (owner request 2026-11-25).
                     // Only when BLUETOOTH_CONNECT is already granted; otherwise the UI asks
@@ -207,6 +219,13 @@ object Libre2Wiring {
             nfcV.connect()
             val guarded = GuardedNfcTransport(raw = { nfcV.transceive(it) }, gen2ResearchEnabled = true)
             val uid = tag.id ?: ByteArray(0)
+            // Refresh the patch info the factory bridge feeds on (harmless read, and the
+            // sensor may have been replaced since the last enable).
+            PatchInfoResult.parse(guarded.send(NfcCommandPolicy.READ_PATCH_INFO.toByteArray()))
+                .let { it as? PatchInfoResult.Ok }
+                ?.info?.bytes?.toByteArray()
+                ?.let { bytes -> application?.let { app -> AbbottFactoryEstimator.savePatchInfo(app, bytes) } }
+            AbbottFactoryEstimator.install(container, driver)
             _nfcReadResult.value = driver.readNfcNow(uid, guarded::send)
         } catch (_: IOException) {
             _nfcReadResult.value = NfcScanOutcome.Failed("tag_lost")

@@ -44,7 +44,12 @@ enum class SampleKind { CAPILLARY_BLOOD, INTERSTITIAL_FLUID, SYNTHETIC }
  * - [INVALID]: failed validation (out of range, integrity error). Kept only for
  *   diagnostics; excluded from charts.
  */
-enum class QualityStatus { VERIFIED, UNVERIFIED, UNCALIBRATED, STALE, INVALID }
+enum class QualityStatus {
+    VERIFIED, UNVERIFIED, UNCALIBRATED,
+    /** Research CGM: the Abbott factory calibration produced this value (libre2-abbott bridge). */
+    FACTORY,
+    STALE, INVALID,
+}
 
 enum class TrendDirection {
     RISING_FAST, RISING, STABLE, FALLING, FALLING_FAST;
@@ -92,8 +97,11 @@ data class Measurement(
 ) {
     init {
         require(valueMgDl.isFinite()) { "valueMgDl must be finite" }
-        require(trend == null || (sourceType == MeasurementSource.CGM && qualityStatus == QualityStatus.VERIFIED)) {
-            "trend is only allowed on verified CGM readings"
+        require(
+            trend == null || (sourceType == MeasurementSource.CGM &&
+                (qualityStatus == QualityStatus.VERIFIED || qualityStatus == QualityStatus.FACTORY))
+        ) {
+            "trend is only allowed on factory-calibrated CGM readings"
         }
         require(note == null || sourceType == MeasurementSource.MANUAL_METER) { "notes are only for manual entries" }
         require(note == null || note.length <= MAX_NOTE_LENGTH) { "note too long" }

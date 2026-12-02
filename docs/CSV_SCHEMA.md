@@ -24,7 +24,7 @@ One row per measurement, sorted by `measured_at_utc`. Produced by
 | `sample_kind` | enum | `CAPILLARY_BLOOD` (meter) · `INTERSTITIAL_FLUID` (CGM) |
 | `source_driver_id` | string | `manual` or a driver id |
 | `session_ref` | string | Pseudonymous sensor/session reference, may be empty |
-| `quality_status` | enum | `VERIFIED` · `UNVERIFIED` · `UNCALIBRATED` (research CGM: placeholder scale, no finger-stick pairs yet) · `STALE` · `INVALID` (see ARCHITECTURE.md) |
+| `quality_status` | enum | `VERIFIED` · `UNVERIFIED` · `UNCALIBRATED` (research CGM: placeholder scale, no finger-stick pairs yet) · `FACTORY` (research CGM: Abbott factory calibration via the `libre2-abbott` bridge) · `STALE` · `INVALID` (see ARCHITECTURE.md) |
 | `trend` | enum | Empty unless a verified CGM driver supplied it |
 | `note` | string | User note; formula-injection guarded (leading `= + - @` prefixed with `'`) |
 

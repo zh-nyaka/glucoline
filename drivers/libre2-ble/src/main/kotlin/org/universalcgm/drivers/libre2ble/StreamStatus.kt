@@ -17,6 +17,8 @@ data class StreamStatus(
     /** Current glucose estimate in mg/dL (placeholder scale while uncalibrated). */
     val currentEstimateMgDl: Double?,
     val estimateProvisional: Boolean,
+    /** Who produced [currentEstimateMgDl]: null = the finger-stick fit, "abbott" = factory. */
+    val estimateSource: String? = null,
     /** True when the latest estimate came from an NFC scan rather than the BLE stream. */
     val lastSourceNfc: Boolean = false,
     /** Libre-style trend arrow from the recent estimates (owner request 2026-11-25). */

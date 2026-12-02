@@ -36,15 +36,21 @@
     proprietary code, personal use only, same model Juggluco uses. No LibreLink installed ⇒
     no factory values (the finger-stick calibration remains the fallback).
   - Values it produces are the **same numbers LibreLink displays** (factory calibration,
-    per-sensor coefficients, temperature compensation, filtering). Expect meter agreement
-    ~9–12% MARD — the physical ceiling of interstitial-vs-blood; exact coincidence is
-    impossible during rapid changes regardless of software.
+    per-sensor coefficients, temperature compensation, filtering, trend arrows and rate —
+    `Measurement.trend` is populated from the algorithm's own rate, measurements are
+    `QualityStatus.FACTORY`). Expect meter agreement ~9–12% MARD — the physical ceiling of
+    interstitial-vs-blood; exact coincidence is impossible during rapid changes regardless
+    of software.
+  - Integrated end-to-end: every decrypted stream packet and every NFC FRAM scan goes to
+    the bridge first; when it answers, its value replaces the finger-stick estimate, when
+    it does not (or throws) the finger-stick path runs unchanged — the bridge failing never
+    stops the stream. The bridge's per-sensor algorithm state is persisted in filesDir;
+    the 6-byte patch info it feeds on is captured by the NFC sessions and stored in
+    SharedPreferences. The estimator calls run on the GATT/NFC threads behind one mutex.
   - It has never run against a real sensor yet (the C++ is syntax-checked and a faithful
     port of code Juggluco runs in production, but the first end-to-end test is on hardware).
-  - The bridge serializes every call behind one mutex; the algorithm state is an opaque
-    per-sensor blob the driver must persist and thread through calls.
   - Fallback order: Abbott bridge → finger-stick `RawCalibration` (placeholder slope) —
-    the display states which one produced the number.
+    the status (`estimateSource`) and the measurement quality say which one produced a number.
 - Demo data is synthetic, in-memory only, and excluded from export.
 - No statistics (TIR, averages, GMI) — deliberately postponed so that methods and limitations
   can be documented first (see doctor-viewer plan).

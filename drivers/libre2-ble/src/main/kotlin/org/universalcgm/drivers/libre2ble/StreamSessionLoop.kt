@@ -27,7 +27,7 @@ internal class StreamSessionLoop(
     private val status: MutableStateFlow<StreamStatus>,
     private val connectionState: MutableStateFlow<ConnectionState>,
     private val pollIntervalMinutes: () -> Int,
-    private val onFrame: (BleFrame) -> Unit,
+    private val onFrame: (BleFrame, ByteArray) -> Unit,
     private val onFatalFailure: (String) -> Unit,
     private val logger: DriverEventLogger,
 ) {
@@ -47,7 +47,7 @@ internal class StreamSessionLoop(
                 streamSource.openStream(provisioning, sensorKey).collect { event ->
                     when (event) {
                         is Libre2StreamEvent.Frame -> {
-                            onFrame(event.frame)
+                            onFrame(event.frame, event.packet)
                             if (pollIntervalMinutes() > 0) pollFrameReceived = true
                         }
                         is Libre2StreamEvent.State -> onStateEvent(event)

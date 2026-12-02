@@ -81,11 +81,15 @@ class Gen2BleHandshake(
     /** The stream prefix from the provisioning record, needed for frame decryption. */
     fun streamPrefix(): ByteArray = provisioning.copyOfRange(0, 4)
 
-    fun decryptFrame(frame46: ByteArray): BleFrame? {
+    /** The decrypted (still unparsed) 46-byte packet, or null on crypto failure. */
+    fun decryptPacket(frame46: ByteArray): ByteArray? {
         val key = sessionKey ?: return null
-        val plain = Gen2Crypto.decryptBleFrame(key, streamPrefix(), frame46) ?: return null
-        return BleFrame.parse(plain)
+        return Gen2Crypto.decryptBleFrame(key, streamPrefix(), frame46)
     }
+
+    /** Decrypts and parses; null when either step fails (the packet is not trusted). */
+    fun decryptFrame(frame46: ByteArray): BleFrame? =
+        decryptPacket(frame46)?.let(BleFrame::parse)
 
     private fun fail(reason: String): ByteArray? {
         phase = Phase.FAILED

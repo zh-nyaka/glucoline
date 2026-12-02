@@ -27,6 +27,13 @@ internal class StreamFrameHandler(
      * The driver drops the previous sensor's calibration pairs (owner rule 2026-11-30).
      */
     private val onSensorReplaced: () -> Unit,
+    /**
+     * The research flavor's packet estimator ([Libre2BleDriver.packetEstimator]):
+     * (decrypted packet, sensor minute, receive time) → factory estimate, or null to keep
+     * the finger-stick path. Consulted on the GATT thread — implementations must be fast
+     * and never throw.
+     */
+    private val estimator: (ByteArray, Int, Instant) -> PacketEstimate?,
 ) {
     /** Sensor-age anchor: the arrival instant of a frame whose sensor minute is known. */
     private var epoch: Instant? = null
@@ -40,7 +47,7 @@ internal class StreamFrameHandler(
         lastFrameMinute = null
     }
 
-    fun accept(frame: BleFrame) {
+    fun accept(frame: BleFrame, packet: ByteArray) {
         val now = clock.instant()
         if (epoch == null) epoch = now.minus(Duration.ofMinutes(frame.sensorMinute.toLong()))
         val previousMinute = lastFrameMinute
@@ -94,7 +101,17 @@ internal class StreamFrameHandler(
             Duration.ofMinutes((frame.sensorMinute - (current.lagMinutes ?: 0)).toLong()),
         )
         status.update { it.copy(framesDecoded = it.framesDecoded + 1) }
-        when (pipeline.process(current.rawAdc, frame.sensorMinute, measuredAt, now, frameStatus)) {
+        // The factory estimator sees every DECODED packet: it may return a value (which
+        // replaces the finger-stick estimate for this reading) or null (bridge not
+        // installed/failed → the documented fallback). Exceptions must not kill the
+        // GATT callback thread: any throw means "no estimate".
+        val override = try {
+            estimator(packet, frame.sensorMinute, now)
+        } catch (e: Exception) {
+            logger.warning("ble.estimate_override_failed", mapOf("error" to (e.message ?: e.javaClass.simpleName)))
+            null
+        }
+        when (pipeline.process(current.rawAdc, frame.sensorMinute, measuredAt, now, frameStatus, override)) {
             is SensorReadingPipeline.Outcome.Implausible ->
                 status.update { it.copy(calibration = calibration(), currentEstimateMgDl = null) }
             is SensorReadingPipeline.Outcome.Accepted -> Unit

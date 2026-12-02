@@ -47,7 +47,11 @@ internal class FixedClock(var now: Instant = Instant.parse("2026-11-25T12:00:00Z
     override fun instant(): Instant = now
 }
 
-internal fun driverFrame(sensorMinute: Int, currentAdc: Int): BleFrame {
+internal fun driverFrame(sensorMinute: Int, currentAdc: Int): BleFrame =
+    BleFrame.parse(driverPacket(sensorMinute, currentAdc))!!
+
+/** The decrypted 46-byte packet behind [driverFrame] — the factory estimator consumes it. */
+internal fun driverPacket(sensorMinute: Int, currentAdc: Int): ByteArray {
     val plain = ByteArray(46)
     writeDriverRecord(plain, 0, currentAdc) // trend record 0 = current sample
     plain[42] = (sensorMinute and 0xFF).toByte()
@@ -55,8 +59,12 @@ internal fun driverFrame(sensorMinute: Int, currentAdc: Int): BleFrame {
     val crc = Gen2Crypto.crc16(plain.copyOfRange(2, 44))
     plain[44] = (crc and 0xFF).toByte()
     plain[45] = ((crc ushr 8) and 0xFF).toByte()
-    return BleFrame.parse(plain)!!
+    return plain
 }
+
+/** A Frame event with its decrypted packet, as the transport now emits them. */
+internal fun driverFrameEvent(sensorMinute: Int, currentAdc: Int): Libre2StreamEvent.Frame =
+    Libre2StreamEvent.Frame(driverFrame(sensorMinute, currentAdc), driverPacket(sensorMinute, currentAdc))
 
 private fun writeDriverRecord(plain: ByteArray, index: Int, adc: Int) {
     val bits = adc and 0x3FFF

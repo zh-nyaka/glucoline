@@ -37,7 +37,7 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = flowOf(
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0x04B0)), // 1200
+            driverFrameEvent(sensorMinute = 100, currentAdc = 0x04B0), // 1200
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.start()
@@ -69,7 +69,7 @@ class Libre2BleDriverTest {
         val collector = launch { driver.readings().collect { received.add(it) } }
 
         source.events = flowOf(
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0x1F40)),
+            driverFrameEvent(sensorMinute = 100, currentAdc = 0x1F40),
         )
         driver.start()
         advanceUntilIdle()
@@ -110,7 +110,7 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = flowOf(
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0)), // invalid marker
+            driverFrameEvent(sensorMinute = 100, currentAdc = 0), // invalid marker
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.addCalibrationPair(rawAdc = 8000, meterMgDl = 160.0, sensorMinute = 99)
@@ -132,7 +132,7 @@ class Libre2BleDriverTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = flowOf(
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = Libre2BleDriver.WEAR_LIMIT_MINUTES + 1, currentAdc = 0x1F40)),
+            driverFrameEvent(sensorMinute = Libre2BleDriver.WEAR_LIMIT_MINUTES + 1, currentAdc = 0x1F40),
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.start()
@@ -150,7 +150,7 @@ class Libre2BleDriverTest {
         val source = FakeSource()
         source.events = flowOf(
             // Provisional estimate: 1200 * 0.1 = 120 mg/dL — below the low threshold.
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0x04B0)),
+            driverFrameEvent(sensorMinute = 100, currentAdc = 0x04B0),
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.setAlarmThresholds(lowMgDl = 150.0, highMgDl = null)
@@ -175,7 +175,7 @@ class Libre2BleDriverTest {
         val source = FakeSource()
         // Placeholder scale: 7000 * 0.1 = 700 mg/dL — above the meter range (600 mg/dL).
         source.events = flowOf(
-            Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0x1B58)),
+            driverFrameEvent(sensorMinute = 100, currentAdc = 0x1B58),
         )
         val driver = Libre2BleDriver(source, store, this, FixedClock())
         driver.setAlarmThresholds(lowMgDl = 500.0, highMgDl = null)

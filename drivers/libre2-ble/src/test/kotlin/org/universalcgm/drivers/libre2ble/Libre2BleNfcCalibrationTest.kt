@@ -58,9 +58,9 @@ class Libre2BleNfcCalibrationTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = kotlinx.coroutines.flow.flow {
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 100, currentAdc = 0x04B0))) // 1200 raw → 120 mg/dL
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 105, currentAdc = 0x04F6))) // 1270 raw → 127
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 106, currentAdc = 0x04F6)))
+            emit(driverFrameEvent(sensorMinute = 100, currentAdc = 0x04B0)) // 1200 raw → 120 mg/dL
+            emit(driverFrameEvent(sensorMinute = 105, currentAdc = 0x04F6)) // 1270 raw → 127
+            emit(driverFrameEvent(sensorMinute = 106, currentAdc = 0x04F6))
             awaitCancellation()
         }
         val driver = Libre2BleDriver(source, store, this, FixedClock())
@@ -225,10 +225,10 @@ class Libre2BleNfcCalibrationTest {
         store.save(provisionedSensor)
         val source = FakeSource()
         source.events = kotlinx.coroutines.flow.flow {
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 18615, currentAdc = 0x1F40)))
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 18616, currentAdc = 0x1F40)))
+            emit(driverFrameEvent(sensorMinute = 18615, currentAdc = 0x1F40))
+            emit(driverFrameEvent(sensorMinute = 18616, currentAdc = 0x1F40))
             // The replacement sensor restarts its minute counter near warm-up.
-            emit(Libre2StreamEvent.Frame(driverFrame(sensorMinute = 60, currentAdc = 0x04B0)))
+            emit(driverFrameEvent(sensorMinute = 60, currentAdc = 0x04B0))
             awaitCancellation()
         }
         val driver = Libre2BleDriver(source, store, this, FixedClock())
