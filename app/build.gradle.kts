@@ -65,6 +65,10 @@ dependencies {
     // GATT transport and the experimental streaming driver. The standard APK does not
     // contain this code at all.
     add("researchImplementation", project(":drivers:libre2-ble"))
+    // Stage B+ (research only): the Abbott factory-calibration bridge — native
+    // libabbottbridge.so + runtime extraction of libDataProcessing.so from the
+    // installed LibreLink APK (never bundled; see docs/PROTOCOL_RESEARCH.md).
+    add("researchImplementation", project(":drivers:libre2-abbott"))
     implementation(project(":drivers:ottai-stub"))
     implementation(project(":drivers:demo"))
     implementation(project(":features:dashboard"))

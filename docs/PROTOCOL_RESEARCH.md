@@ -236,8 +236,13 @@ The `ottai-research` driver stays a placeholder with no capabilities until these
 | 2026-11-25 | `Libre2BleTransport.kt` (service/characteristic UUIDs `FDE3`/`F001`/`F002`, login phases, 20+18+8 fragment assembly) | Juggluco | 81f5968 | `Libre2GattCallback.java`, `SuperGattCallback.java` | GPL-3.0 | Claude (assistant), pending owner |
 | 2026-11-25 | `BleFrame.kt` (frame layout: 10 records, minute at 40, CRC at 42 of the 44-byte payload; record unpacking 14/12/5 bits) | Juggluco | 81f5968 | `cpp/libre2_imp/processing/ble_processing.hpp` | GPL-3.0 | Claude (assistant), pending owner |
 | 2026-11-25 | `Gen2BleHandshake.kt` (login message flow, 7+18 response fragments) | Juggluco | 81f5968 | `Libre2GattCallback.java` (phase2/phase3) | GPL-3.0 | Claude (assistant), pending owner |
+| 2026-12-02 | `drivers/libre2-abbott` (`abbott_jni_substitute.cpp` — substitute JNI environment: fake classes, va_list constructor dispatch, fake JavaVM; `abbott_bridge.cpp` — dlopen + symbol resolution (static `Java_..._DataProcessingNative_*` or RegisterNatives capture from the library's own `JNI_OnLoad`), `initialize`/`dpSetMaxAlgorithmVersion`/`P1` init sequence, `processScan`/`processStream` call shapes for the 2_7/2_10/pre-P1 signatures, sensor base 2010-01-01, parsertype 1095774808, the 69-byte token; `LibreLinkLibrarySource.kt` — runtime extraction of `lib/arm64-v8a/libDataProcessing.so` from the installed LibreLink APK) | Juggluco | primary (2026-11, `Sun Nov 15 13:57:27 CET 2026` file dates) | `cpp/jnisub.cpp`, `cpp/jnisub.hpp`, `cpp/jnisubin.hpp`, `cpp/subtrace.h`, `cpp/subtrace.c`, `cpp/glucose.hpp`, `cpp/libre2.cpp` (linklib, doabbottinit, subRegisterNatives, callAbbottAlg, processBlue, patchtimevalues), `java/tk/glucodata/getlibrary.java` | GPL-3.0 | Claude (assistant), pending owner |
 
 **Deliberately NOT ported:** Juggluco's numeric pipeline (`libre2_imp/processing/numeric_*.hpp`,
-the reverse-engineered Abbott calibration), Abbott's `libDataProcessing.so`, and the Libre 1/EU
-"gen1" cipher (`eu_crypto.hpp`). Glucose conversion in this project is the user's own
-finger-stick calibration only (see Stage B, step 6).
+the reverse-engineered Abbott calibration), and the Libre 1/EU "gen1" cipher (`eu_crypto.hpp`).
+Abbott's `libDataProcessing.so` is **not ported and not bundled**: the `drivers/libre2-abbott`
+bridge loads it at runtime after copying it out of the user's own installed LibreLink APK
+(owner decision 2026-12-02, "путь 1" — the same distribution model Juggluco uses; the binary
+is Abbott proprietary code and must never be redistributed with this project). The numeric
+pipeline above remains available as the fallback if the owner later refuses the Abbott-binary
+route (see KNOWN_LIMITATIONS.md).

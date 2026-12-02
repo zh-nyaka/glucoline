@@ -3,7 +3,8 @@
 ## By design
 - **No sensor data in the standard build.** The standard app reads glucose from nothing: no
   driver for FreeStyle Libre 2, Ottai or any other device. The dashboard always states
-  "Нет живых данных с датчика".
+  "Нет живых данных с датчика". The standard build contains **no native code** (the
+  `drivers:libre2-abbott` module is research-only, like `drivers:libre2-ble`).
 - **Research builds (Stage B) read Libre 2 "gen2" sensors over BLE**, following the Juggluco
   path (docs/PROTOCOL_RESEARCH.md). Hard boundaries:
   - Enabling streaming **permanently re-targets the sensor to this phone**: LibreLink alarms
@@ -26,6 +27,24 @@
     treatment advice, no clinical thresholds. Keep the meter for decisions.
 - **No treatment advice, no clinical thresholds.** Keep using the official app and
   the meter for decisions.
+- **Abbott factory-calibration bridge (research, added 2026-12-02, owner decision "путь 1").**
+  `drivers/libre2-abbott` builds `libabbottbridge.so`, which dlopens Abbott's own
+  `libDataProcessing.so` and feeds it raw stream packets / FRAM scans through a substitute
+  JNI environment (a port of Juggluco's jnisub.cpp). Consequences:
+  - The binary is **extracted at runtime from the user's installed LibreLink APK**
+    (`LibreLinkLibrarySource`) and is **never downloaded, bundled or committed** — Abbott
+    proprietary code, personal use only, same model Juggluco uses. No LibreLink installed ⇒
+    no factory values (the finger-stick calibration remains the fallback).
+  - Values it produces are the **same numbers LibreLink displays** (factory calibration,
+    per-sensor coefficients, temperature compensation, filtering). Expect meter agreement
+    ~9–12% MARD — the physical ceiling of interstitial-vs-blood; exact coincidence is
+    impossible during rapid changes regardless of software.
+  - It has never run against a real sensor yet (the C++ is syntax-checked and a faithful
+    port of code Juggluco runs in production, but the first end-to-end test is on hardware).
+  - The bridge serializes every call behind one mutex; the algorithm state is an opaque
+    per-sensor blob the driver must persist and thread through calls.
+  - Fallback order: Abbott bridge → finger-stick `RawCalibration` (placeholder slope) —
+    the display states which one produced the number.
 - Demo data is synthetic, in-memory only, and excluded from export.
 - No statistics (TIR, averages, GMI) — deliberately postponed so that methods and limitations
   can be documented first (see doctor-viewer plan).

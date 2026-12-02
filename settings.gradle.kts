@@ -26,6 +26,7 @@ include(
     ":drivers:api",
     ":drivers:libre2-diagnostics",
     ":drivers:libre2-ble",
+    ":drivers:libre2-abbott",
     ":drivers:ottai-stub",
     ":drivers:demo",
     ":features:sensorlab",
