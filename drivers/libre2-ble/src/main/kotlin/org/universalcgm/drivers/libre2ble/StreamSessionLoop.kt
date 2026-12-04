@@ -103,7 +103,7 @@ internal class StreamSessionLoop(
         // (hours without a receiver) — the UI then offers an NFC re-enable, the documented
         // remedy (Juggluco does the same).
         val connectionFailed = (event.phase == Libre2StreamEvent.Phase.CLOSED &&
-            event.detail?.startsWith("status_") == true) ||
+            (event.detail?.startsWith("status_") == true || event.detail == "connect_wait_timeout")) ||
             (event.phase == Libre2StreamEvent.Phase.CONNECTING && event.detail == "scan_no_device")
         val reset = event.phase == Libre2StreamEvent.Phase.STREAMING ||
             event.phase == Libre2StreamEvent.Phase.CONNECTED

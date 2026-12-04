@@ -41,8 +41,8 @@ class Libre2BleTransport(
         }
 
         val phases = StreamPhaseReporter { trySend(it) }
-        val watchdog = GattWatchdog {
-            phases.emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.CLOSED, "watchdog"))
+        val watchdog = GattWatchdog { detail ->
+            phases.emit(Libre2StreamEvent.State(Libre2StreamEvent.Phase.CLOSED, detail))
             close()
         }
         val connection = GattConnectionCoordinator(
@@ -85,9 +85,15 @@ class Libre2BleTransport(
                 return@callbackFlow
             }
         }
-        watchdog.pat()
+        // Seen in the scan → it is advertising now: a direct connect is fastest. Not seen →
+        // a background (autoConnect) connect: the controller waits for the sensor's next
+        // advertisement with no timeout. A direct connect gave up after 30 s (status_147),
+        // then the loop slept up to 60 s and missed the sensor's short connectable windows
+        // — 5–20 min holes after every drop (owner's log 2026-12-04).
+        val autoConnect = scanned == null
+        if (autoConnect) watchdog.waitForConnection() else watchdog.pat()
         val gatt = try {
-            device.connectGatt(context, false, callbacks, BluetoothDevice.TRANSPORT_LE)
+            device.connectGatt(context, autoConnect, callbacks, BluetoothDevice.TRANSPORT_LE)
         } catch (e: SecurityException) {
             // Missing BLUETOOTH_CONNECT: report instead of crashing the stream silently.
             phases.phase(Libre2StreamEvent.Phase.FAILED, "bluetooth_permission")

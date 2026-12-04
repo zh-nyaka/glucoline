@@ -36,7 +36,7 @@ internal class Gen2GattSessionCallbacks(
                 // status 19 (remote terminated) is routine between frames; 147/133
                 // are link-level failures. Juggluco reconnects via gatt.connect();
                 // we try it once (background semantics suit the sensor's
-                // intermittent advertising), bounded by the watchdog, then give
+                // intermittent advertising), bounded by the connect wait, then give
                 // the flow back to the driver's retry loop.
                 if (!gaveUpReconnect && (status == 19 || status == 133 || status == 147)) {
                     gaveUpReconnect = true
@@ -49,7 +49,9 @@ internal class Gen2GattSessionCallbacks(
                     }
                     if (queued) {
                         phases.phase(Libre2StreamEvent.Phase.CLOSED, "reconnecting")
-                        watchdog.pat()
+                        // gatt.connect() is a background connect: silent until the
+                        // sensor advertises again.
+                        watchdog.waitForConnection()
                         return
                     }
                 }

@@ -153,4 +153,8 @@
     <string name="ble_alarm_test_title">Alarm signal test</string>
     <string name="ble_alarm_test_text">The sound and vibration will not stop until you dismiss the alarm — like an alarm clock. Tap the notification, swipe it away, or press the button.</string>
     <string name="ble_alarm_dismiss">Dismiss alarm</string>
+    <string name="ble_calibration_rejected_unstable">Value saved but not used for calibration: glucose is changing fast. Calibrate when the arrow is flat.</string>
+    <string name="ble_calibration_rejected_duplicate">Value saved but not used for calibration: the same value was entered a few minutes ago.</string>
+    <string name="ble_calibration_rejected_stale">Value saved but not used for calibration: no fresh sensor data.</string>
+    <string name="ble_calibration_rejected_not_enough_data">Value saved but not used for calibration: too little data since the connection came back to tell whether glucose is stable.</string>
 </resources>

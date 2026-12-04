@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.universalcgm.drivers.libre2ble.CalibrationGate
 import org.universalcgm.drivers.libre2ble.Libre2BleDriver
 import org.universalcgm.drivers.libre2ble.NfcScanOutcome
 
@@ -51,15 +52,17 @@ object FlavorBle {
     private var pendingCalibration: kotlinx.coroutines.Job? = null
 
     /**
-     * Every newly saved finger-stick reading becomes a calibration pair (owner request
+     * Every newly saved finger-stick reading is offered as a calibration pair (owner request
      * 2026-11-26: "любое значение с глюкометра считать калибровкой"), bound to the
-     * sensor's raw at that moment.
+     * sensor's raw at that moment — but only when [CalibrationGate] accepts it (owner
+     * request 2026-12-04): a fresh frame (≤ 3 min), a stable level (|rate| ≤ 1 mg/dL/min
+     * over 15 min) and not a repeated entry. Half of the earlier pairs were taken on a
+     * fast rise or mid drop-out and dragged the line 20–50 mg/dL off. A rejected value
+     * stays a meter reading; the rejection and its reason are logged for the report.
      *
-     * With a fresh frame (< 5 min) the pair is made at once. Without one it used to be
-     * skipped SILENTLY — with the owner's frequent BLE drop-outs 7 of 8 meter values never
-     * calibrated (export 2026-12-01). Now it waits for the next frame, a stream packet or an
-     * NFC scan, for up to [PENDING_CALIBRATION_MIN] minutes; a newer meter value replaces a
-     * waiting one. Both the wait and its expiry are logged for the diagnostic report.
+     * Without a fresh frame the value waits for the next one (stream packet or NFC scan)
+     * for up to [PENDING_CALIBRATION_MIN] minutes — longer and the raw no longer matches
+     * the finger-stick; a newer meter value replaces a waiting one.
      */
     fun addMeterCalibration(container: AppContainer, meterMgDl: Double) {
         val driver = driver(container)
@@ -70,10 +73,11 @@ object FlavorBle {
         }
         val now = container.clock.instant()
         val status = driver.streamStatus.value
-        val raw = status.currentRawAdc
         val lastFrame = status.lastFrameAt
-        if (raw != null && lastFrame != null && java.time.Duration.between(lastFrame, now).toMinutes() < 5) {
-            driver.addCalibrationPair(rawAdc = raw, meterMgDl = meterMgDl, sensorMinute = status.sensorMinute)
+        if (status.currentRawAdc != null && lastFrame != null &&
+            java.time.Duration.between(lastFrame, now) <= CalibrationGate.MAX_FRAME_AGE
+        ) {
+            calibrateIfAccepted(container, driver, meterMgDl, now)
             return
         }
         logCalibration(container, "ble.calibration_pending", meterMgDl, "no_fresh_frame")
@@ -82,16 +86,49 @@ object FlavorBle {
                 driver.streamStatus.first { s -> s.currentRawAdc != null && s.lastFrameAt?.isAfter(now) == true }
             }
             if (next != null) {
-                driver.addCalibrationPair(rawAdc = next.currentRawAdc!!, meterMgDl = meterMgDl, sensorMinute = next.sensorMinute)
+                calibrateIfAccepted(container, driver, meterMgDl, next.lastFrameAt ?: now)
             } else {
                 logCalibration(container, "ble.calibration_expired", meterMgDl, "no_frame_in_${PENDING_CALIBRATION_MIN}_min")
+                notifyNotCalibrated(container, R.string.ble_calibration_rejected_stale)
             }
         }
     }
 
-    private const val PENDING_CALIBRATION_MIN = 15L
+    private fun calibrateIfAccepted(container: AppContainer, driver: Libre2BleDriver, meterMgDl: Double, at: java.time.Instant) {
+        when (val verdict = driver.checkCalibration(meterMgDl, at)) {
+            CalibrationGate.Verdict.Accept -> {
+                val s = driver.streamStatus.value
+                val raw = s.currentRawAdc ?: return
+                driver.addCalibrationPair(rawAdc = raw, meterMgDl = meterMgDl, sensorMinute = s.sensorMinute)
+            }
+            is CalibrationGate.Verdict.Reject -> {
+                logCalibration(container, "ble.calibration_rejected", meterMgDl, verdict.reason, verdict.rateMgDlPerMin)
+                notifyNotCalibrated(container, rejectionMessage(verdict.reason))
+            }
+        }
+    }
 
-    private fun logCalibration(container: AppContainer, code: String, meterMgDl: Double, reason: String) {
+    private fun rejectionMessage(reason: String): Int = when (reason) {
+        CalibrationGate.UNSTABLE -> R.string.ble_calibration_rejected_unstable
+        CalibrationGate.DUPLICATE -> R.string.ble_calibration_rejected_duplicate
+        CalibrationGate.STALE_FRAME -> R.string.ble_calibration_rejected_stale
+        else -> R.string.ble_calibration_rejected_not_enough_data
+    }
+
+    /** Tells the owner the saved meter value did not calibrate, and why (owner request 2026-12-04). */
+    private fun notifyNotCalibrated(container: AppContainer, message: Int) {
+        android.widget.Toast.makeText(container.appContext, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private const val PENDING_CALIBRATION_MIN = 5L
+
+    private fun logCalibration(
+        container: AppContainer,
+        code: String,
+        meterMgDl: Double,
+        reason: String,
+        rateMgDlPerMin: Double? = null,
+    ) {
         container.diagnosticLog.record(
             org.universalcgm.core.model.DiagnosticEvent(
                 at = container.clock.instant(),
@@ -99,7 +136,11 @@ object FlavorBle {
                 severity = if (code.endsWith("pending")) org.universalcgm.core.model.DiagnosticSeverity.INFO
                 else org.universalcgm.core.model.DiagnosticSeverity.WARNING,
                 code = code,
-                details = mapOf("meter_mgdl" to meterMgDl.toInt().toString(), "reason" to reason),
+                details = buildMap {
+                    put("meter_mgdl", meterMgDl.toInt().toString())
+                    put("reason", reason)
+                    rateMgDlPerMin?.let { put("rate_mgdl_min", "%.1f".format(java.util.Locale.ROOT, it)) }
+                },
             ),
         )
     }

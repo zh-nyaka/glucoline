@@ -156,4 +156,8 @@
     <string name="ble_alarm_test_title">Проверка сигнала тревоги</string>
     <string name="ble_alarm_test_text">Звук и вибрация не прекратятся, пока вы не отключите сигнал — как у будильника. Нажмите на уведомление, смахните его или нажмите кнопку.</string>
     <string name="ble_alarm_dismiss">Отключить сигнал</string>
+    <string name="ble_calibration_rejected_unstable">Значение сохранено, но не стало калибровкой: сахар быстро меняется. Калибруйте, когда стрелка ровная.</string>
+    <string name="ble_calibration_rejected_duplicate">Значение сохранено, но не стало калибровкой: такое же значение уже введено несколько минут назад.</string>
+    <string name="ble_calibration_rejected_stale">Значение сохранено, но не стало калибровкой: нет свежих данных с датчика.</string>
+    <string name="ble_calibration_rejected_not_enough_data">Значение сохранено, но не стало калибровкой: после обрыва связи пока мало данных, чтобы понять, ровный ли сахар.</string>
 </resources>

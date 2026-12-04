@@ -286,6 +286,19 @@ class Libre2BleDriver(
 
     // ---------------------------------------------------------------- calibration
 
+    /** Whether [meterMgDl] may calibrate right now ([CalibrationGate]). */
+    fun checkCalibration(meterMgDl: Double, now: Instant): CalibrationGate.Verdict {
+        val s = status.value
+        return CalibrationGate.check(
+            meterMgDl = meterMgDl,
+            now = now,
+            lastFrameAt = s.lastFrameAt,
+            sensorMinute = s.sensorMinute,
+            history = synchronized(history) { history.toList() },
+            pairs = calibrationStore.current.pairs(),
+        )
+    }
+
     fun addCalibrationPair(rawAdc: Int, meterMgDl: Double, sensorMinute: Int?) {
         val minute = sensorMinute ?: status.value.sensorMinute ?: 0
         // The pair joins the CURRENT sensor: when the store has no tag yet (e.g. the
