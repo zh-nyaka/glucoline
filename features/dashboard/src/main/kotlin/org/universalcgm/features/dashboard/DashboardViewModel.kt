@@ -304,8 +304,8 @@ class DashboardViewModel(
 
     fun deleteInsulinDose(id: UUID) = recorder.deleteInsulinDose(id)
 
-    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60) =
-        recorder.recordWorkout(type, durationMinutes)
+    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60, at: java.time.Instant? = null) =
+        recorder.recordWorkout(type, durationMinutes, at)
 
     fun addCarbMeal(
         carbsGrams: Double,
@@ -326,7 +326,7 @@ class DashboardViewModel(
     // ---------------------------------------------------------------- basal rate test
 
     /** Preconditions for the basal test — see [BasalTestSession.preconditions]. */
-    fun basalTestPreconditions(): List<String> = basalTestSession.preconditions()
+    fun basalTestPreconditions(english: Boolean = false): List<String> = basalTestSession.preconditions(english)
 
     /** Starts the basal test (returns false if preconditions fail). */
     fun startBasalTest(): Boolean = basalTestSession.start()

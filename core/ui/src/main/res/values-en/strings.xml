@@ -13,6 +13,9 @@
     <string name="quality_verified">verified</string>
     <string name="quality_unverified">unverified</string>
     <string name="quality_uncalibrated">uncalibrated (approximate)</string>
+    <!-- Missing here until 2026-12-07: the FACTORY quality (Abbott's own calibration)
+         fell back to the Russian «заводская калибровка Abbott» in the English UI. -->
+    <string name="quality_factory">Abbott factory calibration</string>
     <string name="quality_stale">stale</string>
     <string name="quality_invalid">invalid</string>
 

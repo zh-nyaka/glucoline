@@ -156,7 +156,9 @@ object Libre2Wiring {
                     _enableResult.value = EnableOutcome.Success
                     // The patch info was just captured: the factory estimator can install
                     // now even if LibreLink appeared after the driver was created.
-                    AbbottFactoryEstimator.install(container, bleDriver)
+                    // Synchronous: this NFC binder thread is off the UI, and the stream
+                    // packets that follow should carry factory values right away.
+                    AbbottFactoryEstimator.install(container, bleDriver, synchronous = true)
                     // One tap does everything: start the background stream right away so a
                     // value appears without another button press (owner request 2026-11-25).
                     // Only when BLUETOOTH_CONNECT is already granted; otherwise the UI asks
@@ -225,7 +227,8 @@ object Libre2Wiring {
                 .let { it as? PatchInfoResult.Ok }
                 ?.info?.bytes?.toByteArray()
                 ?.let { bytes -> application?.let { app -> AbbottFactoryEstimator.savePatchInfo(app, bytes) } }
-            AbbottFactoryEstimator.install(container, driver)
+            // Synchronous (NFC binder thread): the scan that follows wants the factory value.
+            AbbottFactoryEstimator.install(container, driver, synchronous = true)
             _nfcReadResult.value = driver.readNfcNow(uid, guarded::send)
         } catch (_: IOException) {
             _nfcReadResult.value = NfcScanOutcome.Failed("tag_lost")

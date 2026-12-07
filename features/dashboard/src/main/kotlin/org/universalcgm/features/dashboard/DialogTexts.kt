@@ -75,6 +75,10 @@ internal fun BasalTestDialog(
 ) {
     val testStart by viewModel.basalTest.collectAsStateWithLifecycle()
     val running = testStart != null
+    // The preconditions' wording follows the app language (owner request 2026-12-07).
+    val english = org.universalcgm.core.database.currentLanguage(
+        androidx.compose.ui.platform.LocalContext.current,
+    ) == "en"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -83,7 +87,7 @@ internal fun BasalTestDialog(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!running) {
                     Text(stringResource(R.string.basal_test_hint), style = MaterialTheme.typography.bodyMedium)
-                    val problems = viewModel.basalTestPreconditions()
+                    val problems = viewModel.basalTestPreconditions(english)
                     if (problems.isNotEmpty()) {
                         Text(stringResource(R.string.basal_test_problems), style = MaterialTheme.typography.titleSmall)
                         problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }

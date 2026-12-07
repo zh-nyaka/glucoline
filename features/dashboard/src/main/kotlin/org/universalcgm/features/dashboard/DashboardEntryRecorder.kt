@@ -53,14 +53,14 @@ internal class DashboardEntryRecorder(
         scope.launch { repo.delete(id) }
     }
 
-    /** Records a workout for the chart band + advice engine (TD1 system 05). */
-    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60) {
+    /** Records a workout for the chart band + advice engine (TD1 system 05); [at] defaults to now (owner 2026-12-07). */
+    fun recordWorkout(type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int = 60, at: Instant? = null) {
         val repo = workouts ?: return
         scope.launch {
             repo.save(
                 org.universalcgm.core.model.Workout(
                     type = type,
-                    at = clock.instant(),
+                    at = at ?: clock.instant(),
                     durationMinutes = durationMinutes,
                 ),
             )

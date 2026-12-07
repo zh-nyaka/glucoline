@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Health</string>
+    <string name="h_tab_insights">Insights</string>
     <string name="h_tab_metrics">Metrics</string>
     <!-- Ketones (moved from Home, owner request 2026-11-30) -->
     <string name="h_tab_ketones">Ketones</string>

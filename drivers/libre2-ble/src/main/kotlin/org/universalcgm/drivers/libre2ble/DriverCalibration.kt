@@ -40,11 +40,17 @@ internal class DriverCalibration(
         current = RawCalibration(pairs.sortedBy { it.sensorMinute }.takeLast(RawCalibration.MAX_PAIRS))
     }
 
-    /** Drops every pair (owner request 2026-11-26: reset from Настройки). */
+    /** Drops every pair (owner request 2026-11-26: reset from Настройки, «Диабет» tab). */
     fun clear() {
+        val dropped = current.pairs().size
         current = RawCalibration()
         sensorUid = null
         sink?.invoke(null, emptyList())
+        // Logged like the sensor-change drop: «почему значение стало черновым» is
+        // answerable from the report alone (owner request 2026-12-07).
+        if (dropped > 0) {
+            logger.info("ble.calibration_cleared", mapOf("pairs_dropped" to dropped.toString()))
+        }
     }
 
     /**

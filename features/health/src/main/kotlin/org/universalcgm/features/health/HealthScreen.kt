@@ -17,7 +17,7 @@ import org.universalcgm.core.ui.PageTabs
 import org.universalcgm.core.ui.ScreenScaffold
 
 /**
- * «Здоровье» (owner restructure 2026-11-30): Показатели · Кетоны. The dose calculator is
+ * «Здоровье» (owner restructure 2026-11-30): Советы (2026-12-02) · Показатели · Кетоны. The dose calculator is
  * its own page, and the basal test lives there too since 2026-12-01 (owner: «базальный
  * тест тоже в калькулятор»); this page is about the body's state over time.
  */
@@ -31,6 +31,7 @@ fun HealthScreen(viewModel: HealthViewModel) {
         Column(Modifier.padding(padding).fillMaxWidth()) {
             PageTabs(
                 listOfNotNull(
+                    stringResource(R.string.h_tab_insights),
                     stringResource(R.string.h_tab_metrics),
                     stringResource(R.string.h_tab_ketones).takeIf { ketones },
                 ),
@@ -38,8 +39,10 @@ fun HealthScreen(viewModel: HealthViewModel) {
                 onSelect = { tab = it },
             )
             FirstTimeHint("health", stringResource(R.string.health_hint), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+            // Owner request 2026-12-02: «Советы» first — the analysis of the chart.
             when {
-                tab == 1 && ketones -> KetonesTab(viewModel, english)
+                tab == 0 -> InsightsTab(viewModel, english)
+                tab == 2 && ketones -> KetonesTab(viewModel, english)
                 else -> MetricsTab(viewModel, english)
             }
         }

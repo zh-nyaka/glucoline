@@ -141,7 +141,7 @@ internal fun HealthMetricCard(
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = if (isDue) dueColor else MaterialTheme.colorScheme.primary,
                             )
-                            it.unit?.let { u -> Text(u, style = MaterialTheme.typography.labelSmall) }
+                            it.unit?.let { u -> Text(unitDisplay(u, english), style = MaterialTheme.typography.labelSmall) }
                         } ?: StarRow(it.score)
                     }
                 }
@@ -172,7 +172,7 @@ internal fun HealthMetricCard(
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                         Text(TimeFormat.date(entry.at), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                         val value = entry.numericValue
-                            ?.let { org.universalcgm.core.model.HealthSchedule.formatValue(it, english) + (entry.unit ?: "") }
+                            ?.let { org.universalcgm.core.model.HealthSchedule.formatValue(it, english) + (entry.unit?.let { unitDisplay(it, english) } ?: "") }
                             ?: "${entry.score}/10"
                         val delta = history.getOrNull(i + 1)?.let { older ->
                             org.universalcgm.core.model.HealthSchedule.deltaHint(entry, older, english)
@@ -284,5 +284,16 @@ internal fun BmiCard(viewModel: HealthViewModel, entries: List<HealthEntry>, eng
 /** 175.0 → "175", 81.5 → "81,5" — editable-field formatting for the stored values. */
 private fun formatBmiInput(v: Double): String =
     if (v == v.toInt().toDouble()) v.toInt().toString() else "%.1f".format(v)
+
+/**
+ * SI twins for the Cyrillic units the stored entries carry («см»/«кг», owner report
+ * 2026-12-07: the English UI must not show them). Units are saved as typed, so the
+ * translation happens at render — old entries included; anything else passes through.
+ */
+private fun unitDisplay(unit: String, english: Boolean): String = when (unit) {
+    "см" -> if (english) "cm" else unit
+    "кг" -> if (english) "kg" else unit
+    else -> unit
+}
 
 // ================================================================ Calculator tab

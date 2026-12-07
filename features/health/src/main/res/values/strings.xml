@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="health_title">Здоровье</string>
+    <string name="h_tab_insights">Советы</string>
     <string name="h_tab_metrics">Показатели</string>
     <!-- Ketones (moved from «Главная», owner request 2026-11-30) -->
     <string name="h_tab_ketones">Кетоны</string>

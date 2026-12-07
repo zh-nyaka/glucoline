@@ -25,9 +25,9 @@ internal class HealthBasalSession(
     var startAt: Instant? = null
         private set
 
-    /** Unmet start conditions (empty = ready). */
-    fun preconditions(): List<String> {
-        val glucose = glucose() ?: return listOf("нет данных CGM")
+    /** Unmet start conditions (empty = ready); [english] picks the wording (owner 2026-12-07). */
+    fun preconditions(english: Boolean = false): List<String> {
+        val glucose = glucose() ?: return listOf(if (english) "no CGM data" else "нет данных CGM")
         val bolusAgo = doses()
             .filter { org.universalcgm.core.model.InsulinCatalog.byId(it.profileId)?.kind?.bolus == true }
             .maxByOrNull { it.injectedAt }
@@ -39,6 +39,7 @@ internal class HealthBasalSession(
             trendMgDlPerMin = trend(),
             lastBolusMinutesAgo = bolusAgo,
             lastMealMinutesAgo = mealAgo,
+            english = english,
         )
     }
 

@@ -50,7 +50,7 @@ internal fun BasalTestTab(viewModel: HealthViewModel) {
                 if (english) "Fast during the test — any glucose drift is your basal. No food, no bolus." else "Не ешьте и не колите болюс во время теста — любой сдвиг глюкозы покажет базальную дозу.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            val problems = viewModel.basalTestPreconditions()
+            val problems = viewModel.basalTestPreconditions(english)
             if (problems.isNotEmpty()) {
                 Text(if (english) "Not ready:" else "Условия:", style = MaterialTheme.typography.titleSmall)
                 problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
@@ -87,14 +87,20 @@ internal fun BasalTestTab(viewModel: HealthViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        org.universalcgm.core.model.BasalRateTest.recommendation(r),
+                        org.universalcgm.core.model.BasalRateTest.recommendation(r, english),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     r.startMgDl?.let {
-                        Text("Начало: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${if (english) "Start" else "Начало"}: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                     r.endMgDl?.let {
-                        Text("Конец: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${if (english) "End" else "Конец"}: ${GlucoseFormat.value(it, GlucoseUnit.MMOL_L)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }

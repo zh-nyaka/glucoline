@@ -77,6 +77,8 @@ object BasalRateTest {
      * Precondition check before starting: no recent bolus, no recent meal, glucose in
      * the starting range, trend stable.
      *
+     * @param english the wording of the returned problems (owner request 2026-12-07:
+     * the English UI must not show Russian hints).
      * @return a list of unmet conditions (empty = all good, ready to start)
      */
     fun checkPreconditions(
@@ -84,23 +86,42 @@ object BasalRateTest {
         trendMgDlPerMin: Double?,
         lastBolusMinutesAgo: Long?,
         lastMealMinutesAgo: Long?,
+        english: Boolean = false,
     ): List<String> {
         val problems = mutableListOf<String>()
         if (glucoseMgDl == null) {
-            problems.add("нет свежих данных CGM")
+            problems.add(if (english) "no fresh CGM data" else "нет свежих данных CGM")
             return problems
         }
         if (glucoseMgDl < START_MIN_MG_DL || glucoseMgDl > START_MAX_MG_DL) {
-            problems.add("глюкоза ${GlucoseAdvice.mgDlToMmol(glucoseMgDl)} вне диапазона старта 5–10 ммоль/л")
+            problems.add(
+                if (english) {
+                    "glucose ${GlucoseAdvice.mgDlToMmol(glucoseMgDl)} outside the 5–10 mmol/L start range"
+                } else {
+                    "глюкоза ${GlucoseAdvice.mgDlToMmol(glucoseMgDl)} вне диапазона старта 5–10 ммоль/л"
+                },
+            )
         }
         if (trendMgDlPerMin != null && kotlin.math.abs(trendMgDlPerMin) > 0.5) {
-            problems.add("глюкоза не стабильна (тренд ${"%.1f".format(trendMgDlPerMin)} мг/дл/мин)")
+            problems.add(
+                if (english) {
+                    "glucose is not stable (trend ${"%.1f".format(trendMgDlPerMin)} mg/dL/min)"
+                } else {
+                    "глюкоза не стабильна (тренд ${"%.1f".format(trendMgDlPerMin)} мг/дл/мин)"
+                },
+            )
         }
         if (lastBolusMinutesAgo != null && lastBolusMinutesAgo < 240) {
-            problems.add("болюс был ${lastBolusMinutesAgo / 60} ч назад (нужно ≥ 4 ч)")
+            problems.add(
+                if (english) "bolus was ${lastBolusMinutesAgo / 60} h ago (need ≥ 4 h)"
+                else "болюс был ${lastBolusMinutesAgo / 60} ч назад (нужно ≥ 4 ч)",
+            )
         }
         if (lastMealMinutesAgo != null && lastMealMinutesAgo < 240) {
-            problems.add("еда была ${lastMealMinutesAgo / 60} ч назад (нужно ≥ 4 ч)")
+            problems.add(
+                if (english) "meal was ${lastMealMinutesAgo / 60} h ago (need ≥ 4 h)"
+                else "еда была ${lastMealMinutesAgo / 60} ч назад (нужно ≥ 4 ч)",
+            )
         }
         return problems
     }

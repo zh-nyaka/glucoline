@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,19 +29,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.universalcgm.core.ui.DialogTitle
+import org.universalcgm.core.ui.DatePickerHost
+import org.universalcgm.core.ui.TimePickerHost
 
 /** The workout dialog (TD1 system 05, owner request 2026-11-28). */
 /**
  * Records a workout (TD1 system 05): cardio drops now, lifting rises then drops 12–24 h
  * later. Owner request 2026-11-28: the duration is chosen here and drawn as the band
- * width on the chart.
+ * width on the chart. Owner request 2026-12-07: the start time can be set to «другое
+ * время» — a workout entered after the fact no longer has to sit at "now" (same control
+ * as the injection dialog).
  */
 @Composable
 internal fun WorkoutDialog(
-    onSave: (type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int) -> Unit,
+    onSave: (type: org.universalcgm.core.model.WorkoutType, durationMinutes: Int, at: java.time.Instant?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var duration by remember { mutableStateOf(60) }
+    // Workout time: empty = "now", exactly like the injection dialog (owner 2026-12-07).
+    var dateState by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var timeState by remember { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)) }
+    var useNow by remember { mutableStateOf(true) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    fun selectedAt(): java.time.Instant? =
+        if (useNow) {
+            null
+        } else {
+            dateState.atTime(timeState).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { DialogTitle(stringResource(R.string.workout_add_button), onDismiss) },
@@ -46,13 +67,34 @@ internal fun WorkoutDialog(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.workout_cardio_label), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.workout_cardio_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO, duration) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.workout_cardio))
                 }
                 Text(stringResource(R.string.workout_lifting_label), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.workout_lifting_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING, duration) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.workout_lifting))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = !useNow,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { useNow = !it },
+                        ),
+                ) {
+                    Checkbox(checked = !useNow, onCheckedChange = null)
+                    Text(stringResource(R.string.insulin_other_time), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!useNow) {
+                    OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_date, dateState.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))))
+                    }
+                    OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
+                    }
                 }
                 Text(
                     stringResource(R.string.workout_duration_label),
@@ -92,6 +134,13 @@ internal fun WorkoutDialog(
         },
         confirmButton = {},
     )
+
+    if (showDatePicker) {
+        DatePickerHost(initial = dateState) { d -> dateState = d; showDatePicker = false }
+    }
+    if (showTimePicker) {
+        TimePickerHost(initial = timeState) { t -> timeState = t; showTimePicker = false }
+    }
 }
 
 internal fun insulinKindLabel(kind: org.universalcgm.core.model.InsulinKind): Int = when (kind) {

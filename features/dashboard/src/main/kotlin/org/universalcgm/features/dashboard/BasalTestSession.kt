@@ -21,17 +21,19 @@ internal class BasalTestSession(
 ) {
     /**
      * Precondition check. Returns a list of unmet conditions (empty = ready to start).
+     * [english] picks the wording of the problems (owner request 2026-12-07).
      */
-    fun preconditions(): List<String> {
-        val s: DashboardUiState = state() ?: return listOf("нет данных")
-        val cgm = s.latestCgm ?: return listOf("нет свежих данных CGM")
+    fun preconditions(english: Boolean = false): List<String> {
+        val s: DashboardUiState = state() ?: return listOf(if (english) "no data" else "нет данных")
+        val cgm = s.latestCgm ?: return listOf(if (english) "no fresh CGM data" else "нет свежих данных CGM")
         val ageMin = Duration.between(cgm.measuredAt, clock.instant()).toMinutes()
-        if (ageMin > 15) return listOf("данные CGM старше 15 минут")
+        if (ageMin > 15) return listOf(if (english) "CGM data is over 15 min old" else "данные CGM старше 15 минут")
         return org.universalcgm.core.model.BasalRateTest.checkPreconditions(
             glucoseMgDl = cgm.valueMgDl,
             trendMgDlPerMin = null,
             lastBolusMinutesAgo = null, // the latest bolus is checked by the advice engine
             lastMealMinutesAgo = null,  // same for meals
+            english = english,
         )
     }
 

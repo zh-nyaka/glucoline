@@ -18,6 +18,8 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+// 2026-12-07 live debugging: trace the substitute's calls (Juggluco's subtrace).
+#define SUBLOG(...) __android_log_print(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 
 namespace universalcgm::abbott {
 
@@ -265,6 +267,8 @@ static jsize subGetArrayLength(JNIEnv *, jarray jar) {
 }
 
 static void subGetByteArrayRegion(JNIEnv *, jbyteArray jar, jsize start, jsize len, jbyte *out) {
+    SUBLOG("GetByteArrayRegion(arr=%p, start=%d, len=%d, alen=%d)",
+           (void *) jar, int(start), int(len), jar ? int(reinterpret_cast<data_t *>(jar)->length()) : -1);
     auto *ar = reinterpret_cast<data_t *>(jar);
     if (start < 0 || len < 0 || static_cast<size_t>(start) + static_cast<size_t>(len) >
                                  static_cast<size_t>(ar->length())) {
@@ -274,6 +278,7 @@ static void subGetByteArrayRegion(JNIEnv *, jbyteArray jar, jsize start, jsize l
 }
 
 static void subSetByteArrayRegion(JNIEnv *, jbyteArray jar, jsize start, jsize len, const jbyte *in) {
+    SUBLOG("SetByteArrayRegion(arr=%p, start=%d, len=%d)", (void *) jar, int(start), int(len));
     auto *ar = reinterpret_cast<data_t *>(jar);
     if (start < 0 || len < 0 || static_cast<size_t>(start) + static_cast<size_t>(len) >
                                  static_cast<size_t>(ar->length())) {
@@ -283,6 +288,8 @@ static void subSetByteArrayRegion(JNIEnv *, jbyteArray jar, jsize start, jsize l
 }
 
 static jbyte *subGetByteArrayElements(JNIEnv *, jbyteArray ar, jboolean *copy) {
+    SUBLOG("GetByteArrayElements(%p)", (void *) ar);
+    if (ar == nullptr) return nullptr; // 2026-12-07: a null array must not deref
     jbyte *buf = reinterpret_cast<jbyte *>(reinterpret_cast<data_t *>(ar)->data());
     if (copy) *copy = JNI_FALSE;
     return buf;
@@ -291,6 +298,7 @@ static jbyte *subGetByteArrayElements(JNIEnv *, jbyteArray ar, jboolean *copy) {
 static void subReleaseByteArrayElements(JNIEnv *, jbyteArray, jbyte *, jint) {}
 
 static jint *subGetIntArrayElements(JNIEnv *, jintArray ar, jboolean *copy) {
+    if (ar == nullptr) return nullptr; // 2026-12-07: a null array must not deref
     jint *buf = reinterpret_cast<jint *>(reinterpret_cast<data_t *>(ar)->data());
     if (copy) *copy = JNI_FALSE;
     return buf;
@@ -326,6 +334,7 @@ static jclass subFindClass(JNIEnv *, const char *clname) {
 }
 
 static jclass subGetObjectClass(JNIEnv *, jobject ob) {
+    SUBLOG("GetObjectClass(%p)", (void *) ob);
     return reinterpret_cast<jclass>(reinterpret_cast<algobj *>(ob)->cl);
 }
 
@@ -341,6 +350,7 @@ static jmethodID nothing = reinterpret_cast<jmethodID>(
     reinterpret_cast<void *>(nothingproc));
 
 static jmethodID subGetStaticMethodID(JNIEnv *, jclass cl, const char *name, const char *sig) {
+    SUBLOG("GetMethodID(%s, %s)", name, sig);
     auto *cla = reinterpret_cast<jclasser *>(cl);
     for (const Method &me : cla->funcs) {
         if (strcmp(me.name, name) == 0 && strcmp(me.pat, sig) == 0) {
@@ -402,6 +412,7 @@ static void subCallVoidMethod(JNIEnv *, jobject obj, jmethodID meth, ...) {
 }
 
 static jobject subNewObjectV(JNIEnv *, jclass, jmethodID meth, va_list args) {
+    SUBLOG("NewObjectV(%p)", (void *) meth);
     using f_t = jobject (*)(va_list);
     return reinterpret_cast<f_t>(meth)(args);
 }
@@ -472,20 +483,26 @@ static JNIEnv *g_substitute_env_ptr = nullptr;
 
 static jint libre2getenv(JavaVM *, void **envptr, jint) {
     auto *env = reinterpret_cast<JNIEnv **>(envptr);
-    *env = g_substitute_env_ptr;
+    // Owner report 2026-12-07 (crash tombstone: env->FindClass with env == null,
+    // SEGV at libDataProcessing.so+0x3222d8, 96 frames deep): the library's
+    // JNI_OnLoad calls GetEnv FIRST, before call_initialize() ever ran — the lazily
+    // initialized pointer handed back null "successfully", and the very first
+    // JNI call dereferenced it. Juggluco initializes the env up front; now every
+    // path that can hand out the env initializes it too.
+    *env = substitute_jnienv();
     return 0;
 }
 
 static JNIInvokeInterface libre2vm{
     .DestroyJavaVM = [](JavaVM *) -> jint { return 0; },
     .AttachCurrentThread = [](JavaVM *, JNIEnv **p_env, void *) -> jint {
-        *p_env = g_substitute_env_ptr;
+        *p_env = substitute_jnienv();
         return 0;
     },
     .DetachCurrentThread = [](JavaVM *) -> jint { return 0; },
     .GetEnv = libre2getenv,
     .AttachCurrentThreadAsDaemon = [](JavaVM *, JNIEnv **p_env, void *) -> jint {
-        *p_env = g_substitute_env_ptr;
+        *p_env = substitute_jnienv();
         return 0;
     },
 };
@@ -787,61 +804,73 @@ JNIEnv *substitute_jnienv() {
 // ---------------------------------------------------------------------------
 // RegisterNatives capture (modern libraries register their methods from
 // JNI_OnLoad instead of exporting the JNI symbols). Port of Juggluco's
-// libre2.cpp subRegisterNatives; the index walk is kept 1:1 because that is
-// what is proven against the real libraries, and every name is logged.
+// libre2.cpp subRegisterNatives — the index walk is REPLACED by name matching:
+//
+// Owner report 2026-12-07: the RU LibreLink registers its natives in an order
+// the fixed index walk never anticipated — isPatchSupported at [1],
+// getDecryptedNorthStarPayload at [8], processScan outside the walked slots.
+// The walk bound processScan to getTotalMemorySize and P1 to
+// dpSetMaxAlgorithmVersion; calling those with mismatched signatures crashed
+// with SIGBUS at a garbage PC (fault addr == an unaligned code address).
+// Capture by NAME is robust to any order and any extra methods; the
+// processScan/processStream variant is read from each signature's own
+// parameter list ('Z' = the boolean(s) of the 2_10 shape; the old
+// pre-info processStream lacks the ident/info/person "[B[BB[B" run).
 // ---------------------------------------------------------------------------
 
 AbbottFunctions abbott;
 
-static void setfunc(AbbottFunctions &f, const JNINativeMethod *methods, int &it, void **dst) {
-    LOGI("RegisterNatives[%d] %s %s", it, methods[it].name, methods[it].signature);
-    *dst = methods[it++].fnPtr;
-}
-
 extern "C" jint subRegisterNatives(JNIEnv *, jclass, const JNINativeMethod *methods, jint nr) {
-    if (nr != 20 && nr != 22) {
-        LOGE("RegisterNatives: unexpected count %d", int(nr));
-        for (int i = 0; i < nr; i++) {
-            LOGE("  [%d] %s %s", i, methods[i].name, methods[i].signature);
+    for (int i = 0; i < nr; i++) {
+        const JNINativeMethod &m = methods[i];
+        LOGI("RegisterNatives[%d] %s %s", i, m.name, m.signature);
+        if (strcmp(m.name, "initializeNative") == 0) {
+            abbott.initializeNative = m.fnPtr;
+        } else if (strcmp(m.name, "initialize") == 0) {
+            abbott.initialize = m.fnPtr;
+        } else if (strcmp(m.name, "getPatchTimeValues") == 0) {
+            abbott.getPatchTimeValues = m.fnPtr;
+        } else if (strcmp(m.name, "getProductFamily") == 0) {
+            abbott.getProductFamily = m.fnPtr;
+        } else if (strcmp(m.name, "getActivationCommand") == 0) {
+            abbott.getActivationCommand = m.fnPtr;
+        } else if (strcmp(m.name, "getActivationPayload") == 0) {
+            abbott.getActivationPayload = m.fnPtr;
+        } else if (strcmp(m.name, "getEnableStreamingPayload") == 0) {
+            abbott.getEnableStreamingPayload = m.fnPtr;
+        } else if (strcmp(m.name, "getStreamingUnlockPayload") == 0) {
+            abbott.getStreamingUnlockPayload = m.fnPtr;
+        } else if (strcmp(m.name, "getTotalMemorySize") == 0) {
+            abbott.getTotalMemorySize = m.fnPtr;
+        } else if (strcmp(m.name, "getNextRegionToRead") == 0) {
+            abbott.getNextRegionToRead = m.fnPtr;
+        } else if (strcmp(m.name, "processScan") == 0 ||
+                   strcmp(m.name, "processScan2_7") == 0 ||
+                   strcmp(m.name, "processScan2_10") == 0) {
+            abbott.processScan = m.fnPtr;
+            // 2_7 has no booleans; 2_10 has vitc + isstreaming (two 'Z').
+            abbott.processScanHasStreaming = (strchr(m.signature, 'Z') != nullptr);
+            LOGI("processScan variant: %s", abbott.processScanHasStreaming ? "2_10" : "2_7");
+        } else if (strcmp(m.name, "processStream") == 0 ||
+                   strcmp(m.name, "processStream2_7") == 0 ||
+                   strcmp(m.name, "processStream2_10") == 0) {
+            abbott.processStream = m.fnPtr;
+            abbott.processStreamHasStreaming = (strchr(m.signature, 'Z') != nullptr);
+            // The pre-info shape: no [B run between the 4 configurations and person.
+            abbott.processStreamIsOld = (strstr(m.signature, "[B[BB[B") == nullptr);
+            LOGI("processStream variant: %s%s",
+                 abbott.processStreamHasStreaming ? "2_10" : "2_7",
+                 abbott.processStreamIsOld ? " (old: no info)" : "");
+        } else if (strcmp(m.name, "activationComplete") == 0) {
+            abbott.activationComplete = m.fnPtr;
+        } else if (strcmp(m.name, "dpSetMaxAlgorithmVersion") == 0) {
+            abbott.dpSetMaxAlgorithmVersion = m.fnPtr;
+        } else if (strcmp(m.name, "P1") == 0) {
+            abbott.P1 = m.fnPtr;
+        } else if (strcmp(m.name, "P2") == 0) {
+            abbott.P2 = m.fnPtr;
         }
-        return 0;
     }
-    int it = 0;
-    setfunc(abbott, methods, it, &abbott.initializeNative);
-    setfunc(abbott, methods, it, &abbott.getPatchTimeValues);
-    setfunc(abbott, methods, it, &abbott.getProductFamily);
-    setfunc(abbott, methods, it, &abbott.getActivationCommand);
-    setfunc(abbott, methods, it, &abbott.getActivationPayload);
-    setfunc(abbott, methods, it, &abbott.getEnableStreamingPayload);
-    if (nr == 22) it += 2; // two extra methods in some versions (upstream skips)
-    setfunc(abbott, methods, it, &abbott.getStreamingUnlockPayload);
-    setfunc(abbott, methods, it, &abbott.getTotalMemorySize);
-    ++it; // getNextRegionToRead (NFC regions; not driven by this bridge)
-    if (methods[it].signature[339] == 'Z') {
-        abbott.processScanHasStreaming = true;
-        setfunc(abbott, methods, it, &abbott.processScan);
-        LOGI("processScan variant: 2_10 (with boolean)");
-    } else {
-        abbott.processScanHasStreaming = false;
-        setfunc(abbott, methods, it, &abbott.processScan);
-        LOGI("processScan variant: 2_7");
-    }
-    if (methods[it].signature[350] == 'Z') {
-        abbott.processStreamHasStreaming = true;
-        setfunc(abbott, methods, it, &abbott.processStream);
-        LOGI("processStream variant: 2_10 (with boolean)");
-    } else {
-        abbott.processStreamHasStreaming = false;
-        setfunc(abbott, methods, it, &abbott.processStream);
-        LOGI("processStream variant: 2_7");
-    }
-    ++it; // getStatusCodeNative (not used)
-    setfunc(abbott, methods, it, &abbott.activationComplete);
-    ++it; // dpSetReaderCodeSimMode (not used)
-    setfunc(abbott, methods, it, &abbott.dpSetMaxAlgorithmVersion);
-    ++it; // dpEnableDebugLogging (not used)
-    setfunc(abbott, methods, it, &abbott.P1);
-    setfunc(abbott, methods, it, &abbott.P2);
     return 0;
 }
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -53,6 +54,8 @@ class HealthViewModel(
     private val workoutRepo: WorkoutRepository? = null,
     /** The saved ISF, if the owner set one in the calculator; else estimated from the data. */
     private val coefficients: CalculatorCoefficientStore? = null,
+    /** The target range for «Советы» (owner request 2026-12-02). */
+    private val settings: org.universalcgm.core.database.SettingsRepository? = null,
 ) : ViewModel() {
     private val basalSession = HealthBasalSession(
         glucose = { latestGlucoseMgDl },
@@ -93,6 +96,33 @@ class HealthViewModel(
                 suggestion = BasalDrift.suggest(model.basal, doses, coefficients?.isfMgDl() ?: model.isfMgDl, now),
                 dawn = DawnPhenomenon.detect(cgm, meals, doses, zone, now),
             ),
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    private val english = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    fun setEnglish(value: Boolean) {
+        english.value = value
+    }
+
+    /**
+     * «Советы» (owner request 2026-12-02): the last two weeks read against the consensus
+     * targets, the 24-h profile and the patterns — off the main thread, after the model.
+     */
+    val insights: StateFlow<org.universalcgm.core.model.GlucoseInsights.Report?> = kotlinx.coroutines.flow.combine(
+        basalView.filterNotNull(),
+        english,
+        settings?.settings ?: kotlinx.coroutines.flow.flowOf(null),
+    ) { basal, en, s ->
+        org.universalcgm.core.model.GlucoseInsights.analyze(
+            cgm, meals, doses,
+            lowMgDl = s?.targetLowMgDl ?: 70.0,
+            highMgDl = s?.targetHighMgDl ?: 180.0,
+            zone = ZoneId.systemDefault(),
+            now = clock.instant(),
+            english = en,
+            dawn = basal.dawn,
+            basal = basal.suggestion,
         )
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, null)
 
@@ -196,7 +226,7 @@ class HealthViewModel(
 
     val basalTestStart get() = basalSession.startAt
 
-    fun basalTestPreconditions(): List<String> = basalSession.preconditions()
+    fun basalTestPreconditions(english: Boolean = false): List<String> = basalSession.preconditions(english)
 
     fun startBasalTest(): Boolean = basalSession.start()
 

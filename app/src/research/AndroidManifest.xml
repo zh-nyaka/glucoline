@@ -21,6 +21,22 @@
          driven by the app — a notification-channel vibration pattern cannot repeat. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- LibreLink package visibility (owner report 2026-12-07: «приложение libre правильно
+         показывает глюкозу, наше нет»). Since Android 11 (API 30) getInstalledPackages()
+         hides other apps unless the manifest declares interest — so LibreLinkLibrarySource
+         never saw the installed LibreLink, libDataProcessing.so was never extracted
+         (ble.abbott_no_librelink in every report) and every value fell back to the
+         finger-stick fit, up to 67 mg/dL off the meter. A MAIN/LAUNCHER intent query is
+         the permission-free way to see any app with a home-screen icon — every regional
+         LibreLink variant included; no QUERY_ALL_PACKAGES needed. Standard builds have no
+         Abbott bridge and stay untouched. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application>
         <service
             android:name=".Libre2StreamService"

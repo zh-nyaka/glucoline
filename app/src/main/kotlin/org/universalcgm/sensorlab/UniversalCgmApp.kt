@@ -298,4 +298,5 @@ private fun healthViewModel(container: AppContainer) = org.universalcgm.features
     ketoneRepo = container.ketones,
     workoutRepo = container.workouts,
     coefficients = org.universalcgm.core.database.CalculatorCoefficientStore(container.appContext),
+    settings = container.settings,
 )

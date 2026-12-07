@@ -22,10 +22,13 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 
@@ -294,18 +297,31 @@ static bool resolve_static_symbols(void *handle) {
 static void call_initialize() {
     JNIEnv *env = substitute_jnienv();
     jobject thiz = nullptr;
+    // 2026-12-07 live debugging: which init call crashes (owner device, HONOR MTN-NX1).
+    LOGI("call_initialize: initializeNative=%p initialize=%p dpSetMaxAlgorithmVersion=%p P1=%p",
+         abbott.initializeNative, abbott.initialize, abbott.dpSetMaxAlgorithmVersion, abbott.P1);
     if (abbott.initializeNative != nullptr) {
+        LOGI("call_initialize → initializeNative");
+        // Juggluco passes a NULL token here (libre2.cpp doabbottinit); the byte[]
+        // argument is not the auth token.
         reinterpret_cast<initializeNative_t>(abbott.initializeNative)(env, thiz, thiz, nullptr);
+        LOGI("call_initialize ← initializeNative");
     } else if (abbott.initialize != nullptr) {
+        LOGI("call_initialize → initialize");
         reinterpret_cast<initialize_t>(abbott.initialize)(env, thiz, thiz);
+        LOGI("call_initialize ← initialize");
     }
     if (abbott.dpSetMaxAlgorithmVersion != nullptr) {
+        LOGI("call_initialize → dpSetMaxAlgorithmVersion");
         reinterpret_cast<dpSetMaxAlgorithmVersion_t>(abbott.dpSetMaxAlgorithmVersion)(
             env, thiz, 3, reinterpret_cast<jbyteArray>(g_token));
+        LOGI("call_initialize ← dpSetMaxAlgorithmVersion");
     }
     if (abbott.P1 != nullptr) {
+        LOGI("call_initialize → P1");
         reinterpret_cast<P1_t>(abbott.P1)(env, thiz, 0, 0, nullptr, nullptr,
                                           reinterpret_cast<jbyteArray>(g_token));
+        LOGI("call_initialize ← P1");
     }
 }
 
@@ -328,6 +344,33 @@ JNIEXPORT jint JNICALL JNI_EXPORT_NAME(openLibrary)(JNIEnv *env, jobject, jstrin
     if (cpath == nullptr) return 1;
     std::string libpath(cpath);
     env->ReleaseStringUTFChars(path, cpath);
+
+    // Juggluco's environment recipe (linklib, owner report 2026-12-07): the gen2
+    // library's anti-tamper init looks for a "libus.so" through PATH — without it
+    // the init sabotages itself (a deterministic jump into a mid-instruction
+    // address, SIGBUS BUS_ADRALN, observed twice on the owner's device). Give it
+    // the extracted library itself under that name, in a dedicated directory.
+    {
+        const size_t slash = libpath.find_last_of('/');
+        const std::string base = (slash == std::string::npos) ? std::string(".") : libpath.substr(0, slash);
+        const std::string dir = base + "/xbin";
+        mkdir(dir.c_str(), 0700);
+        const std::string us = dir + "/libus.so";
+        unlink(us.c_str());
+        if (symlink(libpath.c_str(), us.c_str()) != 0) {
+            FILE *in = fopen(libpath.c_str(), "rb");
+            FILE *out = fopen(us.c_str(), "wb");
+            if (in && out) {
+                char buf[65536];
+                size_t n;
+                while ((n = fread(buf, 1, sizeof(buf), in)) > 0) fwrite(buf, 1, n, out);
+            }
+            if (in) fclose(in);
+            if (out) fclose(out);
+        }
+        setenv("PATH", dir.c_str(), 1);
+        LOGI("PATH set to %s (libus.so ready)", dir.c_str());
+    }
 
     g_lib = dlopen(libpath.c_str(), RTLD_LAZY);
     if (g_lib == nullptr) {
@@ -353,6 +396,9 @@ JNIEXPORT jint JNICALL JNI_EXPORT_NAME(openLibrary)(JNIEnv *env, jobject, jstrin
             return 2;
         }
         LOGI("calling library JNI_OnLoad for method registration");
+        // 2026-12-07: the env must be ready BEFORE JNI_OnLoad runs — it calls
+        // GetEnv before call_initialize() ever ran (see libre2getenv's comment).
+        substitute_jnienv();
         jint version = onLoad(substitute_java_vm(), nullptr);
         LOGI("JNI_OnLoad returned %d", int(version));
         if (abbott.processStream == nullptr || abbott.processScan == nullptr) {

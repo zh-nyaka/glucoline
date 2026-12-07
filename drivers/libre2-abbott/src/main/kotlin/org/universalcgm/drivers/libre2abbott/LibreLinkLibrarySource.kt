@@ -1,6 +1,7 @@
 package org.universalcgm.drivers.libre2abbott
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
@@ -28,6 +29,9 @@ object LibreLinkLibrarySource {
     private const val LIB_ENTRY = "lib/$ABI/libDataProcessing.so"
     private const val OUTPUT_NAME = "libDataProcessing.so"
 
+    /** Every LibreLink package name starts with this (regional variants, Libre 3). */
+    private const val PACKAGE_PREFIX = "com.freestylelibre"
+
     /** Where the extracted binary is copied (caller passes it to [AbbottBridge.openLibrary]). */
     fun targetFile(context: Context): File = File(context.filesDir, OUTPUT_NAME)
 
@@ -40,23 +44,7 @@ object LibreLinkLibrarySource {
         val target = targetFile(context)
         if (target.exists() && target.length() > 0) return target
 
-        val pm = context.packageManager
-        val candidates = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getInstalledPackages(0)
-            }
-        } catch (_: SecurityException) {
-            null
-        } ?: return null
-
-        for (info in candidates) {
-            val name = info.packageName ?: continue
-            if (!name.startsWith("com.freestylelibre")) continue
-            val app = info.applicationInfo ?: continue
-
+        for (app in visibleLibreLinkPackages(context)) {
             val apkPaths = buildList {
                 app.sourceDir?.let { add(it) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -70,6 +58,35 @@ object LibreLinkLibrarySource {
             }
         }
         return null
+    }
+
+    /**
+     * Every LibreLink-family package the package manager currently lets this app SEE.
+     * On Android 11+ (API 30) that is not "everything installed": without a `<queries>`
+     * declaration in the manifest the list comes back empty even with LibreLink
+     * installed — a visibility problem, not a missing app (owner report 2026-12-07:
+     * `ble.abbott_no_librelink` while LibreLink itself showed correct values).
+     */
+    fun visibleLibreLinkPackages(context: Context): List<ApplicationInfo> {
+        val pm = context.packageManager
+        val candidates = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledPackages(0)
+            }
+        } catch (_: SecurityException) {
+            null
+        } ?: return emptyList()
+        return candidates.mapNotNull { info ->
+            val name = info.packageName
+            if (name != null && name.startsWith(PACKAGE_PREFIX) && info.applicationInfo != null) {
+                info.applicationInfo
+            } else {
+                null
+            }
+        }
     }
 
     /** Removes a previously extracted library (e.g. when the sensor flow is disabled). */

@@ -2,9 +2,9 @@ package org.universalcgm.sensorlab
 
 import android.app.Application
 import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -42,7 +42,35 @@ import java.time.Clock
  */
 class AppContainer(app: Application) {
     val clock: Clock = Clock.systemUTC()
-    internal val appScope: CoroutineScope = MainScope()
+    /** Declared before [appScope]: its failure handler writes here. */
+    val diagnosticLog = InMemoryDiagnosticLog()
+
+    /**
+     * Owner report 2026-12-07 («отсканировала датчик — приложение вылетело»): [MainScope]
+     * carries NO exception handler, so any failing `launch` child (e.g. a measurement
+     * save fired from the NFC sink) reached the default uncaught handler and KILLED the
+     * process. [CoroutineExceptionHandler] turns that into `app.coroutine_failed` — the
+     * app stays alive, and the diagnostic report carries the reason with a stack.
+     */
+    internal val appScope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, t ->
+            diagnosticLog.record(
+                org.universalcgm.core.model.DiagnosticEvent(
+                    at = clock.instant(),
+                    category = org.universalcgm.core.model.DiagnosticCategory.SYSTEM,
+                    severity = org.universalcgm.core.model.DiagnosticSeverity.ERROR,
+                    code = "app.coroutine_failed",
+                    details = mapOf(
+                        "error" to t::class.java.simpleName,
+                        "detail" to (t.message ?: "").take(120),
+                        "stack" to t.stackTrace.take(12).joinToString(" | ") {
+                            "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
+                        },
+                    ),
+                ),
+            )
+        },
+    )
 
     /** Long-running research data streams: survives navigation, dies with the process. */
     internal val streamScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -93,8 +121,6 @@ class AppContainer(app: Application) {
 
     val saltStore = InstallSaltStore(app)
     private val pseudonymizer = Pseudonymizer(saltStore::salt)
-
-    val diagnosticLog = InMemoryDiagnosticLog()
 
     init {
         // Research builds: construct the Libre 2 BLE driver and its NFC hook first, so the

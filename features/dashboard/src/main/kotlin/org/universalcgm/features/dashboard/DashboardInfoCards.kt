@@ -27,6 +27,12 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) {
     val wear = s.sensorWear ?: return
+    // «д»/«ч» are Cyrillic short units — the English locale gets d/h (owner 2026-12-07).
+    val english = org.universalcgm.core.database.currentLanguage(
+        androidx.compose.ui.platform.LocalContext.current,
+    ) == "en"
+    val dayUnit = if (english) "d" else "д"
+    val hourUnit = if (english) "h" else "ч"
     Card(modifier) {
         Column(
             Modifier.fillMaxSize().padding(10.dp),
@@ -37,7 +43,7 @@ internal fun SensorWearCard(s: DashboardUiState, modifier: Modifier = Modifier) 
             if (wear.remainingMinutes > 0) {
                 val days = wear.remainingMinutes / 1440
                 val hours = (wear.remainingMinutes % 1440) / 60
-                val text = if (days > 0) "$days д $hours ч" else "$hours ч"
+                val text = if (days > 0) "$days $dayUnit $hours $hourUnit" else "$hours $hourUnit"
                 Text(text, style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 Text(stringResource(R.string.sensor_card_left), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1)
             } else {

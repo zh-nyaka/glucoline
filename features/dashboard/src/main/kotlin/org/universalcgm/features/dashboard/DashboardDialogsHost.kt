@@ -45,13 +45,16 @@ internal fun DashboardDialogsHost(
         )
     }
     basalTestResult.value?.let { result ->
+        // The recommendation's wording follows the app language (owner request 2026-12-07).
+        val dialogContext = androidx.compose.ui.platform.LocalContext.current
+        val english = org.universalcgm.core.database.currentLanguage(dialogContext) == "en"
         AlertDialog(
             onDismissRequest = { basalTestResult.value = null },
             title = { Text(stringResource(R.string.basal_test_result_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        BasalRateTest.recommendation(result),
+                        BasalRateTest.recommendation(result, english),
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     val unit = state?.unit ?: GlucoseUnit.MMOL_L
@@ -76,8 +79,8 @@ internal fun DashboardDialogsHost(
     }
     if (workoutDialog.value) {
         WorkoutDialog(
-            onSave = { type, durationMinutes ->
-                viewModel.recordWorkout(type, durationMinutes)
+            onSave = { type, durationMinutes, at ->
+                viewModel.recordWorkout(type, durationMinutes, at)
                 workoutDialog.value = false
             },
             onDismiss = { workoutDialog.value = false },
