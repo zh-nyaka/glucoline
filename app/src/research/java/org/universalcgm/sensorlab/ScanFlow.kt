@@ -138,7 +138,10 @@ internal class EnableArming {
 @Composable
 internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Modifier) {
     val driver = remember(container) { FlavorBle.driver(container) }
-    var provisioned by remember(container) { mutableStateOf(driver.provisioned) }
+    // Observable (owner report 2026-12-07: «забыть датчик не работает»): a plain
+    // snapshot never recomposed after forget()/enable, so the card kept offering
+    // READ scans to an already-forgotten sensor — the re-enable flow never showed.
+    val provisioned by driver.provisionedState.collectAsStateWithLifecycle()
     val appSettings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
     val unit = appSettings?.unit ?: GlucoseUnit.MMOL_L
     val status by driver.streamStatus.collectAsStateWithLifecycle()
@@ -150,7 +153,6 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
     scanArming.observe(container)
     scanArming.timeoutWatch()
     enableArming.observe(container) {
-        provisioned = true
         showReading = true
     }
     enableArming.timeoutWatch()
@@ -250,7 +252,10 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
 @Composable
 internal fun DashboardForgetSensor(container: AppContainer) {
     val driver = remember(container) { FlavorBle.driver(container) }
-    if (!driver.provisioned) return
+    // Observable (owner report 2026-12-07): the button must disappear the moment the
+    // provisioning is dropped, proving the press worked.
+    val provisioned by driver.provisionedState.collectAsStateWithLifecycle()
+    if (!provisioned) return
     OutlinedButton(onClick = { driver.forget() }) {
         Text(stringResource(R.string.ble_forget_button))
     }

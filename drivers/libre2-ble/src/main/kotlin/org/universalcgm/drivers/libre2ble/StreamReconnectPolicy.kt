@@ -33,7 +33,9 @@ internal object StreamReconnectPolicy {
      */
     fun retryableDetail(detail: String?): Boolean {
         if (detail == null) return true
-        if (detail == BLUETOOTH_OFF || detail == BLUETOOTH_PERMISSION) return true
+        // Prefix match: the transport appends diagnostic context after the colon
+        // (2026-12-07: the SecurityException message on a failed background connect).
+        if (detail.startsWith(BLUETOOTH_OFF) || detail.startsWith(BLUETOOTH_PERMISSION)) return true
         return detail.startsWith("write_") || detail.startsWith("cccd") || detail.endsWith("_cccd") ||
             detail.startsWith("discover_")
     }

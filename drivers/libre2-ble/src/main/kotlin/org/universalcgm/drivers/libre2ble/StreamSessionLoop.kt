@@ -3,7 +3,9 @@ package org.universalcgm.drivers.libre2ble
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import org.universalcgm.core.model.ConnectionState
 import org.universalcgm.core.model.DiagnosticSeverity
 import java.time.Clock
@@ -37,6 +39,19 @@ internal class StreamSessionLoop(
     /** Last logged phase/detail — the report logs transitions, not every event. */
     private var lastLoggedPhase: Libre2StreamEvent.Phase? = null
     private var lastLoggedDetail: String? = null
+
+    /**
+     * Bumped by [kick]. Owner report 2026-12-07: a successful NFC read wakes the sensor's
+     * advertising for only a short window, and the loop's backoff (up to 5 minutes between
+     * attempts) regularly slept straight through it — the tap value arrived, but the
+     * stream never reconnected. The kick interrupts the sleep and retries immediately.
+     */
+    private val kicks = MutableStateFlow(0)
+
+    /** The sensor was just awake (an NFC tap talked to it): retry the connection NOW. */
+    fun kick() {
+        kicks.value += 1
+    }
 
     suspend fun run(provisioning: SensorProvisioning, sensorKey: ByteArray) {
         logger.info("ble.stream_started", mapOf("root_slot" to provisioning.rootSlot.toString()))
@@ -76,13 +91,29 @@ internal class StreamSessionLoop(
                 continue
             }
             status.value = status.value.copy(phase = Libre2StreamEvent.Phase.CONNECTING, phaseDetail = null)
-            delay(backoffBeforeRetry(provisioning, failure?.detail).toMillis())
+            awaitRetry(provisioning, failure?.detail)
+        }
+    }
+
+    /**
+     * Waits the backoff, unless an NFC read kicks the loop awake mid-sleep: then the
+     * sensor is advertising RIGHT NOW and the next attempt happens immediately with a
+     * fresh attempt budget (its window is short).
+     */
+    private suspend fun awaitRetry(provisioning: SensorProvisioning, failureDetail: String?) {
+        val backoff = backoffBeforeRetry(provisioning, failureDetail)
+        val seen = kicks.value
+        val kicked = withTimeoutOrNull(backoff.toMillis()) { kicks.first { it > seen } }
+        if (kicked != null) {
+            reconnectAttempt = 0
+            logger.info("ble.stream_kick", mapOf("reason" to "nfc_read"))
         }
     }
 
     private fun backoffBeforeRetry(provisioning: SensorProvisioning, failureDetail: String?): Duration {
-        val calmRetry = failureDetail == StreamReconnectPolicy.BLUETOOTH_OFF ||
-            failureDetail == StreamReconnectPolicy.BLUETOOTH_PERMISSION
+        // Prefix match: the transport appends diagnostic context after the colon.
+        val calmRetry = failureDetail?.startsWith(StreamReconnectPolicy.BLUETOOTH_OFF) == true ||
+            failureDetail?.startsWith(StreamReconnectPolicy.BLUETOOTH_PERMISSION) == true
         if (calmRetry) return Duration.ofSeconds(5)
         // Fresh NFC enable (< 2 min): retry fast — the sensor's pairing window may be open
         // only now; do not waste it on growing backoff.

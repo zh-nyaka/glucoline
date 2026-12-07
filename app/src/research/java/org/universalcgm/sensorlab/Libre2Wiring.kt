@@ -70,7 +70,7 @@ object Libre2Wiring {
             scope = container.streamScope,
             clock = container.clock,
             calibrationSink = CalibrationPrefs::save,
-            logSink = container.diagnosticLog,
+            logSink = logcatMirror(container),
             // Synchronous sink: NFC reads happen on the NFC binder thread, and the
             // readings()-flow collector on Main may not be subscribed yet — without this,
             // values were silently dropped instead of being saved to «Измерения».
@@ -91,11 +91,44 @@ object Libre2Wiring {
         driver = created
         container.appScope.launch {
             created.readings().collect { measurement ->
+                // 2026-12-07 (BLE retention debugging): every reading also goes to logcat
+                // so a live adb session sees when the stream's frames stop arriving.
+                android.util.Log.i(
+                    "Libre2Ble",
+                    "reading ${"%.1f".format(measurement.valueMgDl)} mg/dL at ${measurement.measuredAt}",
+                )
                 container.measurements.save(measurement)
             }
         }
         return created
     }
+
+    /**
+     * The diagnostic sink that ALSO mirrors every `ble.*` event into logcat (tag
+     * "Libre2Ble"). The in-app report stays the source of truth; the mirror exists for
+     * live debugging with adb (owner request 2026-12-07: the stream drops after
+     * ~3 minutes — the exact drop status and the last frame time are only visible this way).
+     */
+    private fun logcatMirror(container: AppContainer): org.universalcgm.core.model.DiagnosticSink =
+        org.universalcgm.core.model.DiagnosticSink { event ->
+            container.diagnosticLog.record(event)
+            val priority = when (event.severity) {
+                org.universalcgm.core.model.DiagnosticSeverity.ERROR -> android.util.Log.ERROR
+                org.universalcgm.core.model.DiagnosticSeverity.WARNING -> android.util.Log.WARN
+                else -> android.util.Log.INFO
+            }
+            android.util.Log.println(
+                priority,
+                "Libre2Ble",
+                buildString {
+                    append(event.code)
+                    if (event.details.isNotEmpty()) {
+                        append(' ')
+                        event.details.entries.joinTo(this, " ") { (k, v) -> "$k=$v" }
+                    }
+                },
+            )
+        }
 
     fun extraDrivers(container: AppContainer): List<SensorDriver> = listOf(driver(container))
 

@@ -33,12 +33,13 @@ internal class Gen2GattSessionCallbacks(
             BluetoothProfile.STATE_CONNECTED -> connection.noteConnected(gatt)
             BluetoothProfile.STATE_DISCONNECTED -> {
                 connection.noteDisconnected()
-                // status 19 (remote terminated) is routine between frames; 147/133
-                // are link-level failures. Juggluco reconnects via gatt.connect();
-                // we try it once (background semantics suit the sensor's
-                // intermittent advertising), bounded by the connect wait, then give
-                // the flow back to the driver's retry loop.
-                if (!gaveUpReconnect && (status == 19 || status == 133 || status == 147)) {
+                // status 8 (supervision timeout — the sensor stopped responding at the
+                // link level) is the owner's most common drop (2026-12-07 log); 19 (remote
+                // terminated) is routine between frames; 147/133 are link failures.
+                // Juggluco reconnects via gatt.connect(); we try it once (background
+                // semantics suit the sensor's intermittent advertising), bounded by the
+                // connect wait, then give the flow back to the driver's retry loop.
+                if (!gaveUpReconnect && (status == 8 || status == 19 || status == 133 || status == 147)) {
                     gaveUpReconnect = true
                     val queued = try {
                         gatt.connect()
@@ -48,7 +49,9 @@ internal class Gen2GattSessionCallbacks(
                         false
                     }
                     if (queued) {
-                        phases.phase(Libre2StreamEvent.Phase.CLOSED, "reconnecting")
+                        // 2026-12-07 (BLE retention debugging): the status code travels in
+                        // the detail — the sensor's drop reason is the key datum.
+                        phases.phase(Libre2StreamEvent.Phase.CLOSED, "reconnecting_status_$status")
                         // gatt.connect() is a background connect: silent until the
                         // sensor advertises again.
                         watchdog.waitForConnection()

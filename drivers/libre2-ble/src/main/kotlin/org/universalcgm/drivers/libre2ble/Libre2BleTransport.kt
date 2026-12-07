@@ -96,7 +96,12 @@ class Libre2BleTransport(
             device.connectGatt(context, autoConnect, callbacks, BluetoothDevice.TRANSPORT_LE)
         } catch (e: SecurityException) {
             // Missing BLUETOOTH_CONNECT: report instead of crashing the stream silently.
-            phases.phase(Libre2StreamEvent.Phase.FAILED, "bluetooth_permission")
+            // 2026-12-07 (live debugging): the HONOR stack throws here with autoConnect
+            // right after scan_no_device — the message says which permission it wants.
+            phases.phase(
+                Libre2StreamEvent.Phase.FAILED,
+                "bluetooth_permission:" + (e.message ?: "?") + ":auto=$autoConnect",
+            )
             close()
             return@callbackFlow
         }

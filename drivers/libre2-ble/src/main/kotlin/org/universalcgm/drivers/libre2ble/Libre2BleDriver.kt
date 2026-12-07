@@ -75,6 +75,16 @@ class Libre2BleDriver(
     private val status = MutableStateFlow(StreamStatus.INITIAL)
     val streamStatus: StateFlow<StreamStatus> = status.asStateFlow()
 
+    /**
+     * Whether a sensor is provisioned, as a flow: the scan card and «Забыть датчик»
+     * react to [forget]/[enableStreamingOverNfc] at once. Owner report 2026-12-07:
+     * «забыть датчик не работает» — the card read a plain snapshot and kept offering
+     * plain READ scans after the store was already cleared, so the re-enable flow
+     * never appeared.
+     */
+    private val _provisionedState = MutableStateFlow(store.load() != null)
+    val provisionedState: StateFlow<Boolean> = _provisionedState.asStateFlow()
+
     private val measurements = MutableSharedFlow<Measurement>(extraBufferCapacity = 64)
     override fun readings(): SharedFlow<Measurement> = measurements.asSharedFlow()
 
@@ -229,21 +239,28 @@ class Libre2BleDriver(
                     enabledAt = clock.instant(),
                 ),
             )
+            _provisionedState.value = true
         }
         return result
     }
 
     /** True when [start] can connect without a new NFC tap. */
-    val provisioned: Boolean get() = store.load() != null
-
-    /** Reads the sensor's FRAM over NFC right now — see [NfcGlucoseReader]. */
+    val provisioned: Boolean get() = store.load() != null    /** Reads the sensor's FRAM over NFC right now — see [NfcGlucoseReader]. */
     fun readNfcNow(uid: ByteArray, transceive: (ByteArray) -> ByteArray?): NfcScanOutcome {
         // The scanned sensor's raw scale is the one the estimate must use: a different UID
         // than the stored pairs belong to (owner rule 2026-11-30) drops them first.
         if (calibrationStore.onSensor(uid)) {
             status.value = status.value.copy(calibration = calibrationStore.current)
         }
-        return nfcReader.read(uid, transceive)
+        val outcome = nfcReader.read(uid, transceive)
+        if (outcome is NfcScanOutcome.Success) {
+            // The tap just woke the sensor: it advertises only for a short window now.
+            // Kick the stream loop out of its backoff so the reconnect happens inside
+            // that window (owner report 2026-12-07: the loop slept 5+ minutes and missed
+            // it on every tap — the scan value arrived, the stream never followed).
+            sessionLoop.kick()
+        }
+        return outcome
     }
 
     /** The stored provisioning record, if any (for UI display of the enable time). */
@@ -256,6 +273,7 @@ class Libre2BleDriver(
         state.value = ConnectionState.Idle
         frameHandler.resetEpoch()
         store.clear()
+        _provisionedState.value = false
     }
 
     override suspend fun start(): DriverResult<Unit> = guarded(Capability.BLE_STREAM) {
