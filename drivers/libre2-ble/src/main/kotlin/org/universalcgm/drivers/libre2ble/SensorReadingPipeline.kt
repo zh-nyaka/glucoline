@@ -36,6 +36,21 @@ internal class SensorReadingPipeline(
 ) {
     private val trend = TrendEstimator()
 
+    /**
+     * Recent RAW samples (time → rawAdc): the rate source for the blood-lag prediction.
+     * Deliberately the RAW signal, NOT the displayed values (2026-12-08): computing the
+     * rate from the compensated history fed the prediction back into itself — a falling
+     * display made the rate negative, which dragged the display further down (−0.7
+     * mmol/min "drops" that physiology cannot do). The raw slope × the calibration slope
+     * is feedback-free.
+     */
+    private val rawHistory = ArrayDeque<Pair<Instant, Int>>()
+
+    /** The last raw-based rate in mg/dL/min; also the pairing-adjustment source. */
+    @Volatile
+    var lastRateMgDlPerMin: Double = 0.0
+        private set
+
     /** What a processed sample produced — the caller decides how to surface it. */
     sealed interface Outcome {
         /** The estimate was plausible: emitted, stored, alarmed on. */
@@ -66,7 +81,7 @@ internal class SensorReadingPipeline(
         statusUpdate: (StreamStatus) -> StreamStatus = { it },
         override: PacketEstimate? = null,
     ): Outcome {
-        val estimate = if (override != null) {
+        var estimate = if (override != null) {
             RawCalibration.Estimate(
                 mgDl = override.mgDl,
                 provisional = false,
@@ -78,6 +93,23 @@ internal class SensorReadingPipeline(
             )
         } else {
             calibration().estimate(rawAdc, sensorMinute)
+        }
+        // Owner request 2026-12-08 («как либре — предсказание, а не измерение»): the raw
+        // sensor value is the INTERSTITIAL glucose, which lags blood by ~7 minutes. The
+        // finger-stick value therefore gets rate×lag added — the "blood now" prediction
+        // LibreLink displays. The factory override is left alone: Abbott's algorithm
+        // applies its own trend compensation inside.
+        if (override == null) {
+            recordRaw(measuredAt, rawAdc)
+            val rate = rawRateMgDlPerMin(measuredAt, estimate.slope ?: RawCalibration.DEFAULT_SLOPE)
+            lastRateMgDlPerMin = rate
+            if (rate != 0.0) {
+                val predicted = estimate.mgDl + rate * RawCalibration.BLOOD_LAG_MINUTES
+                estimate = estimate.copy(
+                    mgDl = predicted,
+                    plausible = predicted in RawCalibration.MIN_PLAUSIBLE_MG_DL..RawCalibration.MAX_PLAUSIBLE_MG_DL,
+                )
+            }
         }
         if (!estimate.plausible) {
             logger.warning(
@@ -142,5 +174,45 @@ internal class SensorReadingPipeline(
                 history.removeFirst()
             }
         }
+    }
+
+    /** The recent measurements for rate estimation (thread-safe copy). */
+    private fun historySnapshot(): List<Measurement> = synchronized(history) { history.toList() }
+
+    /** Records one raw sample for the raw-slope rate (15-minute window, like the gate). */
+    private fun recordRaw(at: Instant, rawAdc: Int) {
+        synchronized(rawHistory) {
+            rawHistory.addLast(at to rawAdc)
+            while (rawHistory.isNotEmpty() && Duration.between(rawHistory.first().first, at) > CalibrationGate.RATE_WINDOW) {
+                rawHistory.removeFirst()
+            }
+        }
+    }
+
+    /**
+     * The blood-lag prediction rate: a least-squares slope over the RAW samples (per
+     * minute) times the calibration line's slope (mg/dL per raw unit). Feedback-free —
+     * see [rawHistory]. Null conditions mirror the gate: fewer than
+     * [CalibrationGate.MIN_POINTS] or less than [CalibrationGate.MIN_SPAN] of coverage.
+     */
+    private fun rawRateMgDlPerMin(now: Instant, mgDlPerRaw: Double): Double {
+        val points = synchronized(rawHistory) { rawHistory.toList() }
+            .filter { !it.first.isAfter(now) }
+            .sortedBy { it.first }
+        if (points.size < CalibrationGate.MIN_POINTS) return 0.0
+        if (Duration.between(points.first().first, points.last().first) < CalibrationGate.MIN_SPAN) return 0.0
+        val t0 = points.first().first
+        val xs = points.map { Duration.between(t0, it.first).toMillis() / 60_000.0 }
+        val ys = points.map { it.second.toDouble() }
+        val mx = xs.average()
+        val my = ys.average()
+        var num = 0.0
+        var den = 0.0
+        for (i in xs.indices) {
+            num += (xs[i] - mx) * (ys[i] - my)
+            den += (xs[i] - mx) * (xs[i] - mx)
+        }
+        if (den < 1e-9) return 0.0
+        return (num / den) * mgDlPerRaw
     }
 }

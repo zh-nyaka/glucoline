@@ -325,7 +325,15 @@ class Libre2BleDriver(
         if (calibrationStore.sensorUid == null && calibrationStore.current.pairs().isEmpty()) {
             store.load()?.uid?.let(calibrationStore::onSensor)
         }
-        calibrationStore.addPair(rawAdc, meterMgDl, minute)
+        // Owner request 2026-12-08 («как либре — предсказание»): the sensor's raw is the
+        // interstitial glucose, ~7 min behind blood. Pair the raw against the DELAYED
+        // blood (meter − rate×lag) so the calibration line lives on the sensor's frame;
+        // the pipeline adds rate×lag back for the display, and right after a calibration
+        // the shown value equals the entered meter number exactly. The rate is the
+        // RAW-signal rate (2026-12-08: the display-based rate fed back into itself).
+        val rate = readingPipeline.lastRateMgDlPerMin
+        val paired = if (rate != 0.0) meterMgDl - rate * RawCalibration.BLOOD_LAG_MINUTES else meterMgDl
+        calibrationStore.addPair(rawAdc, paired, minute)
         status.value = status.value.copy(calibration = calibrationStore.current)
     }
 

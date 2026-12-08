@@ -193,6 +193,16 @@ class RawCalibration(
         const val MIN_DRIFT_FACTOR = 0.5
 
         /**
+         * The interstitial fluid lags blood by roughly 5–8 minutes (Libre 2 literature).
+         * The reading pipeline ADDS rate×lag to the displayed value — the "blood now"
+         * prediction, the number LibreLink-style apps show — and
+         * [Libre2BleDriver.addCalibrationPair] SUBTRACTS it from a fresh meter value,
+         * pairing the raw against the blood the sensor is actually looking at.
+         * Owner request 2026-12-08: «а мы не можем как либре предсказание, а не измерение?»
+         */
+        const val BLOOD_LAG_MINUTES = 7.0
+
+        /**
          * The meter range: 1.1–33.3 mmol/L = 20–600 mg/dL (owner decision 2026-11-27).
          * The old 40 floor hid a real 30-minute hypo at 26–39 mg/dL (overnight log
          * 2026-11-26); 20 lets genuine severe hypos through, and 600 matches what
