@@ -65,16 +65,10 @@ internal fun WorkoutDialog(
         title = { DialogTitle(stringResource(R.string.workout_add_button), onDismiss) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.workout_cardio_label), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.workout_cardio_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.workout_cardio))
-                }
-                Text(stringResource(R.string.workout_lifting_label), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.workout_lifting_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.workout_lifting))
-                }
+                // Owner request 2026-12-10 («у тренировки тоже хочу установить другое
+                // время»): the option EXISTED but sat below the type buttons and was
+                // never seen — the workout got tapped and saved at "now". Time first,
+                // like the injection dialog (dose/time above, choices below).
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -95,6 +89,16 @@ internal fun WorkoutDialog(
                     OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.editor_time, timeState.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))))
                     }
+                }
+                Text(stringResource(R.string.workout_cardio_label), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.workout_cardio_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.CARDIO, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.workout_cardio))
+                }
+                Text(stringResource(R.string.workout_lifting_label), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.workout_lifting_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { onSave(org.universalcgm.core.model.WorkoutType.LIFTING, duration, selectedAt()) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.workout_lifting))
                 }
                 Text(
                     stringResource(R.string.workout_duration_label),
