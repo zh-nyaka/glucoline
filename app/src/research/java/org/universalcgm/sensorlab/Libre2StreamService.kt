@@ -49,6 +49,17 @@ class Libre2StreamService : Service() {
     private lateinit var alarms: GlucoseAlarmNotifications
     private var alarmJob: kotlinx.coroutines.Job? = null
 
+    /**
+     * The reconnect hunt wake lock (owner report 2026-12-10: overnight gaps of 100–144
+     * minutes — the phone's deep sleep froze the reconnect loop's own timers, and the
+     * stream resumed only when the user woke the phone). While the phase is anything
+     * but STREAMING the CPU is held awake for up to [MAX_HUNT_MS] per outage, so the
+     * scans/background connects actually run; released the moment frames flow again
+     * (a connected link keeps itself alive — the per-minute frames wake the host).
+     */
+    private var huntWakeLock: PowerManager.WakeLock? = null
+    private var huntStartMs = 0L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -82,6 +93,12 @@ class Libre2StreamService : Service() {
         if (alarmJob?.isActive != true) {
             alarmJob = serviceScope.launch {
                 driver.alarms.collect { event -> alarms.onAlarmEvent(event) }
+            }
+        }
+        // 2026-12-10: the reconnect hunt lock — see [huntWakeLock].
+        serviceScope.launch {
+            driver.streamStatus.collect { s ->
+                updateHuntWakeLock(s.phase == org.universalcgm.drivers.libre2ble.Libre2StreamEvent.Phase.STREAMING)
             }
         }
     }
@@ -176,12 +193,38 @@ class Libre2StreamService : Service() {
         }
     }
 
+    /** Holds (or releases) the reconnect hunt lock — see [huntWakeLock]. */
+    private fun updateHuntWakeLock(streaming: Boolean) {
+        try {
+            val lock = huntWakeLock ?: getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GlucoLine::libre2reconnect")
+                .also { huntWakeLock = it }
+            if (streaming) {
+                huntStartMs = 0L
+                if (lock.isHeld) lock.release()
+            } else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (huntStartMs == 0L) huntStartMs = now
+                // Renew while the hunt is young; past MAX_HUNT_MS let the phone sleep
+                // (the slow-retry scans take over — they wake the CPU briefly).
+                if (now - huntStartMs < MAX_HUNT_MS) {
+                    lock.acquire(HUNT_RENEW_MS)
+                } else if (lock.isHeld) {
+                    lock.release()
+                }
+            }
+        } catch (_: RuntimeException) {
+        }
+    }
+
     private fun releaseWakeLock() {
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
+            huntWakeLock?.let { if (it.isHeld) it.release() }
         } catch (_: RuntimeException) {
         }
         wakeLock = null
+        huntWakeLock = null
     }
 
     private fun logServiceEvent(
@@ -197,6 +240,15 @@ class Libre2StreamService : Service() {
     companion object {
         const val ACTION_STOP = "org.universalcgm.sensorlab.LIBRE2_STOP"
         const val ACTION_ALARM_ACK = "org.universalcgm.sensorlab.LIBRE2_ALARM_ACK"
+
+        /**
+         * Reconnect hunt bounds (owner report 2026-12-10): the CPU is held awake for at
+         * most 20 minutes per outage — the sensor normally advertises again within
+         * minutes of a drop; beyond that the phone deserves its sleep and the slow
+         * 5-minute retry scans continue.
+         */
+        private const val MAX_HUNT_MS = 20 * 60_000L
+        private const val HUNT_RENEW_MS = 5 * 60_000L
 
         /** How the dismissal reached [AlarmAckReceiver] (diagnostics only). */
         const val EXTRA_ACK_VIA = "ack_via"
