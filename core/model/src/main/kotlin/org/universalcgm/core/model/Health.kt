@@ -55,7 +55,7 @@ object HealthCatalog {
         // Eyes (owner 2026-12-10: quantitative input — the optometrist's decimal acuity)
         HealthMetric("vision_left", "Зрение (левый глаз)", "Vision (left eye)", 12, isLabValue = true, unit = "острота", unitEn = "acuity", category = HealthCategory.EYES),
         HealthMetric("vision_right", "Зрение (правый глаз)", "Vision (right eye)", 12, isLabValue = true, unit = "острота", unitEn = "acuity", category = HealthCategory.EYES),
-        HealthMetric("retinopathy", "Ретинопатия", "Retinopathy", 12, category = HealthCategory.EYES),
+        HealthMetric("retinopathy", "Ретинопатия", "Retinopathy", 12, isLabValue = true, unit = "стадия (0–4)", unitEn = "stage (0–4)", category = HealthCategory.EYES),
         // Kidneys
         HealthMetric("kidney_function", "Функция почек (самочувствие)", "Kidney function (self)", 6, category = HealthCategory.KIDNEYS),
         // Nerves

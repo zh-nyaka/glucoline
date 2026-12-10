@@ -176,6 +176,10 @@ internal fun autoStars(metricId: String, value: Double): Int? = when (metricId) 
     "vision_left", "vision_right" -> when {
         value >= 1.0 -> 10; value >= 0.8 -> 8; value >= 0.5 -> 6; value >= 0.3 -> 4; else -> 2
     }
+    // Diabetic retinopathy stage (ICDR/ETDRS): 0 none → 4 proliferative.
+    "retinopathy" -> when (value.toInt()) {
+        0 -> 10; 1 -> 8; 2 -> 6; 3 -> 3; 4 -> 1; else -> null
+    }
     else -> null
 }
 
