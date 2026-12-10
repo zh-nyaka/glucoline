@@ -82,3 +82,18 @@ object DawnPhenomenon {
     /** The dawn window in LOCAL hours — when morning insulin resistance is in play. */
     fun inDawnWindow(localHour: Int): Boolean = localHour in 4..9
 }
+
+/**
+ * The dawn rise as a drift rate for the forecast/dose models (owner request
+ * 2026-12-10: «если феномен рассвета ожидаем — пусть учтёт его при дозе»): the median
+ * fasted 03→08 rise spread evenly over the 03:00–08:00 window, 0 outside. Null when
+ * the phenomenon is not present. [PersonalModel] gives the dawn OWNERSHIP of that
+ * window (the basal drift is zeroed there) — the fasting rise is measured directly,
+ * not pooled with mixed quiet stretches, and never counted twice.
+ */
+fun DawnPhenomenon.Result.dawnRate(zone: ZoneId): BasalDriftRate? {
+    val rise = medianRiseMgDl ?: return null
+    if (!present) return null
+    val perHour = rise / 5.0
+    return BasalDriftRate { at -> if (at.atZone(zone).hour in 3..7) perHour else 0.0 }
+}

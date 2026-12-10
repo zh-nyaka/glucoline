@@ -75,7 +75,18 @@ class PersonalModel private constructor(
             // The meter is the truth: every analysis sees the CGM moved onto it.
             val recal = MeterRecalibration.apply(cgm)
             val basal = BasalDrift.analyze(recal, meals, doses, workouts, zone, now)
-            val drift = basal.rate()
+            // Owner request 2026-12-10 («феномен рассвета — пусть учтёт его при дозе»):
+            // the dawn OWNS 03:00–08:00 — its rise is measured directly on the fasted
+            // nights, the basal drift covers the rest of the day; never both at once.
+            // One model → the dashboard forecast, the calculator and the correction
+            // advice all see the same morning rise and stay consistent.
+            val dawn = DawnPhenomenon.detect(recal, meals, doses, zone, now)
+            val drift = dawn.dawnRate(zone)?.let { rate ->
+                val base = basal.rate()
+                BasalDriftRate { at ->
+                    if (at.atZone(zone).hour in 3..7) rate.mgDlPerHourAt(at) else base.mgDlPerHourAt(at)
+                }
+            } ?: basal.rate()
             val sensitivity = InsulinSensitivityEstimator.estimate(doses, meals, recal, now, drift = drift)
             val isf = sensitivity.medianIsfMgDl ?: CoefficientEstimates.isf1800(doses, now)
             val cr = isf?.let { CarbRatioEstimator.estimate(meals, doses, recal, it, now, drift = drift) }
