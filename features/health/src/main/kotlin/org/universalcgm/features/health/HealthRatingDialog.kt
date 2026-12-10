@@ -67,10 +67,21 @@ internal fun RatingDialog(
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (metric.isLabValue) {
+                    val unitLabel = if (english) metric.unitEn ?: metric.unit else metric.unit
                     OutlinedTextField(
                         value = valueText,
                         onValueChange = { valueText = it; starsTouched = false },
-                        label = { Text(if (english) "Value" else "Значение", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = {
+                            Text(
+                                if (unitLabel != null) {
+                                    (if (english) "Value, $unitLabel" else "Значение, $unitLabel")
+                                } else {
+                                    if (english) "Value" else "Значение"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -112,7 +123,9 @@ internal fun RatingDialog(
             Button(onClick = {
                 // Today = the exact moment; an earlier day = its noon (the order inside a day is unknown).
                 val at = if (date == LocalDate.now()) null else date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
-                onSave(score.toInt(), numericValue, null, at)
+                // 2026-12-10: the metric's own unit rides along so the card shows it.
+                val unit = if (english) metric.unitEn ?: metric.unit else metric.unit
+                onSave(score.toInt(), numericValue, unit, at)
             }) { Text(if (english) "Save" else "Сохранить") }
         },
     )
@@ -151,6 +164,17 @@ internal fun autoStars(metricId: String, value: Double): Int? = when (metricId) 
     }
     "blood_pressure" -> when {
         value < 120 -> 10; value < 130 -> 8; value < 140 -> 6; else -> 3
+    }
+    // TSH, mU/L: 0.4–4.0 is the reference range (owner request 2026-12-10).
+    "thyroid" -> when {
+        value in 0.4..4.0 -> 10
+        value in 0.1..0.4 -> 7   // over-suppressed
+        value in 4.0..10.0 -> 6  // mild elevation
+        else -> 3
+    }
+    // Optometrist's decimal acuity: 1.0 = full.
+    "vision_left", "vision_right" -> when {
+        value >= 1.0 -> 10; value >= 0.8 -> 8; value >= 0.5 -> 6; value >= 0.3 -> 4; else -> 2
     }
     else -> null
 }

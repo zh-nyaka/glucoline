@@ -21,6 +21,15 @@ data class HealthMetric(
     val checkIntervalMonths: Int,
     /** True for lab values (HbA1c, lipids…) that need a blood test. */
     val isLabValue: Boolean = false,
+
+    /**
+     * The measurement unit of the quantitative input (owner request 2026-12-10: «в здоровье
+     * показатели нужно разрешить вводить количественно, а не только звёздочками»).
+     * Set together with [isLabValue] for every metric that has real quantitative criteria;
+     * also shown as the input field's hint. Null = no numeric input.
+     */
+    val unit: String? = null,
+    val unitEn: String? = null,
     /** Category for grouping. */
     val category: HealthCategory,
 )
@@ -39,13 +48,13 @@ enum class HealthCategory(val labelRu: String, val labelEn: String) {
 object HealthCatalog {
     val all: List<HealthMetric> = listOf(
         // Lab — top of the list
-        HealthMetric("hba1c", "HbA1c", "HbA1c", 3, isLabValue = true, category = HealthCategory.LAB),
-        HealthMetric("lipids", "Липиды (холестерин)", "Lipids (cholesterol)", 12, isLabValue = true, category = HealthCategory.LAB),
-        HealthMetric("creatinine", "Креатинин, eGFR", "Creatinine, eGFR", 12, isLabValue = true, category = HealthCategory.LAB),
-        HealthMetric("urine_acr", "Альбумин в моче (ACR)", "Urine albumin (ACR)", 12, isLabValue = true, category = HealthCategory.LAB),
-        // Eyes
-        HealthMetric("vision_left", "Зрение (левый глаз)", "Vision (left eye)", 12, category = HealthCategory.EYES),
-        HealthMetric("vision_right", "Зрение (правый глаз)", "Vision (right eye)", 12, category = HealthCategory.EYES),
+        HealthMetric("hba1c", "HbA1c", "HbA1c", 3, isLabValue = true, unit = "%", unitEn = "%", category = HealthCategory.LAB),
+        HealthMetric("lipids", "Липиды (холестерин)", "Lipids (cholesterol)", 12, isLabValue = true, unit = "ммоль/л", unitEn = "mmol/L", category = HealthCategory.LAB),
+        HealthMetric("creatinine", "Креатинин, eGFR", "Creatinine, eGFR", 12, isLabValue = true, unit = "мкмоль/л", unitEn = "µmol/L", category = HealthCategory.LAB),
+        HealthMetric("urine_acr", "Альбумин в моче (ACR)", "Urine albumin (ACR)", 12, isLabValue = true, unit = "мг/ммоль", unitEn = "mg/mmol", category = HealthCategory.LAB),
+        // Eyes (owner 2026-12-10: quantitative input — the optometrist's decimal acuity)
+        HealthMetric("vision_left", "Зрение (левый глаз)", "Vision (left eye)", 12, isLabValue = true, unit = "острота", unitEn = "acuity", category = HealthCategory.EYES),
+        HealthMetric("vision_right", "Зрение (правый глаз)", "Vision (right eye)", 12, isLabValue = true, unit = "острота", unitEn = "acuity", category = HealthCategory.EYES),
         HealthMetric("retinopathy", "Ретинопатия", "Retinopathy", 12, category = HealthCategory.EYES),
         // Kidneys
         HealthMetric("kidney_function", "Функция почек (самочувствие)", "Kidney function (self)", 6, category = HealthCategory.KIDNEYS),
@@ -55,11 +64,11 @@ object HealthCatalog {
         // Feet
         HealthMetric("foot_skin", "Кожа стоп", "Foot skin", 3, category = HealthCategory.FEET),
         HealthMetric("foot_sensitivity", "Чувствительность стоп", "Foot sensitivity", 6, category = HealthCategory.FEET),
-        // Heart
-        HealthMetric("blood_pressure", "Артериальное давление", "Blood pressure", 3, category = HealthCategory.HEART),
+        // Heart (owner 2026-12-10: quantitative input — systolic, the thresholds exist)
+        HealthMetric("blood_pressure", "Артериальное давление", "Blood pressure", 3, isLabValue = true, unit = "мм рт.ст. (сист.)", unitEn = "mm Hg (systolic)", category = HealthCategory.HEART),
         HealthMetric("heart_health", "Сердце (самочувствие)", "Heart (self)", 12, category = HealthCategory.HEART),
-        // Thyroid
-        HealthMetric("thyroid", "Щитовидная железа", "Thyroid", 12, category = HealthCategory.THYROID),
+        // Thyroid (owner 2026-12-10: quantitative input — TSH)
+        HealthMetric("thyroid", "Щитовидная железа (ТТГ)", "Thyroid (TSH)", 12, isLabValue = true, unit = "мЕд/л", unitEn = "mU/L", category = HealthCategory.THYROID),
         // Other
         HealthMetric("weight", "Вес", "Weight", 3, category = HealthCategory.OTHER),
         HealthMetric("energy", "Общее самочувствие", "Overall wellbeing", 3, category = HealthCategory.OTHER),
