@@ -209,10 +209,16 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.privacy_delete_title)) },
             text = { Text(stringResource(R.string.privacy_delete_body, state.totalCount)) },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteAll()
-                    confirmDelete = false
-                }) { Text(stringResource(R.string.delete)) }
+                // 2026-12-10: destructive button in red, like the journal deletions.
+                TextButton(
+                    onClick = {
+                        viewModel.deleteAll()
+                        confirmDelete = false
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )

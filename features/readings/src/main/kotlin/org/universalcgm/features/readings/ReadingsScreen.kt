@@ -181,7 +181,14 @@ fun ReadingsScreen(
             title = { Text(stringResource(R.string.delete_day_title, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)))) },
             text = { Text(stringResource(R.string.delete_day_body, counts)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.deleteEntries(rows); deleteDay = null }) { Text(stringResource(R.string.editor_delete)) }
+                // Owner request 2026-12-10: the destructive button is RED — a plain
+                // «Удалить» next to «Отмена» was too easy to hit by inertia.
+                TextButton(
+                    onClick = { viewModel.deleteEntries(rows); deleteDay = null },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.editor_delete)) }
             },
             dismissButton = { TextButton(onClick = { deleteDay = null }) { Text(stringResource(R.string.editor_cancel)) } },
         )
@@ -194,7 +201,14 @@ fun ReadingsScreen(
             text = {
                 Text(stringResource(R.string.delete_body, GlucoseFormat.value(m.valueMgDl, state.unit), unitLabel(state.unit), TimeFormat.dateTime(m.measuredAt)))
             },
-            confirmButton = { TextButton(onClick = viewModel::confirmDelete) { Text(stringResource(R.string.editor_delete)) } },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::confirmDelete,
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.editor_delete)) }
+            },
             dismissButton = { TextButton(onClick = viewModel::cancelDelete) { Text(stringResource(R.string.editor_cancel)) } },
         )
     }
