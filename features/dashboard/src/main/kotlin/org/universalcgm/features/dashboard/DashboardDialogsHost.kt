@@ -37,6 +37,7 @@ internal fun DashboardDialogsHost(
             bolus = request.bolus,
             defaultId = viewModel.insulinDefaultFor(request.bolus),
             mealWaits = state?.mealWaitsNow,
+            carbRatioGPerUnit = if (request.bolus) viewModel.carbRatioEstimate() else null,
             onSave = { profileId, units, at ->
                 viewModel.addInsulinDose(profileId, units, at)
                 insulinDialog.value = null

@@ -32,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import org.universalcgm.core.model.formatAmount
 import org.universalcgm.core.model.parseDecimal
 import org.universalcgm.core.ui.DatePickerHost
 import org.universalcgm.core.ui.TimePickerHost
@@ -50,6 +51,8 @@ internal fun InsulinDialog(
     defaultId: String?,
     /** Bolus now → eat in, per carb speed (owner request 2026-12-02); null = not shown. */
     mealWaits: Map<org.universalcgm.core.model.CarbKind, Int>? = null,
+    /** Carb ratio (g/U) for the «сколько углеводов покрывает эта доза» hint; null = hidden. */
+    carbRatioGPerUnit: Double? = null,
     onSave: (profileId: String, units: Double, at: java.time.Instant?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -121,6 +124,28 @@ internal fun InsulinDialog(
                         if (english) "Eat after this shot:" else "Есть после этого укола:",
                         mealWaits, java.time.Instant.now(), english,
                     )
+                }
+                // Owner request 2026-12-13 («внизу сколько примерно грамм углеводов можно
+                // съесть на эту дозу»): live math as the dose is typed.
+                if (bolus && carbRatioGPerUnit != null && carbRatioGPerUnit > 0) {
+                    val units = unitsText.parseDecimal()
+                    if (units != null && units > 0) {
+                        val english = org.universalcgm.core.database.currentLanguage(
+                            androidx.compose.ui.platform.LocalContext.current,
+                        ) == "en"
+                        val grams = kotlin.math.round(units * carbRatioGPerUnit)
+                        val crText = org.universalcgm.core.model.formatAmount(carbRatioGPerUnit)
+                        Text(
+                            if (english) {
+                                "≈ ${grams.toInt()} g of carbs on this dose (CR $crText g/U)"
+                            } else {
+                                "≈ ${grams.toInt()} г углеводов на эту дозу (УК $crText г/ЕД)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
                 // Owner request 2026-11-28: checkbox rows are full-width toggleable —
                 // every checkbox in these dialogs aligns under the others.
