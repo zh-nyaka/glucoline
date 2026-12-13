@@ -224,6 +224,8 @@ internal fun DashboardScanCard(container: AppContainer, modifier: Modifier = Mod
             nfcError = scanArming.error,
             scanning = scanArming.pending,
             onDismiss = { showReading = false },
+            // Owner request 2026-12-13: retry from the error dialog without closing.
+            onRetry = { scanArming.start(context, container) },
             // The meter value is the truth: stored like a Журнал finger-stick, so the dashboard
             // shows it at once and the history is recalibrated onto it. Not via onMeterSaved —
             // the pair was just added above, a second one would duplicate it.

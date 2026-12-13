@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,8 @@ internal fun ScanReadingDialog(
      * the driver, but the dashboard never saw the meter value).
      */
     onMeterValue: (Double) -> Unit = {},
+    /** Owner request 2026-12-13: retry the NFC scan from the error screen without closing. */
+    onRetry: (() -> Unit)? = null,
 ) {
     var calibrationInput by remember { mutableStateOf("") }
     var calibrationError by remember { mutableStateOf(false) }
@@ -81,6 +84,13 @@ internal fun ScanReadingDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
+                    // Owner request 2026-12-13: retry without closing the dialog.
+                    onRetry?.let { retry ->
+                        Button(
+                            onClick = retry,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.ble_scan_retry)) }
+                    }
                 } else if (staleData && estimate == null) {
                     Text(
                         stringResource(R.string.ble_waiting_fresh, TimeFormat.time(lastAt!!)),

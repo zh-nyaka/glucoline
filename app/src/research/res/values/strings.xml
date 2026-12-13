@@ -34,6 +34,7 @@
     <string name="ble_nfc_failed">NFC-чтение не удалось (%1$s). Приложите телефон плотнее к датчику и нажмите кнопку ещё раз.</string>
     <string name="ble_estimate_implausible">Скан прошёл, но значение физически невозможно (например, ниже 2,2 ммоль/л при вычислении) — оно не показано и не записано. Так бывает при неверной калибровке: добавьте новую пару (скан + глюкометр) и повторите скан.</string>
     <string name="ble_reading_close">Закрыть</string>
+    <string name="ble_scan_retry">Сканировать снова</string>
     <string name="ble_reading_below_low">проверьте глюкометром</string>
     <string name="ble_reading_above_high">проверьте глюкометром</string>
     <string name="ble_reading_alarms_off">Тревоги выключены — включите их ниже в настройках.</string>

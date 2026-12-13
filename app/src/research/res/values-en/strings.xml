@@ -34,6 +34,7 @@
     <string name="ble_nfc_failed">NFC read failed (%1$s). Press the phone closer to the sensor and tap the button again.</string>
     <string name="ble_estimate_implausible">The scan worked, but the value is physically impossible (e.g. below 2.2 mmol/L) — it is not shown or stored. This happens with a broken calibration: add a new pair (scan + meter) and scan again.</string>
     <string name="ble_reading_close">Close</string>
+    <string name="ble_scan_retry">Scan again</string>
     <string name="ble_reading_below_low">check with your meter</string>
     <string name="ble_reading_above_high">check with your meter</string>
     <string name="ble_reading_alarms_off">Alarms are off — enable them in the settings below.</string>
