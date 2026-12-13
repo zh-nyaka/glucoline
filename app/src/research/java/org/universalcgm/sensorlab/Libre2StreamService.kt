@@ -96,9 +96,16 @@ class Libre2StreamService : Service() {
             }
         }
         // 2026-12-10: the reconnect hunt lock — see [huntWakeLock].
+        // 2026-12-13: plus the RTC alarm — deep sleep froze even the wake-locked loop;
+        // only AlarmManager wakes the CPU from ANY sleep state.
         serviceScope.launch {
             driver.streamStatus.collect { s ->
                 updateHuntWakeLock(s.phase == org.universalcgm.drivers.libre2ble.Libre2StreamEvent.Phase.STREAMING)
+                if (s.phase == org.universalcgm.drivers.libre2ble.Libre2StreamEvent.Phase.STREAMING) {
+                    ReconnectAlarm.cancel(this@Libre2StreamService)
+                } else {
+                    ReconnectAlarm.schedule(this@Libre2StreamService)
+                }
             }
         }
     }
@@ -158,6 +165,7 @@ class Libre2StreamService : Service() {
     override fun onDestroy() {
         serviceScope.cancel()
         releaseWakeLock()
+        ReconnectAlarm.cancel(this)
         // The service going down (stream stopped, reboot) ends the ringing too: an alarm
         // with nobody producing values must not ring forever.
         AlarmRinger.stopAll()

@@ -373,6 +373,15 @@ class Libre2BleDriver(
 
     fun calibrationPairs(): List<RawCalibration.CalibrationPair> = calibrationStore.current.pairs()
 
+    /**
+     * Nudges the reconnect loop awake right now (owner report 2026-12-13: overnight the
+     * phone's deep sleep froze even the wake-lock hunt — [Libre2StreamService]'s
+     * RTC alarm calls this, the same interrupt the NFC tap uses).
+     */
+    fun nudgeReconnect() {
+        sessionLoop.kick()
+    }
+
     /** A stream-detected sensor replacement: the old sensor's pairs no longer apply. */
     private fun onStreamSensorReplaced() {
         calibrationStore.dropForSensorChange()

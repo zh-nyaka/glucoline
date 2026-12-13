@@ -37,6 +37,12 @@
             android:name=".PlanReminderReceiver"
             android:exported="false" />
 
+        <!-- The reconnect RTC alarm (owner report 2026-12-13): wakes the stream loop
+             from the phone's deep sleep every 10 minutes while the sensor is down. -->
+        <receiver
+            android:name=".ReconnectAlarmReceiver"
+            android:exported="false" />
+
         <!-- Export «Поделиться» (owner request 2026-12-02): read-only grants for cache/share/. -->
         <provider
             android:name="androidx.core.content.FileProvider"

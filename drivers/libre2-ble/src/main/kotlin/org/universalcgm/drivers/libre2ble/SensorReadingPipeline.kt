@@ -111,7 +111,19 @@ internal class SensorReadingPipeline(
                 )
             }
         }
-        if (!estimate.plausible) {
+        // Owner report 2026-12-13 («при старте нового датчика показывает странные значения»):
+        // a YOUNG sensor's raw scale is not settled — garbage as low as 20 mg/dL reached
+        // the screen («1.2» while the real glucose was ~3) because the standard floor
+        // trusts severe hypos. LibreLink refuses values during warm-up and settles after
+        // it; we mirror that: the first 60 minutes produce NOTHING, the first 24 hours
+        // use the stricter 40 mg/dL floor (below 2.2 mmol/L on day 1 is the sensor, not
+        // the body).
+        val minPlausibleMgDl = when {
+            sensorMinute < Libre2BleDriver.WARMUP_MINUTES -> Double.MAX_VALUE // warm-up: no value at all
+            sensorMinute < YOUNG_SENSOR_MINUTES -> YOUNG_MIN_PLAUSIBLE_MG_DL
+            else -> RawCalibration.MIN_PLAUSIBLE_MG_DL
+        }
+        if (!estimate.plausible || estimate.mgDl < minPlausibleMgDl) {
             logger.warning(
                 "ble.estimate_implausible",
                 mapOf("raw" to rawAdc.toString(), "value_mgdl" to estimate.mgDl.toInt().toString()),
@@ -178,6 +190,14 @@ internal class SensorReadingPipeline(
 
     /** The recent measurements for rate estimation (thread-safe copy). */
     private fun historySnapshot(): List<Measurement> = synchronized(history) { history.toList() }
+
+    private companion object {
+        /** The first 24 h of a sensor: the raw scale is still settling (owner 2026-12-13). */
+        const val YOUNG_SENSOR_MINUTES = 24 * 60
+
+        /** Day-1 floor: below 2.2 mmol/L is the sensor talking, not the body. */
+        const val YOUNG_MIN_PLAUSIBLE_MG_DL = 40.0
+    }
 
     /** Records one raw sample for the raw-slope rate (15-minute window, like the gate). */
     private fun recordRaw(at: Instant, rawAdc: Int) {
