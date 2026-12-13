@@ -191,6 +191,9 @@ internal class SensorReadingPipeline(
     /** The recent measurements for rate estimation (thread-safe copy). */
     private fun historySnapshot(): List<Measurement> = synchronized(history) { history.toList() }
 
+    /** The calibration provider for the NFC backfill (owner 2026-12-13). */
+    internal fun calibrationProvider(): () -> RawCalibration = calibration
+
     private companion object {
         /** The first 24 h of a sensor: the raw scale is still settling (owner 2026-12-13). */
         const val YOUNG_SENSOR_MINUTES = 24 * 60

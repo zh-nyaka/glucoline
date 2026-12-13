@@ -33,6 +33,13 @@ object NfcFram {
         val phase: Int,
         val checksumsValid: Boolean,
         val pointersValid: Boolean,
+        /**
+         * The 15-minute history ring (owner request 2026-12-13: «при сканировании пусть
+         * достраивает данные на отсутствующий период как в либре»): up to 32 raw ADC
+         * values, newest first, 15 minutes apart — what LibreLink backfills from a scan.
+         * Null records (raw 0) are skipped.
+         */
+        val historyRaw: List<Int?>,
     ) {
         /** False while the sensor is not yet producing readings (e.g. during warm-up). */
         val readable: Boolean get() = phase in 2..4
@@ -74,6 +81,21 @@ object NfcFram {
                 temperature = ((bits shr 26) and 0xFFFu).toInt()
             }
         }
+
+        // The history ring: 32 records × 6 bytes at 124, newest first (the slot just
+        // before the history write pointer), 15 minutes apart (owner 2026-12-13).
+        val historyRaw = if (pointersValid) {
+            (0 until HISTORY_COUNT).map { k ->
+                val slot = (historyPointer + HISTORY_COUNT - 1 - k) % HISTORY_COUNT
+                val offset = HISTORY_OFFSET + 6 * slot
+                val bits = readU48(fram, offset)
+                val adc = (bits and 0x3FFFu).toInt()
+                if (adc != 0) adc else null
+            }
+        } else {
+            emptyList()
+        }
+
         return Parsed(
             sensorMinute = framAge,
             readingAgeMinutes = readingAge,
@@ -82,6 +104,7 @@ object NfcFram {
             phase = phase,
             checksumsValid = checksumsValid,
             pointersValid = pointersValid,
+            historyRaw = historyRaw,
         )
     }
 

@@ -141,6 +141,8 @@ class Libre2BleDriver(
         status = status,
         logger = logger,
         scanEstimator = { uid, fram, minute -> scanEstimator?.invoke(uid, fram, minute) },
+        measurementSink = measurementSink,
+        driverId = DRIVER_ID,
     )
     private val selfDiagnosis = DriverSelfDiagnosis(
         driverId = DRIVER_ID,

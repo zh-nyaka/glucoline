@@ -1,6 +1,8 @@
 package org.universalcgm.drivers.libre2ble
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.universalcgm.core.model.Measurement
+import org.universalcgm.core.model.MeasurementSource
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Instant
@@ -19,6 +21,10 @@ internal class NfcGlucoseReader(
     private val logger: DriverEventLogger,
     /** The research flavor's scan estimator: (uid, decrypted FRAM, sensor minute) → estimate. */
     private val scanEstimator: (ByteArray, ByteArray, Int) -> PacketEstimate?,
+    /** Emits backfilled measurements (owner 2026-12-13: «достраивает данные как в либре»). */
+    private val measurementSink: ((Measurement) -> Unit)? = null,
+    /** The driver's ID for deterministic backfill UUIDs (dedup on re-scan). */
+    private val driverId: String = "",
 ) {
     /** Reads the sensor right now; [transceive] must be policy-guarded by the caller. */
     fun read(uid: ByteArray, transceive: (ByteArray) -> ByteArray?): NfcScanOutcome {
@@ -77,12 +83,62 @@ internal class NfcGlucoseReader(
                         "pairs" to outcome.estimate.calibrationCount.toString(),
                     ),
                 )
+                backfillFromHistory(parsed)
                 return NfcScanOutcome.Success(
                     outcome.estimate.mgDl,
                     outcome.estimate.provisional,
                     parsed.sensorMinute,
                 )
             }
+        }
+    }
+
+    /**
+     * Backfills the 15-minute history ring as measurements (owner request 2026-12-13:
+     * «при сканировании пусть достраивает данные на отсутствующий период как в либре»).
+     * Each history record is 15 minutes older than the previous; the record's raw ADC
+     * goes through the same calibration line; the measurement UUID is deterministic
+     * (driver + sensor minute), so a re-scan replaces instead of duplicating — Room's
+     * upsert on the primary key makes it idempotent.
+     */
+    private fun backfillFromHistory(parsed: NfcFram.Parsed) {
+        val sink = measurementSink ?: return
+        val calibration = pipeline.calibrationProvider()
+        var backfilled = 0
+        // The history records: index 0 = newest (the last completed 15-min block),
+        // index k = k × 15 minutes older. Skip the first (too close to the current
+        // reading — it would duplicate the live stream's data).
+        for (k in 1 until parsed.historyRaw.size) {
+            val raw = parsed.historyRaw[k] ?: continue
+            val minute = parsed.sensorMinute - k * 15
+            if (minute < 0) break
+            val estimate = calibration().estimate(raw, minute)
+            if (!estimate.plausible) continue
+            val measuredAt = clock.instant().minusSeconds(60L * (parsed.sensorMinute - minute))
+            val id = java.util.UUID.nameUUIDFromBytes("$driverId-h$minute".toByteArray())
+            sink(
+                Measurement(
+                    id = id,
+                    measuredAt = measuredAt,
+                    measuredAtOffset = null,
+                    receivedAt = clock.instant(),
+                    valueMgDl = estimate.mgDl,
+                    sourceType = MeasurementSource.CGM,
+                    sourceDriverId = driverId,
+                    sessionRef = null,
+                    qualityStatus = if (estimate.provisional) {
+                        org.universalcgm.core.model.QualityStatus.UNCALIBRATED
+                    } else {
+                        org.universalcgm.core.model.QualityStatus.UNVERIFIED
+                    },
+                    trend = null,
+                    note = null,
+                ),
+            )
+            backfilled++
+        }
+        if (backfilled > 0) {
+            logger.info("ble.nfc_backfill", mapOf("records" to backfilled.toString()))
         }
     }
 
