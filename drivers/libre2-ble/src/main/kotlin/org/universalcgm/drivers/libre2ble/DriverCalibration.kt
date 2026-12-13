@@ -90,16 +90,39 @@ internal class DriverCalibration(
      * Adds a finger-stick reference pair (a manual meter reading taken alongside the
      * current raw value). Since 2026-11-26 every NEW meter entry auto-calibrates, so the
      * list is capped to the newest [RawCalibration.MAX_PAIRS] + 2 pairs.
+     *
+     * Owner request 2026-12-13 («не принимай калибровки, если они не подходят»): a pair
+     * that disagrees with the current line by more than [MAX_DEVIATION_MG_DL] is
+     * rejected with a log entry, instead of silently bending the fit (the poisoned lines
+     * of 2026-12-12/13: raw 914→74 while raw 932→117 — pairs taken on fast drops).
      */
     fun addPair(rawAdc: Int, meterMgDl: Double, sensorMinute: Int) {
         val pair = RawCalibration.CalibrationPair(rawAdc = rawAdc, meterMgDl = meterMgDl, sensorMinute = sensorMinute)
+        // Owner request 2026-12-13 («не принимай калибровки, если они не подходят»):
+        // with ≥2 pairs the line is real — a new point must land within
+        // [MAX_DEVIATION_MG_DL] of it. With 0-1 pairs the slope is still the placeholder,
+        // so only range sanity applies (a typo or a "LO/HI" display).
+        val fittable = current.pairs().size >= 2
+        val outlier = if (fittable) {
+            kotlin.math.abs(current.estimate(rawAdc).mgDl - meterMgDl) > MAX_DEVIATION_MG_DL
+        } else {
+            meterMgDl !in PLACEHOLDER_TOLERANCE_MG_DL_RANGE
+        }
+        if (outlier) {
+            logger.warning(
+                "ble.calibration_pair_rejected",
+                mapOf(
+                    "raw" to rawAdc.toString(),
+                    "meter_mgdl" to meterMgDl.toString(),
+                    "reason" to if (fittable) "deviates_from_line" else "out_of_meter_range",
+                ),
+            )
+            return
+        }
         current = RawCalibration(
             (current.pairs() + pair).sortedBy { it.sensorMinute }.takeLast(RawCalibration.MAX_PAIRS + 2),
         )
         sink?.invoke(sensorUid, current.pairs())
-        // Logged so "калибровка не ставится" is answerable from the report alone: the pair
-        // actually stored, its sensor minute and the resulting pair count (owner report
-        // 2026-11-26).
         logger.info(
             "ble.calibration_pair_added",
             mapOf(
@@ -109,5 +132,18 @@ internal class DriverCalibration(
                 "pairs" to current.pairs().size.toString(),
             ),
         )
+    }
+
+    private companion object {
+        /**
+         * A new pair must land within this of the line the existing pairs already draw;
+         * further away means the reading was taken on a fast move (blood vs interstitial
+         * lag) or mistyped — it would poison the fit (owner report 2026-12-13: raw 914→74
+         * while raw 932→117 — pairs taken on fast drops).
+         */
+        const val MAX_DEVIATION_MG_DL = 30.0
+
+        /** Without any pair yet: a meter reading outside this range is a typo, not a scale. */
+        val PLACEHOLDER_TOLERANCE_MG_DL_RANGE = 20.0..450.0
     }
 }
