@@ -130,7 +130,7 @@ class CalculatorViewModel(
 
     /** Records an insulin dose from the calculator (owner 2026-12-15: meal + shot together). */
     fun recordDose(insulinId: String, units: Double, at: java.time.Instant) {
-        viewModelScope.launch { doseRepo?.save(InsulinDose(UUID.randomUUID(), at, insulinId, units)) }
+        viewModelScope.launch { doseRepo?.save(InsulinDose(java.util.UUID.randomUUID(), at, insulinId, units)) }
     }
     private val workouts: Flow<List<Workout>> = workoutRepo?.observeAll() ?: flowOf(emptyList())
     private val doses: Flow<List<InsulinDose>> = doseRepo?.observeAll() ?: flowOf(emptyList())
