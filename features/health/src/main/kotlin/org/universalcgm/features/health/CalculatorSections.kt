@@ -151,10 +151,12 @@ internal fun FoodSection(
         }
     }
     // Owner request 2026-12-01: the counted tactic can be started right here, like a dish's.
+    // Owner request 2026-12-15: «записал и еду и инсулин с нужным интервалом» — the plan
+    // anchors on the chosen eating time (first shot back by the wait, meal at eatAt).
     val canStart = state.insulinName(english) != null && state.activePlanRunning.not()
     MealPlanCard(
         plan, now, english, state.insulinName(english),
-        onStart = if (canStart) ({ state.startPlan(plan, english) }) else null,
+        onStart = if (canStart) ({ state.startPlan(plan, english, eatAt) }) else null,
         onRecordMeal = { state.recordMeal(plan, eatAt) },
         mealRecorded = state.mealRecorded,
     )

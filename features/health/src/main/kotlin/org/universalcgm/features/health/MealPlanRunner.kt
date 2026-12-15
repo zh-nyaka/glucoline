@@ -50,27 +50,39 @@ class MealPlanRunner(
     private val NOW_WINDOW: Duration = Duration.ofMinutes(1)
 
     fun start(food: MyFood, strategy: BolusStrategy.Plan, insulin: InsulinProfile, english: Boolean) =
-        start(food.name, strategy, insulin, english) { at -> listOf(food.toMeal(at)) }
+        start(food.name, strategy, insulin, english, eatAt = null) { at -> listOf(food.toMeal(at)) }
 
     /**
      * A plan for any meal — a dish, or the calculator's meal of several parts (owner request
      * 2026-12-01). [meals] makes the meal records for the planned meal time.
+     *
+     * [eatAt] (owner request 2026-12-15: «записать и еду и инсулин с нужным интервалом»):
+     * when set, the whole plan anchors on it — the meal lands at [eatAt], the first shot
+     * back by the wait, later shots at their offsets from the first. Null = anchored on
+     * "now" (the pre-existing behaviour).
      */
     fun start(
         title: String,
         strategy: BolusStrategy.Plan,
         insulin: InsulinProfile,
         english: Boolean,
+        eatAt: Instant? = null,
         meals: (Instant) -> List<CarbMeal>,
     ) {
         val now = clock.instant()
+        // The plan's anchor: either now or shifted so the MEAL lands at eatAt.
+        val base = eatAt?.let { it.minusSeconds(strategy.mealOffsetMinutes * 60L) } ?: now
         reminders?.cancelAll()
-        val records = meals(now.plusSeconds(strategy.mealOffsetMinutes * 60L))
-        var plan = ActivePlan.from(title, records.sumOf { it.carbsGrams }, insulin.id, strategy, now)
+        val records = meals(base.plusSeconds(strategy.mealOffsetMinutes * 60L))
+        var plan = ActivePlan.from(title, records.sumOf { it.carbsGrams }, insulin.id, strategy, base)
         plan.steps.forEachIndexed { i, s ->
+            // A shot whose time already arrived (or is in the past — eatAt in the past):
+            // recorded immediately with its planned units.
             if (s.at <= now.plus(NOW_WINDOW)) {
                 plan = plan.withStep(i, s.copy(givenUnits = s.plannedUnits))
-                record(insulin.id, now, s.plannedUnits)
+                // The RECORD time: the shot's own planned time, not "now" — so a past
+                // eatAt writes the dose at when it should have been given.
+                record(insulin.id, s.at, s.plannedUnits)
             }
         }
         scope.launch { records.forEach { mealRepo?.save(it) } }

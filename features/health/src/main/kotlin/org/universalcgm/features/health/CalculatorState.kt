@@ -397,14 +397,17 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
      * Starts the calculator's meal as a plan (owner request 2026-12-01): the first shot and
      * every part are recorded — the protein & fat on the first part — and the later shots
      * get reminders. False without a strategy or a chosen bolus insulin.
+     *
+     * Owner request 2026-12-15: [eatAt] shifts the whole plan — the meal at that time,
+     * the first shot back by the wait, later shots at their offsets from it. Null = now.
      */
-    fun startPlan(plan: MealPlan, english: Boolean): Boolean {
+    fun startPlan(plan: MealPlan, english: Boolean, eatAt: java.time.Instant? = null): Boolean {
         val strategy = plan.strategy ?: return false
         val insulin = vm.bolusInsulin ?: return false
         val protein = proteinGrams()
         val fat = fatGrams()
         val title = plan.parts.joinToString(" + ") { it.dish?.food?.name ?: "${formatAmount(it.carbsGrams)} г" }
-        vm.planRunner.start(title, strategy.plan, insulin, english) { at ->
+        vm.planRunner.start(title, strategy.plan, insulin, english, eatAt) { at ->
             plan.parts.mapIndexed { i, p ->
                 CarbMeal(
                     UUID.randomUUID(), at, p.carbsGrams, p.kind, p.dish?.food?.name,
