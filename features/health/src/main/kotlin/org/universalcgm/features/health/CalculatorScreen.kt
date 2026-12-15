@@ -75,7 +75,7 @@ fun CalculatorScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (current == CalcTab.BASAL && basalViewModel != null) {
-                    BasalTestTab(basalViewModel)
+                    BasalTestTab(basalViewModel, viewModel, english)
                 } else if (current == CalcTab.MY_FOOD && foodViewModel != null) {
                     val insulin = viewModel.bolusInsulin
                     // Every dish's strategy, computed in the background (they are heavy).
@@ -133,9 +133,10 @@ private fun CalculateTab(
         },
     )
     val forecast = rememberInBackground(now, est, dishes, state.coefficients(est)) { state.forecastCurve(now, est, dishes) }?.value
-    NowCard(now, english, forecast)
-    // FlowRow: the three mode chips wrap instead of clipping («Белки и жиры» does
-    // not fit one row on a narrow screen — owner report 2026-11-30).
+    // Owner request 2026-12-15: the «Расчёт» tab was overloaded — one line of context,
+    // the mode, the inputs, the result, the coefficients. The cycle, the dawn note and
+    // the forecast accuracy moved to the «Базал» tab; the now-card shrank to one line.
+    NowLine(now, english)
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CalcMode.entries.forEach { m ->
             FilterChip(
@@ -150,8 +151,6 @@ private fun CalculateTab(
         CalcMode.CORRECTION -> CorrectionSection(state, now, est, english, dishes)
     }
     CoefficientsCard(state, viewModel, now, est, english)
-    val audit by viewModel.audit.collectAsStateWithLifecycle()
-    ForecastAccuracyCard(est.forecast, now.unit, english, audit)
 }
 
 /** The calculator page's tabs; CALCULATE is always first (index 0). */
@@ -170,42 +169,22 @@ private fun modeLabel(m: CalcMode, english: Boolean) = when (m) {
     CalcMode.CORRECTION -> if (english) "Correction" else "Коррекция"
 }
 
-/** Сейчас 8,3 ммоль/л ↗ · на борту 1,5 ЕД · цель 6,9 — the inputs nobody has to type. */
+/** Сейчас 8,3 ↗ · на борту 1,5 ЕД · цель 6,9 — one compact line (owner 2026-12-15). */
 @Composable
-private fun NowCard(now: CalculatorNow, english: Boolean, forecast: List<org.universalcgm.core.model.GlucosePoint>? = null) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val unit = unitLabel(now.unit)
-            val glucose = now.freshGlucoseMgDl
-            Text(
-                if (glucose != null) {
-                    "${if (english) "Now" else "Сейчас"} ${GlucoseFormat.value(glucose, now.unit)} $unit ${trendArrow(now.trendMgDlPerMin)}"
-                } else if (english) {
-                    "No fresh CGM value — the dose is counted without a correction"
-                } else {
-                    "Нет свежей глюкозы CGM — доза считается без коррекции"
-                },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                (if (english) "Insulin on board " else "На борту ") + "${formatAmount(roundTenth(now.iobUnits))} ${if (english) "U" else "ЕД"} · " +
-                    (if (english) "target " else "цель ") + "${GlucoseFormat.value(now.targetMgDl, now.unit)} $unit",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // Owner request 2026-12-01: the forecast counts the recorded insulin and food.
-            forecast?.filter { it.minute == 60 || it.minute == 120 }?.takeIf { it.isNotEmpty() }?.let { points ->
-                Text(
-                    (if (english) "Forecast without a new dose: " else "Прогноз без нового укола: ") +
-                        points.joinToString(", ") { p ->
-                            (if (english) "in ${p.minute / 60} h ~" else "через ${p.minute / 60} ч ~") + GlucoseFormat.value(p.mgDl, now.unit)
-                        } + " $unit",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+private fun NowLine(now: CalculatorNow, english: Boolean) {
+    val unit = unitLabel(now.unit)
+    val glucose = now.freshGlucoseMgDl
+    Text(
+        if (glucose != null) {
+            "${if (english) "Now" else "Сейчас"} ${GlucoseFormat.value(glucose, now.unit)} $unit ${trendArrow(now.trendMgDlPerMin)} · " +
+                "${if (english) "IOB" else "на борту"} ${formatAmount(roundTenth(now.iobUnits))} ${if (english) "U" else "ЕД"} · " +
+                "${if (english) "target" else "цель"} ${GlucoseFormat.value(now.targetMgDl, now.unit)}"
+        } else {
+            if (english) "No fresh CGM — no correction in the dose" else "Нет свежей глюкозы — без коррекции"
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 internal fun trendArrow(trend: Double?): String = when {

@@ -118,8 +118,8 @@ private fun CoefficientsEditor(
         Text(if (english) "Estimate from my data" else "Рассчитать по данным")
     }
     NoteText(segmentNote(state, est, hasEstimates, english))
-    est.dawn?.let { DawnNote(it, english) }
-    CycleCard(vm.cycle, english)
+    // Owner request 2026-12-15: the cycle and the dawn note moved to the «Базал» tab —
+    // here they buried the calculation behind a wall of configuration.
 }
 
 private fun segmentNote(state: CalculatorState, est: CalculatorEstimates, hasEstimates: Boolean, english: Boolean): String {

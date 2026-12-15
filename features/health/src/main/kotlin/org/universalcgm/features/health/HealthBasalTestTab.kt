@@ -28,13 +28,21 @@ import org.universalcgm.core.model.GlucoseUnit
  */
 
 @Composable
-internal fun BasalTestTab(viewModel: HealthViewModel) {
+internal fun BasalTestTab(viewModel: HealthViewModel, calcVm: CalculatorViewModel? = null, english: Boolean = currentLanguage(androidx.compose.ui.platform.LocalContext.current) == "en") {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val english = currentLanguage(context) == "en"
     val running = viewModel.basalTestStart != null
     var result by remember { mutableStateOf<org.universalcgm.core.model.BasalRateTest.Result?>(null) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Owner request 2026-12-15: the cycle and the forecast accuracy moved here from the
+        // calculator's coefficients editor — this tab is about the body's settings over time.
+        calcVm?.let { CycleCard(it.cycle, english) }
+        calcVm?.let { vm ->
+            val audit by vm.audit.collectAsStateWithLifecycle()
+            val est by vm.estimates.collectAsStateWithLifecycle()
+            val now by vm.now.collectAsStateWithLifecycle()
+            ForecastAccuracyCard(est.forecast, now.unit, english, audit)
+        }
         val basal by viewModel.basalView.collectAsStateWithLifecycle()
         basal?.let { BasalDriftCard(it.drift, it.suggestion, it.dawn, english) }
             ?: Text(
