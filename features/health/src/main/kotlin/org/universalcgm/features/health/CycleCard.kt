@@ -2,12 +2,13 @@ package org.universalcgm.features.health
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,8 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.universalcgm.core.ui.CheckboxRow
@@ -57,15 +58,22 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
                 )
                 TextButton(onClick = { showPicker = true }) { Text(if (english) "change" else "изменить") }
             }
-            // Owner request 2026-12-15: personal cycle length.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (english) "Length: $length days" else "Длина: $length дн.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                LengthChips(length, cycle::setLength, english)
-            }
+            // Owner request 2026-12-15: personal cycle length, typed by keyboard.
+            var lengthText by remember(length) { mutableStateOf(length.toString()) }
+            OutlinedTextField(
+                value = lengthText,
+                onValueChange = { text ->
+                    lengthText = text
+                    text.trim().toIntOrNull()?.let { n ->
+                        if (n in org.universalcgm.core.model.MenstrualCycle.MIN_LENGTH..org.universalcgm.core.model.MenstrualCycle.MAX_LENGTH) cycle.setLength(n)
+                    }
+                },
+                label = { Text(if (english) "Cycle length (days)" else "Длина цикла (дн.)", maxLines = 1) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
             NoteText(factorNote(cycle.isfFactor(), cycle.carbRatioFactor(), english))
         }
     }
@@ -75,22 +83,6 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
         CycleDatePickerHost { date ->
             cycle.setStart(date)
             showPicker = false
-        }
-    }
-}
-
-/** Common lengths as chips + a custom field (owner 2026-12-15). */
-@Composable
-private fun LengthChips(current: Int, onSet: (Int) -> Unit, english: Boolean) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(24, 28, 32).forEach { len ->
-            TextButton(
-                onClick = { onSet(len) },
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                    contentColor = if (len == current) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            ) { Text("$len") }
         }
     }
 }
