@@ -40,7 +40,7 @@ internal fun CycleDatePickerHost(onPick: (java.time.LocalDate) -> Unit) {
                 "Укажите первый день последней менструации",
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = androidx.compose.foundation.layout.Modifier.padding(
+                modifier = Modifier.padding(
                     start = 24.dp, end = 24.dp, top = 16.dp,
                 ),
             )
