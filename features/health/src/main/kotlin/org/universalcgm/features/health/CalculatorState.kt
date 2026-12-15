@@ -420,11 +420,12 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         private set
 
     /**
-     * «Записать еду в журнал» (owner request 2026-12-02): every part now, protein & fat on
+     * «Записать еду в журнал» (owner request 2026-12-02): every part, protein & fat on
      * the first — without starting a plan (the shot is recorded on its own).
+     * Owner request 2026-12-15: the eating time can be set (not just "now").
      */
-    fun recordMeal(plan: MealPlan) {
-        val at = vm.clockNow()
+    fun recordMeal(plan: MealPlan, eatAt: java.time.Instant? = null) {
+        val at = eatAt ?: vm.clockNow()
         val protein = proteinGrams()
         val fat = fatGrams()
         vm.recordMeals(

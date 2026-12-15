@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package org.universalcgm.features.health
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -113,14 +114,60 @@ internal fun FoodSection(
     val plan = rememberInBackground(state.mealKey(), dishes, now, est, state.coefficients(est)) {
         state.mealPlan(now, est, dishes)
     }?.value ?: return
+    // Owner request 2026-12-15: «одновременно записать и еду и время когда есть» —
+    // a time field above the result; the meal recording and the plan start use it.
+    var useEatTime by rememberSaveable { mutableStateOf(false) }
+    var eatDate by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var eatTime by rememberSaveable { mutableStateOf(java.time.LocalTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString()) }
+    var showEatDatePicker by remember { mutableStateOf(false) }
+    var showEatTimePicker by remember { mutableStateOf(false) }
+    val eatAt: java.time.Instant? = if (useEatTime) {
+        runCatching {
+            java.time.LocalDate.parse(eatDate).atTime(java.time.LocalTime.parse(eatTime))
+                .atZone(java.time.ZoneId.systemDefault()).toInstant()
+        }.getOrNull()
+    } else null
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = useEatTime,
+                role = androidx.compose.ui.semantics.Role.Checkbox,
+                onValueChange = { useEatTime = it },
+            ),
+    ) {
+        androidx.compose.material3.Checkbox(checked = useEatTime, onCheckedChange = null)
+        Text(if (english) "Eating at a different time" else "Ем в другое время", style = MaterialTheme.typography.bodyMedium)
+    }
+    if (useEatTime) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showEatDatePicker = true }, modifier = Modifier.weight(1f)) {
+                Text(eatDate.let { d -> java.time.LocalDate.parse(d).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM")) })
+            }
+            OutlinedButton(onClick = { showEatTimePicker = true }, modifier = Modifier.weight(1f)) {
+                Text(eatTime)
+            }
+        }
+    }
     // Owner request 2026-12-01: the counted tactic can be started right here, like a dish's.
     val canStart = state.insulinName(english) != null && state.activePlanRunning.not()
     MealPlanCard(
         plan, now, english, state.insulinName(english),
         onStart = if (canStart) ({ state.startPlan(plan, english) }) else null,
-        onRecordMeal = { state.recordMeal(plan) },
+        onRecordMeal = { state.recordMeal(plan, eatAt) },
         mealRecorded = state.mealRecorded,
     )
+    if (showEatDatePicker) {
+        org.universalcgm.core.ui.DatePickerHost(initial = java.time.LocalDate.parse(eatDate)) { d ->
+            eatDate = d.toString(); showEatDatePicker = false
+        }
+    }
+    if (showEatTimePicker) {
+        org.universalcgm.core.ui.TimePickerHost(initial = java.time.LocalTime.parse(eatTime)) { t ->
+            eatTime = t.toString(); showEatTimePicker = false
+        }
+    }
 }
 
 /** One part: its carbs and speed chips — or, for a dish, its name and the measured note. */
@@ -133,6 +180,20 @@ private fun MealPartRow(
     english: Boolean,
 ) {
     val dish = part.foodId?.let { id -> dishes.firstOrNull { it.food.id == id } }
+    // Owner request 2026-12-15: the speed chips go ABOVE the input — pick the speed
+    // first, then type the grams; the chips act as a mode selector, not a footnote.
+    if (part.foodId == null && dish?.risePerGramMgDl == null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CarbKind.entries.forEach { k ->
+                FilterChip(
+                    selected = part.kind == k,
+                    onClick = { part.kind = k },
+                    label = { Text(k.displayLabel(english)) },
+                    leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
+                )
+            }
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (part.byLabel && part.foodId == null) {
             // Owner request 2026-12-02: from the label — carbs per 100 g × the weight.
@@ -197,18 +258,6 @@ private fun MealPartRow(
     if (part.foodId == null) LabelEntryLine(state, part, english)
     if (dish?.risePerGramMgDl != null) {
         Note(if (english) "Speed and strength from this dish's own measurements." else "Скорость и сила — по замерам этого блюда.")
-    } else {
-        // FlowRow: «быстрые / средние / медленные» wrap instead of clipping (owner report 2026-11-30).
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CarbKind.entries.forEach { k ->
-                FilterChip(
-                    selected = part.kind == k,
-                    onClick = { part.kind = k },
-                    label = { Text(k.displayLabel(english)) },
-                    leadingIcon = { ColorDot(TreatmentColors.carbs(k)) },
-                )
-            }
-        }
     }
 }
 
