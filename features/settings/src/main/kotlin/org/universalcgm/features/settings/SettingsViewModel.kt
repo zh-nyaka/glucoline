@@ -60,6 +60,7 @@ data class SettingsUiState(
 sealed interface SettingsMessage {
     data class Exported(val count: Int) : SettingsMessage
     data class RecordsExported(val count: Int) : SettingsMessage
+    data class Imported(val count: Int) : SettingsMessage
     data class Shared(val glucose: Int, val records: Int, val forecasts: Int = 0) : SettingsMessage
     data object ExportFailed : SettingsMessage
     data object PseudonymsRotated : SettingsMessage
@@ -73,6 +74,8 @@ class SettingsViewModel(
     private val rotatePseudonymSalt: () -> Unit,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** Application context for contentResolver (import, owner 2026-12-15). */
+    private val appContext: android.content.Context? = null,
     /** App locale for the CSV display column (owner request 2026-11-26). */
     private val locale: () -> java.util.Locale = { java.util.Locale.getDefault() },
     /** The diary for the records CSV (owner request 2026-12-01); null = not exported. */
@@ -170,6 +173,27 @@ class SettingsViewModel(
             rows.size
         }
         _messages.send(result.fold({ SettingsMessage.Exported(it) }, { SettingsMessage.ExportFailed }))
+    }
+
+    /**
+     * Owner request 2026-12-15: «импортировать данные, которые выгружали ранее». Reads a
+     * previously exported CSV (glucose or records) from a SAF document URI and inserts
+     * everything into the database. UUIDs travel in the file, so re-importing the same
+     * file replaces rows instead of duplicating.
+     */
+    fun import(source: String) = launch {
+        val result = runCatching {
+            val imported = appContext?.contentResolver?.openInputStream(android.net.Uri.parse(source))
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { org.universalcgm.core.export.CsvImporter(zone()).import(it) }
+                ?: return@runCatching 0
+            imported.measurements.forEach { repository.save(it) }
+            imported.doses.forEach { doseRepo?.save(it) }
+            imported.meals.forEach { mealRepo?.save(it) }
+            imported.workouts.forEach { workoutRepo?.save(it) }
+            imported.total
+        }
+        _messages.send(result.fold({ SettingsMessage.Imported(it) }, { SettingsMessage.ExportFailed }))
     }
 
     /**

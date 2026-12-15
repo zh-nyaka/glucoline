@@ -19,6 +19,8 @@
     <string name="export_button">Экспортировать…</string>
     <string name="export_note">Вы сами выбираете, куда сохранить файл. Приложение ничего не отправляет автоматически. Формат описан в docs/CSV_SCHEMA.md.</string>
     <string name="export_done">Экспортировано измерений: %1$d</string>
+    <string name="import_button">Импорт данных из CSV</string>
+    <string name="import_done">Импортировано записей: %1$d</string>
     <string name="export_failed">Не удалось сохранить файл</string>
     <string name="export_empty">За выбранный период нет измерений</string>
     <string name="export_range_invalid">Дата начала позже даты окончания</string>

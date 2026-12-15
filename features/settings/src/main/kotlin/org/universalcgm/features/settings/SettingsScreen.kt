@@ -67,6 +67,7 @@ fun SettingsScreen(
             val text = when (m) {
                 is SettingsMessage.Exported -> context.getString(R.string.export_done, m.count)
                 is SettingsMessage.RecordsExported -> context.getString(R.string.export_records_done, m.count)
+                is SettingsMessage.Imported -> context.getString(R.string.import_done, m.count)
                 is SettingsMessage.Shared -> context.getString(R.string.export_share_done, m.glucose, m.records, m.forecasts)
                 SettingsMessage.ExportFailed -> context.getString(R.string.export_failed)
                 SettingsMessage.PseudonymsRotated -> context.getString(R.string.privacy_rotated)
@@ -80,6 +81,9 @@ fun SettingsScreen(
     }
     val recordsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let { viewModel.exportRecords(it.toString()) }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.import(it.toString()) }
     }
 
     // Owner request 2026-11-30: four tabs, each about ONE thing — diabetes (units, target,
@@ -175,6 +179,12 @@ fun SettingsScreen(
                         onExport = { exportLauncher.launch(viewModel.suggestedFileName()) },
                         onExportRecords = { recordsLauncher.launch(viewModel.suggestedRecordsFileName()) },
                     )
+                    // Owner request 2026-12-15: «импортировать данные, которые выгружали ранее».
+                    OutlinedButton(onClick = {
+                        importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "application/csv"))
+                    }, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(stringResource(R.string.import_button))
+                    }
                     HorizontalDivider()
 
                     Section(stringResource(R.string.privacy_title))

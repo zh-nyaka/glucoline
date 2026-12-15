@@ -19,6 +19,8 @@
     <string name="export_button">Export…</string>
     <string name="export_note">You choose where to save the file. The app never sends anything automatically. The format is documented in docs/CSV_SCHEMA.md.</string>
     <string name="export_done">Exported measurements: %1$d</string>
+    <string name="import_button">Import data from CSV</string>
+    <string name="import_done">Imported records: %1$d</string>
     <string name="export_failed">Could not save the file</string>
     <string name="export_empty">No measurements in the selected range</string>
     <string name="export_range_invalid">Start date is after the end date</string>
