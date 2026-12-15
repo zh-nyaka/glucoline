@@ -102,7 +102,7 @@ data class CalculatorNow(
  * minute and with every new record, because the page is opened right before a dose.
  */
 class CalculatorViewModel(
-    doseRepo: InsulinDoseRepository?,
+    private val doseRepo: InsulinDoseRepository?,
     private val mealRepo: CarbMealRepository?,
     measureRepo: MeasurementRepository?,
     settings: SettingsRepository?,
