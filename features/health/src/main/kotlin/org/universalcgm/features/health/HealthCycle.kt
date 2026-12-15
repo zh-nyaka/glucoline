@@ -26,6 +26,10 @@ class HealthCycle(private val store: CycleStore?, private val clock: Clock) {
     private val _length = MutableStateFlow(store?.cycleLength() ?: MenstrualCycle.DEFAULT_LENGTH)
     val length: StateFlow<Int> = _length.asStateFlow()
 
+    /** Owner request 2026-12-15: how many days the period lasts (default 5). */
+    private val _periodDays = MutableStateFlow(store?.menstruationDays() ?: MenstrualCycle.DEFAULT_MENSTRUATION_DAYS)
+    val periodDays: StateFlow<Int> = _periodDays.asStateFlow()
+
     fun setStart(date: LocalDate) {
         store?.setLastStart(date)
         _day.value = store?.dayOfCycle(LocalDate.now(clock))
@@ -43,14 +47,20 @@ class HealthCycle(private val store: CycleStore?, private val clock: Clock) {
         _day.value = store?.dayOfCycle(LocalDate.now(clock))
     }
 
+    /** Owner request 2026-12-15: how many days the period lasts. */
+    fun setPeriodDays(days: Int) {
+        store?.setMenstruationDays(days)
+        _periodDays.value = store?.menstruationDays() ?: MenstrualCycle.DEFAULT_MENSTRUATION_DAYS
+    }
+
     /** ФЧИ множитель текущего дня цикла (1.0 when off or unset). */
-    fun isfFactor(): Double = activeDay()?.let { MenstrualCycle.isfFactor(it, _length.value) } ?: 1.0
+    fun isfFactor(): Double = activeDay()?.let { MenstrualCycle.isfFactor(it, _length.value, _periodDays.value) } ?: 1.0
 
     /** УК множитель текущего дня цикла (1.0 when off or unset). */
-    fun carbRatioFactor(): Double = activeDay()?.let { MenstrualCycle.carbRatioFactor(it, _length.value) } ?: 1.0
+    fun carbRatioFactor(): Double = activeDay()?.let { MenstrualCycle.carbRatioFactor(it, _length.value, _periodDays.value) } ?: 1.0
 
     /** The current cycle phase, or null when off/unset. */
-    fun phase(): MenstrualCycle.Phase? = activeDay()?.let { MenstrualCycle.phase(it, _length.value) }
+    fun phase(): MenstrualCycle.Phase? = activeDay()?.let { MenstrualCycle.phase(it, _length.value, _periodDays.value) }
 
     private fun activeDay(): Int? = if (_enabled.value) _day.value else null
 }

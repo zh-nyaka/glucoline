@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.universalcgm.core.model.MenstrualCycle
 import org.universalcgm.core.ui.CheckboxRow
 
 /**
@@ -75,6 +76,23 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
                     }
                 },
                 label = { Text(if (english) "Cycle length (days)" else "Длина цикла (дн.)", maxLines = 1) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // Owner request 2026-12-15: period duration (how many days the bleeding lasts).
+            val periodDays by cycle.periodDays.collectAsStateWithLifecycle()
+            var periodText by remember(periodDays) { mutableStateOf(periodDays.toString()) }
+            OutlinedTextField(
+                value = periodText,
+                onValueChange = { text ->
+                    periodText = text
+                    text.trim().toIntOrNull()?.let { n ->
+                        if (n in org.universalcgm.core.model.MenstrualCycle.MIN_MENSTRUATION_DAYS..org.universalcgm.core.model.MenstrualCycle.MAX_MENSTRUATION_DAYS) cycle.setPeriodDays(n)
+                    }
+                },
+                label = { Text(if (english) "Period duration (days)" else "Длительность месячных (дн.)", maxLines = 1) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

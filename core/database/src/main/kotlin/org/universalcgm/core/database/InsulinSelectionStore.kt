@@ -96,4 +96,15 @@ class CycleStore(context: Context) {
         )
         prefs.edit().putInt("cycle_length", clamped).apply()
     }
+
+    /** Owner request 2026-12-15: how many days the period lasts (default 5). */
+    fun menstruationDays(): Int = prefs.getInt("menstruation_days", org.universalcgm.core.model.MenstrualCycle.DEFAULT_MENSTRUATION_DAYS)
+
+    fun setMenstruationDays(days: Int) {
+        val clamped = days.coerceIn(
+            org.universalcgm.core.model.MenstrualCycle.MIN_MENSTRUATION_DAYS,
+            org.universalcgm.core.model.MenstrualCycle.MAX_MENSTRUATION_DAYS,
+        )
+        prefs.edit().putInt("menstruation_days", clamped).apply()
+    }
 }
