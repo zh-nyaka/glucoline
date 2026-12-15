@@ -8,6 +8,7 @@ import org.universalcgm.core.model.MeasurementSource
 import org.universalcgm.drivers.demo.DemoGlucoseGenerator
 import java.time.Duration
 import java.time.Instant
+import org.universalcgm.core.model.CarbKind
 import org.universalcgm.core.model.GlucoseTrend
 
 /**
@@ -135,7 +136,21 @@ private fun mealWaitsNow(i: DashboardInputs, cgm: List<Measurement>, model: Advi
     val latest = cgm.lastOrNull()?.takeIf { Duration.between(it.measuredAt, i.now).toMinutes() <= 15 }
     val timing = model?.factors ?: org.universalcgm.core.model.ForecastLearning.Factors()
     val insulin = i.bolusInsulinId?.let(org.universalcgm.core.model.InsulinCatalog::byId)?.let { timing.profile(it) }
-    return org.universalcgm.core.model.MealTiming.waitsByKind(
+    // Owner request 2026-12-15: «пусть смотрит как инсулин и углеводы действуют на
+    // реальном человеке и подбирает чтоб компенсировали без пиков» — simulate the curve
+    // when the personal model is ready; fall back to the formula without data.
+    val personal = model?.coefficients?.let { coeffs ->
+        val target = i.targetLow + (i.targetHigh - i.targetLow) / 2.0
+        org.universalcgm.core.model.PersonalMealTiming.optimalWaits(
+            coefficients = coeffs,
+            insulin = insulin,
+            carbPeaks = CarbKind.entries.associateWith { timing.carbPeakMinutes(it) },
+            glucoseMgDl = latest?.valueMgDl,
+            targetMgDl = target,
+            trendMgDlPerMin = latest?.let { GlucoseTrend.rateOf(cgm, fallbackToOldest = true) },
+        )
+    }
+    return personal ?: org.universalcgm.core.model.MealTiming.waitsByKind(
         latest?.valueMgDl, latest?.let { GlucoseTrend.rateOf(cgm, fallbackToOldest = true) }, insulin, timing::carbPeakMinutes,
     )
 }
