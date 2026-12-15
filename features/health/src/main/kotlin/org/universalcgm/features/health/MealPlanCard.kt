@@ -83,8 +83,8 @@ internal fun MealPlanCard(
             if (onRecordMeal != null) {
                 androidx.compose.material3.OutlinedButton(onClick = onRecordMeal, enabled = !mealRecorded, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        if (mealRecorded) (if (english) "Meal recorded ✓" else "Еда записана в журнал ✓")
-                        else (if (english) "Record the meal in the journal (now)" else "Записать еду в журнал (сейчас)"),
+                        if (mealRecorded) (if (english) "Recorded ✓" else "Записано ✓")
+                        else (if (english) "Record the meal + shot in the journal" else "Записать еду и укол в журнал"),
                         maxLines = 1,
                     )
                 }

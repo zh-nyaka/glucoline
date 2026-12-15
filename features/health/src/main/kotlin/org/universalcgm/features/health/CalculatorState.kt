@@ -418,6 +418,36 @@ internal class CalculatorState(private val vm: CalculatorViewModel, initialSegme
         return true
     }
 
+    /**
+     * «Записать еду и укол в журнал» (owner request 2026-12-15: «записал и еду и инсулин
+     * с нужным интервалом»): the meal at [eatAt] (or now), the total dose back by the
+     * wait — plain journal entries, no plan, no reminders.
+     */
+    fun recordMealAndInsulin(plan: MealPlan, eatAt: java.time.Instant? = null) {
+        val at = eatAt ?: vm.clockNow()
+        val protein = proteinGrams()
+        val fat = fatGrams()
+        vm.recordMeals(
+            plan.parts.mapIndexed { i, p ->
+                CarbMeal(
+                    UUID.randomUUID(), at, p.carbsGrams, p.kind, p.dish?.food?.name,
+                    proteinGrams = if (i == 0) protein else 0.0, fatGrams = if (i == 0) fat else 0.0,
+                )
+            },
+        )
+        // The insulin: the total dose, timed back from the meal by the strategy's wait.
+        val strategy = plan.strategy
+        val insulin = vm.bolusInsulin
+        if (strategy != null && insulin != null) {
+            val total = strategy.plan.totalUnits
+            if (total > 0) {
+                val shotAt = at.minusSeconds(strategy.plan.mealOffsetMinutes * 60L)
+                vm.recordDose(insulin.id, total, shotAt)
+            }
+        }
+        recordedKey = mealKey()
+    }
+
     /** The meal last written to the journal from this form ([mealKey]) — the button then says «записано». */
     var recordedKey by mutableStateOf<List<Any?>?>(null)
         private set

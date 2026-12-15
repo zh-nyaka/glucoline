@@ -157,7 +157,7 @@ internal fun FoodSection(
     MealPlanCard(
         plan, now, english, state.insulinName(english),
         onStart = if (canStart) ({ state.startPlan(plan, english, eatAt) }) else null,
-        onRecordMeal = { state.recordMeal(plan, eatAt) },
+        onRecordMeal = { state.recordMealAndInsulin(plan, eatAt) },
         mealRecorded = state.mealRecorded,
     )
     if (showEatDatePicker) {
