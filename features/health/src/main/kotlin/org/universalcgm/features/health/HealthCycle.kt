@@ -22,6 +22,10 @@ class HealthCycle(private val store: CycleStore?, private val clock: Clock) {
     private val _enabled = MutableStateFlow(store?.cycleEnabled() ?: true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    /** Owner request 2026-12-15: personal cycle length (default 28). */
+    private val _length = MutableStateFlow(store?.cycleLength() ?: MenstrualCycle.DEFAULT_LENGTH)
+    val length: StateFlow<Int> = _length.asStateFlow()
+
     fun setStart(date: LocalDate) {
         store?.setLastStart(date)
         _day.value = store?.dayOfCycle(LocalDate.now(clock))
@@ -32,14 +36,21 @@ class HealthCycle(private val store: CycleStore?, private val clock: Clock) {
         _enabled.value = enabled
     }
 
+    /** Owner request 2026-12-15: personal cycle length. */
+    fun setLength(days: Int) {
+        store?.setCycleLength(days)
+        _length.value = store?.cycleLength() ?: MenstrualCycle.DEFAULT_LENGTH
+        _day.value = store?.dayOfCycle(LocalDate.now(clock))
+    }
+
     /** ФЧИ множитель текущего дня цикла (1.0 when off or unset). */
-    fun isfFactor(): Double = activeDay()?.let(MenstrualCycle::isfFactor) ?: 1.0
+    fun isfFactor(): Double = activeDay()?.let { MenstrualCycle.isfFactor(it, _length.value) } ?: 1.0
 
     /** УК множитель текущего дня цикла (1.0 when off or unset). */
-    fun carbRatioFactor(): Double = activeDay()?.let(MenstrualCycle::carbRatioFactor) ?: 1.0
+    fun carbRatioFactor(): Double = activeDay()?.let { MenstrualCycle.carbRatioFactor(it, _length.value) } ?: 1.0
 
     /** The current cycle phase, or null when off/unset. */
-    fun phase(): MenstrualCycle.Phase? = activeDay()?.let(MenstrualCycle::phase)
+    fun phase(): MenstrualCycle.Phase? = activeDay()?.let { MenstrualCycle.phase(it, _length.value) }
 
     private fun activeDay(): Int? = if (_enabled.value) _day.value else null
 }

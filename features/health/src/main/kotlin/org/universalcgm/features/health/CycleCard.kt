@@ -30,6 +30,7 @@ import org.universalcgm.core.ui.CheckboxRow
 internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
     val day by cycle.day.collectAsStateWithLifecycle()
     val enabled by cycle.enabled.collectAsStateWithLifecycle()
+    val length by cycle.length.collectAsStateWithLifecycle()
     var showPicker by remember { mutableStateOf(false) }
 
     Card(Modifier.fillMaxWidth()) {
@@ -56,6 +57,15 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
                 )
                 TextButton(onClick = { showPicker = true }) { Text(if (english) "change" else "изменить") }
             }
+            // Owner request 2026-12-15: personal cycle length.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (english) "Length: $length days" else "Длина: $length дн.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                LengthChips(length, cycle::setLength, english)
+            }
             NoteText(factorNote(cycle.isfFactor(), cycle.carbRatioFactor(), english))
         }
     }
@@ -65,6 +75,22 @@ internal fun CycleCard(cycle: HealthCycle, english: Boolean) {
         CycleDatePickerHost { date ->
             cycle.setStart(date)
             showPicker = false
+        }
+    }
+}
+
+/** Common lengths as chips + a custom field (owner 2026-12-15). */
+@Composable
+private fun LengthChips(current: Int, onSet: (Int) -> Unit, english: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(24, 28, 32).forEach { len ->
+            TextButton(
+                onClick = { onSet(len) },
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    contentColor = if (len == current) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            ) { Text("$len") }
         }
     }
 }

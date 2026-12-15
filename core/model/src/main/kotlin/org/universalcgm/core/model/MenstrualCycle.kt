@@ -20,24 +20,36 @@ object MenstrualCycle {
     }
 
     const val DEFAULT_LENGTH = 28
+    const val MIN_LENGTH = 21
+    const val MAX_LENGTH = 40
 
-    /** Day-of-cycle 1..N from the last period start; days before the start clamp to 1. */
-    fun dayOfCycle(lastStart: LocalDate, today: LocalDate): Int {
+    /** Day-of-cycle 1..length, wrapping past the length (owner 2026-12-15: personal length). */
+    fun dayOfCycle(lastStart: LocalDate, today: LocalDate, length: Int = DEFAULT_LENGTH): Int {
         val d = ChronoUnit.DAYS.between(lastStart, today)
-        return if (d < 0) 1 else (d + 1).toInt()
+        if (d < 0) return 1
+        return ((d % length) + 1).toInt()
     }
 
-    fun phase(day: Int): Phase = when (day) {
-        in 1..5 -> Phase.MENSTRUATION
-        in 6..13 -> Phase.FOLLICULAR
-        14, 15 -> Phase.OVULATION
-        else -> Phase.LUTEAL
+    /**
+     * Phase for a day of a length-day cycle. The luteal phase is biologically fixed at
+     * ~14 days; the follicular phase stretches with the total length (owner 2026-12-15).
+     */
+    fun phase(day: Int, length: Int = DEFAULT_LENGTH): Phase {
+        val lutealStart = length - 12
+        val ovulationStart = (length - 14).coerceAtLeast(6)
+        return when (day) {
+            in 1..5 -> Phase.MENSTRUATION
+            in 6..(ovulationStart - 1) -> Phase.FOLLICULAR
+            in ovulationStart..(lutealStart - 1) -> Phase.OVULATION
+            else -> Phase.LUTEAL
+        }
     }
 
-    fun phaseFor(lastStart: LocalDate, today: LocalDate): Phase = phase(dayOfCycle(lastStart, today))
+    fun phaseFor(lastStart: LocalDate, today: LocalDate, length: Int = DEFAULT_LENGTH): Phase =
+        phase(dayOfCycle(lastStart, today, length), length)
 
     /** ФЧИ множитель — 1.0 = без коррекции; в лютеиновую фазу чувствительность ниже. */
-    fun isfFactor(day: Int): Double = when (phase(day)) {
+    fun isfFactor(day: Int, length: Int = DEFAULT_LENGTH): Double = when (phase(day, length)) {
         Phase.LUTEAL -> 0.87
         Phase.MENSTRUATION -> 0.93
         Phase.OVULATION -> 0.95
@@ -45,7 +57,7 @@ object MenstrualCycle {
     }
 
     /** УК множитель — в лютеиновую фазу углеводов на 1 ЕД меньше. */
-    fun carbRatioFactor(day: Int): Double = when (phase(day)) {
+    fun carbRatioFactor(day: Int, length: Int = DEFAULT_LENGTH): Double = when (phase(day, length)) {
         Phase.LUTEAL -> 0.90
         Phase.MENSTRUATION -> 0.95
         Phase.OVULATION -> 0.95

@@ -80,9 +80,20 @@ class CycleStore(context: Context) {
         prefs.edit().putString("cycle_start", date.toString()).apply()
     }
 
-    /** Current day-of-cycle, or null when the start was never set. */
+    /** Current day-of-cycle, or null when the start was never set; wraps at the personal length. */
     fun dayOfCycle(today: java.time.LocalDate = java.time.LocalDate.now()): Int? {
         val start = lastStart() ?: return null
-        return org.universalcgm.core.model.MenstrualCycle.dayOfCycle(start, today)
+        return org.universalcgm.core.model.MenstrualCycle.dayOfCycle(start, today, cycleLength())
+    }
+
+    /** Owner request 2026-12-15: personal cycle length (default 28). */
+    fun cycleLength(): Int = prefs.getInt("cycle_length", org.universalcgm.core.model.MenstrualCycle.DEFAULT_LENGTH)
+
+    fun setCycleLength(length: Int) {
+        val clamped = length.coerceIn(
+            org.universalcgm.core.model.MenstrualCycle.MIN_LENGTH,
+            org.universalcgm.core.model.MenstrualCycle.MAX_LENGTH,
+        )
+        prefs.edit().putInt("cycle_length", clamped).apply()
     }
 }
