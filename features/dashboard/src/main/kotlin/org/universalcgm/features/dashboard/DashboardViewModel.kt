@@ -320,8 +320,9 @@ class DashboardViewModel(
 
     // ---------------------------------------------------------------- estimates
 
-    /** Carb ratio for the meal dialog — see [DashboardEstimates.carbRatio]. */
-    fun carbRatioEstimate(): Double? = estimates.carbRatio()
+    /** Carb ratio for the meal dialog — the SAVED value from the calculator wins (owner
+     *  report 2026-12-16: «не синхронизированы коэффициенты»), then the estimate. */
+    fun carbRatioEstimate(): Double? = coefficients?.carbRatio() ?: estimates.carbRatio()
 
     // ---------------------------------------------------------------- basal rate test
 
